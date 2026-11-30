@@ -7483,9 +7483,9 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-tag { font-size: var(--tj-fs-label); letter-spacing: 0.08em; text-transform: uppercase; font-weight: var(--tj-w-bold); padding: 3px 7px; border-radius: 6px; }
 .tj-tag-eval { color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 15%, transparent); }
 .tj-tag-funded { color: var(--color-green-bright, #34d17a); background: color-mix(in srgb, var(--color-green-bright, #34d17a) 14%, transparent); }
-.tj-tag-live, .tj-tag-personal { color: var(--tj-fg-3); background: rgba(255,255,255,.07); }
-.tj-tag-demo { color: var(--tj-fg-3); background: rgba(255,255,255,.07); }
-.tj-tag-base { color: #fff; background: rgba(255,255,255,.13); }
+.tj-tag-live, .tj-tag-personal { color: var(--tj-fg-2); background: color-mix(in srgb, var(--text-normal) 8%, transparent); }
+.tj-tag-demo { color: var(--tj-fg-2); background: color-mix(in srgb, var(--text-normal) 8%, transparent); }
+.tj-tag-base { color: var(--text-normal); background: color-mix(in srgb, var(--text-normal) 13%, transparent); }
 .tj-tag-passed { color: var(--color-green-bright, #34d17a); background: color-mix(in srgb, var(--color-green-bright, #34d17a) 12%, transparent); }
 .tj-tag-ico { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
 .tj-tag-ico svg { width: 11px; height: 11px; }
