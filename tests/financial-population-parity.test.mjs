@@ -110,6 +110,23 @@ test("an open position is not realized money on either surface", () => {
   assert.equal(accountNet(rows), homeNet(rows), "an open trade is not in Net anywhere");
 });
 
+test("a partially closed position counts the money it realized, on both surfaces", () => {
+  // Entry 4, exit 2, $10 realized on the closed contracts, two still open.
+  const partiallyClosed = complete({
+    id: "partial",
+    quantity: 4,
+    pnl: 10,
+    pnlPoints: 0.5,
+    exitPrice: 20000.5,
+    fills: [
+      { side: "buy", qty: 4, price: 20000, time: "09:30", instant: "2026-11-10T14:30:00Z" },
+      { side: "sell", qty: 2, price: 20000.5, time: "09:40", instant: "2026-11-10T14:40:00Z" },
+    ],
+  });
+  assert.equal(homeNet([partiallyClosed]), 10, "a realized partial close is money");
+  assert.equal(accountNet([partiallyClosed]), homeNet([partiallyClosed]));
+});
+
 test("both surfaces agree on a mixed journal", () => {
   const rows = [
     complete(),

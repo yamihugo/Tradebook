@@ -23,6 +23,13 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   saved without a P&L and then disappear from Home, search and every total.
 - Streaks and tilt: a decision copied to several accounts counts once, not once per account.
 - Accounts: the tag badge keeps its contrast in light mode.
+- R is measured only against a risk the trade recorded. A stop supplied by the risk rule keeps
+  its place in the Risk row, labelled "Risk (assumed)", but R and R (MAX) read a dash instead
+  of a ratio built on it.
+- The account card and Home read one financial population, so the same journal no longer shows
+  two different Net, win rate or profit factor figures. A duplicated note counts once everywhere.
+- A trade closed in part counts the money it realized, on every surface, instead of being left
+  out of Net while it sits in the table.
 
 ## [1.1.2] - 2026-11-27
 
