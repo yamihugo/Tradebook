@@ -221,6 +221,11 @@ interface RiskObservation {
 }
 
 function riskObservation(t: Trade): RiskObservation {
+  // The grade's risk axis reads registered risk. A stop the rule assumed is not
+  // registered, so it cannot score a loss as disciplined.
+  if (String(t.stopSource ?? "").trim() === "assumed") {
+    return { valid: false, registeredRisk: 0, lossR: null, unknownInstrument: false };
+  }
   const spec = knownFuturesSpec(t.symbol || "");
   const entry = Number(t.entryPrice);
   const stop = Number(t.stopLoss);

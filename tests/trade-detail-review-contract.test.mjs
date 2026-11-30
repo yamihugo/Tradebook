@@ -158,7 +158,10 @@ test("Execution and risk stay visible together without retired subheadings or di
   assert.match(detailSource, /text: "Entry → Exit"/);
   assert.match(detailSource, /row\(execRisk, "Gross P&L"/);
   assert.match(detailSource, /editableRow\(execRisk, "Stop"/);
-  assert.match(detailSource, /editableRow\(execRisk, "Risk"/);
+  // The Risk row is labelled from the note's own stop provenance: a recorded stop
+  // reads "Risk", a stand-in from the journal's risk rule reads "Risk (assumed)".
+  assert.match(detailSource, /editableRow\(execRisk, riskIsAssumed \? "Risk \(assumed\)" : "Risk"/);
+  assert.match(detailSource, /const riskIsAssumed = String\(t\.stopSource \?\? ""\)\.trim\(\) === "assumed"/);
   assert.match(detailSource, /contenteditable: "true"/);
   assert.match(detailSource, /reviewHtmlToMarkdown\(area\)/);
   assert.match(detailSource, /document\.execCommand\(command, false, value\)/);

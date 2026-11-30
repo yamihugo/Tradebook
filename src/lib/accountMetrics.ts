@@ -578,11 +578,11 @@ export function computeAccountMetrics(input: AccountMetricsInput): AccountMetric
   const rMultiples: number[] = [];
   const risks: number[] = [];
   for (const t of scoped) {
-    const risk = recordedRisk(t);
-    if (risk) {
-      risks.push(risk);
-      rMultiples.push(t.pnl / risk);
-    }
+    // The dollars at risk may include a risk the rule assumed; the ratio may not.
+    const riskMoney = recordedRisk(t, { includeAssumed: true });
+    if (riskMoney) risks.push(riskMoney);
+    const riskBasis = recordedRisk(t);
+    if (riskBasis && Number.isFinite(t.pnl)) rMultiples.push(t.pnl / riskBasis);
   }
   const avgRiskMoney = risks.length ? risks.reduce((a, v) => a + v, 0) / risks.length : 0;
   const avgRiskR = rMultiples.length ? rMultiples.reduce((a, v) => a + v, 0) / rMultiples.length : 0;
