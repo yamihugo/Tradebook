@@ -8,7 +8,7 @@ import { build, buildSync } from "esbuild";
 import * as XLSX from "xlsx";
 
 const repo = path.resolve(import.meta.dirname, "..");
-const scratch = process.env.TMPDIR || path.join(os.homedir(), ".hermes", "cache", "scratch");
+const scratch = process.env.TMPDIR || os.tmpdir();
 const dir = fs.mkdtempSync(path.join(scratch, "tradebook-replay-test-"));
 const bundlePath = path.join(dir, "replay-import.cjs");
 const bundle = buildSync({
@@ -118,12 +118,12 @@ test("parses case-insensitive Replay ledger headers after recognition", () => {
   assert.equal(parsed.skipped, 0);
 });
 
-test("holds nonzero-commission groups and counts unsupported entry/exit shapes", () => {
+test("imports nonzero-commission groups and counts unsupported entry/exit shapes", () => {
   const text = csv([
     row(1, "Entry long", "2026-11-12 09:30:00", "5000", "1", "0"),
     row(1, "Exit long", "2026-11-12 09:31:00", "5001", "1", "50"),
     row(2, "Entry short", "2026-11-12 09:32:00", "5002", "1", "0"),
-    row(2, "Exit short", "2026-11-12 09:33:00", "5001", "1", "50", "2.50"),
+    row(2, "Exit short", "2026-11-12 09:33:00", "5001", "1", "47.50", "2.50"),
     row(3, "Entry long", "2026-11-12 09:34:00", "5000", "1", "0"),
     row(4, "Entry short", "2026-11-12 09:35:00", "5001", "1", "0"),
     row(4, "Entry short", "2026-11-12 09:35:30", "5001.25", "1", "0"),
@@ -131,10 +131,11 @@ test("holds nonzero-commission groups and counts unsupported entry/exit shapes",
   ]);
 
   const parsed = parseTradingViewReplayCsv(text, sourceName, zones);
-  assert.equal(parsed.trades.length, 1);
-  assert.equal(parsed.heldForReview, 1);
+  assert.equal(parsed.trades.length, 2);
+  assert.equal(parsed.heldForReview, 0);
   assert.equal(parsed.unsupportedPatterns, 2);
-  assert.ok(parsed.warnings.some((warning) => /commission/i.test(warning)));
+  assert.equal(parsed.commissionTrades, 1);
+  assert.equal(parsed.trades[1].commission, 2.5);
 });
 
 test("interprets Replay wall clocks in the journal timezone when the file has no timezone", () => {
