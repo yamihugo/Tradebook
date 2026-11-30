@@ -71,7 +71,7 @@ Tradebook currently supports:
 
 - **Tradovate Orders and Fills**, with **Cash History** when you have it available for matching recorded costs.
 - **The TradeSea orders export**, one checked export per import batch. Its P&L is before costs: the importer does not apply the file's per-order commission.
-- **The TradingView Replay trade list.** Replay trades are labelled **TradingView Replay** and kept apart from your live and broker records. The file's commission and net P&L are held back until their treatment has been checked, so those trades arrive for review rather than being saved with a cost you didn't confirm.
+- **The TradingView Replay trade list.** Replay trades are labelled **TradingView Replay** and kept apart from your live and broker records. The file's commission is recorded on each trade and its Net P&L is checked against the gross, so a Replay trade arrives with the cost the report states. A trade whose commission cannot be read is left out and counted in the receipt rather than saved with a guessed cost.
 
 You can reimport a supported file without creating duplicate trades. Not every file or timestamp format is supported, so check [Known limitations](KNOWN-LIMITATIONS.md#import-formats) if an export is refused.
 

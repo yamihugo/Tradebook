@@ -4,6 +4,26 @@ I keep the changes for each Tradebook release here.
 
 To update, open Obsidian's Settings → Community plugins, check for updates and update Tradebook. Back up your vault before updating.
 
+## [1.1.3] - in progress
+
+### Fixed
+
+- Replay import records the commission the report states, and checks its Net P&L against the
+  gross before saving. A trade whose commission cannot be read is left out and counted in the
+  receipt instead of being dropped without a word.
+- Replay import reads the Signal column for the exit reason and the entry type, so a bracket
+  stop and a limit entry are labelled as the report labels them.
+- Print: both print surfaces resolve the same way and give the same message when a note cannot
+  be found.
+- Home: a saved tile whose old name needed two renames is no longer dropped when the page
+  loads.
+- Home: the Payouts card follows the account selection on the page instead of showing every
+  account while the rest of the page is filtered.
+- Manual Trade: a contract the journal cannot price is refused with the reason. It used to be
+  saved without a P&L and then disappear from Home, search and every total.
+- Streaks and tilt: a decision copied to several accounts counts once, not once per account.
+- Accounts: the tag badge keeps its contrast in light mode.
+
 ## [1.1.2] - 2026-11-27
 
 This update adds a second import source, corrections for recorded executions, and a review
