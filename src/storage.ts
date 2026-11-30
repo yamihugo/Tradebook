@@ -188,6 +188,9 @@ export function tradeToMarkdown(t: Trade): string {
     num("review_post_exit_points", t.review_post_exit_points),
     t.review_post_exit_source ? `review_post_exit_source: "${t.review_post_exit_source}"` : null,
     t.exit_reason ? `exit_reason: "${t.exit_reason}"` : null,
+    // A file-derived reason keeps its provenance so the note never reads as the
+    // trader's own declaration. Absence of the line is the normal case.
+    t.exit_reason && t.exitReasonSource === "file" ? `exit_reason_source: "file"` : null,
     t.timezone ? `timezone: "${t.timezone}"` : null,
     // Canonical instants + their provenance. Written only when they exist: a
     // note that predates the contract keeps its honest absence instead of a
@@ -621,6 +624,7 @@ export function parseTradeFromMarkdown(content: string): Partial<Trade> {
     review_post_exit_points: Number.isFinite(parseFloat(get("review_post_exit_points"))) ? parseFloat(get("review_post_exit_points")) : undefined,
     review_post_exit_source: (get("review_post_exit_source") || undefined) as Trade["review_post_exit_source"],
     exit_reason: (get("exit_reason") || undefined) as Trade["exit_reason"],
+    exitReasonSource: get("exit_reason_source") === "file" ? "file" : undefined,
     timezone: get("timezone"),
     entryInstant: get("entry_instant") || undefined,
     exitInstant: get("exit_instant") || undefined,
@@ -859,6 +863,11 @@ function writeTradeFields(content: string, fields: Record<string, string | numbe
   let out = content;
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) continue;
+    // A trader writing `exit_reason` takes ownership of the value, so a
+    // file-derived provenance line must not outlive the value it described.
+    if (key === "exit_reason") {
+      out = out.replace(/^exit_reason_source:[ \t]*.*(?:\r?\n|$)/m, "");
+    }
     const plannedFields: PlannedNumberField[] = ["review_planned_entry", "review_planned_stop", "review_planned_target", "review_planned_quantity"];
     if (plannedFields.includes(key as PlannedNumberField)) {
       const parsed = parsePlannedNumber(value, key as PlannedNumberField);

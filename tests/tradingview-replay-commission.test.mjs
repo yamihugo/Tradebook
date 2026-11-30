@@ -61,7 +61,11 @@ const headers = [
 ];
 
 function row(tradeNo, type, time, price, qty, netPnl, commission) {
-  return [tradeNo, type, time, type, price, qty, netPnl, commission];
+  // The Replay Signal column names the closing mechanism; use the bracket
+  // wording a real export carries so these commission tests do not also warn
+  // about an unrecognised signal.
+  const signal = type.startsWith("Exit") ? "Bracket Take Profit" : "Market";
+  return [tradeNo, type, time, signal, price, qty, netPnl, commission];
 }
 
 function csv(rows) {
