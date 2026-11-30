@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 const repo = path.resolve(import.meta.dirname, "..");
-const tempDir = await import("node:fs/promises").then(({ mkdtemp }) => mkdtemp(path.join(process.env.TMPDIR || path.join(os.homedir(), ".hermes", "cache", "scratch"), "tradebook-replay-filter-")));
+const tempDir = await import("node:fs/promises").then(({ mkdtemp }) => mkdtemp(path.join(process.env.TMPDIR || os.tmpdir(), "tradebook-replay-filter-")));
 const bundlePath = path.join(tempDir, "trade-log.cjs");
 await build({
   entryPoints: [path.join(repo, "src/views/tradeLogView.ts")],

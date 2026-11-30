@@ -15,10 +15,12 @@ export interface TradingViewReplayZones {
 }
 
 export interface TradingViewReplayParseResult extends ParsedResult {
-  /** Complete trades excluded until commission/P&L treatment is checked. */
+  /** Complete trades excluded because their cost or net P&L could not be read. */
   heldForReview: number;
   /** Trade-number groups outside the supported one-entry/one-exit shape. */
   unsupportedPatterns: number;
+  /** Imported trades whose file reported a nonzero commission. */
+  commissionTrades: number;
 }
 
 type ReplayRecord = Record<string, unknown>;
@@ -66,6 +68,7 @@ function emptyResult(warning?: string): TradingViewReplayParseResult {
     accountsSeen: [],
     heldForReview: 0,
     unsupportedPatterns: 0,
+    commissionTrades: 0,
   };
 }
 
@@ -215,11 +218,16 @@ function parseReplayRecords(
 
     const entryCommission = numberCell(entry.row["Commission USD"]);
     const exitCommission = numberCell(exit.row["Commission USD"]);
-    if (entryCommission === null || exitCommission === null || entryCommission !== 0 || exitCommission !== 0) {
+    // A normal Replay export charges commission on each leg; that is the trade's
+    // cost, so it is recorded rather than treated as a reason to refuse the trade.
+    // Only a cell that cannot be read kills the arithmetic for the whole group.
+    if (entryCommission === null || exitCommission === null) {
       result.heldForReview += 1;
-      warnings.add("Replay trades with nonzero or unreadable commission are held out until their P&L treatment is verified.");
+      const leg = entryCommission === null && exitCommission === null ? "entry and exit" : entryCommission === null ? "entry" : "exit";
+      warnings.add(`Replay trade ${tradeNumber} has an unreadable ${leg} Commission USD cell, so it was not imported.`);
       continue;
     }
+    const commission = round2(Math.abs(entryCommission) + Math.abs(exitCommission));
 
     const entryStamp = cellText(entry.row["Date and time"]).trim();
     const exitStamp = cellText(exit.row["Date and time"]).trim();
@@ -247,9 +255,14 @@ function parseReplayRecords(
     const points = (exitPrice - entryPrice) * sign;
     const grossPnl = round2(points * spec.pointValue * quantity);
     const reportedNet = numberCell(exit.row["Net PnL USD"]);
-    if (reportedNet === null || round2(reportedNet) !== grossPnl) {
+    // TradingView's "Net PnL USD" already has the file's commission deducted. The
+    // trade keeps its gross P&L and records the cost, so the journal's own net
+    // (pnl - commission - fees) is the figure the file must agree with — the same
+    // division of labour the Tradovate path uses.
+    const expectedNet = round2(grossPnl - commission);
+    if (reportedNet === null || round2(reportedNet) !== expectedNet) {
       result.heldForReview += 1;
-      warnings.add("Replay trades whose reported Net P&L does not match the journal's gross calculation are held for review.");
+      warnings.add("Replay trades whose reported Net P&L does not match the journal's gross P&L less the recorded commission are held for review.");
       continue;
     }
 
@@ -288,7 +301,7 @@ function parseReplayRecords(
       quantity,
       entryPrice,
       exitPrice,
-      commission: 0,
+      commission,
       fees: 0,
       pnl: grossPnl,
       pnlPoints: points,
@@ -301,6 +314,7 @@ function parseReplayRecords(
       importKey,
     };
     result.trades.push(trade);
+    if (commission !== 0) result.commissionTrades += 1;
   }
 
   if (result.unsupportedPatterns) {
@@ -308,6 +322,11 @@ function parseReplayRecords(
   }
   if (result.skipped) warnings.add("Replay rows with missing trade numbers or invalid timestamps were left out.");
   if (result.heldForReview) warnings.add(`${result.heldForReview} Replay trade${result.heldForReview === 1 ? " was" : "s were"} held for review and will not be imported.`);
+  if (result.commissionTrades) {
+    const count = result.commissionTrades;
+    const imported = result.trades.length;
+    warnings.add(`${count} of ${imported} imported Replay trade${imported === 1 ? "" : "s"} reported a file commission, recorded as the trade's cost.`);
+  }
   result.warnings = [...warnings];
   return result;
 }

@@ -8,7 +8,7 @@ import * as XLSX from "xlsx";
 import { test } from "node:test";
 
 const repo = path.resolve(import.meta.dirname, "..");
-const tempDir = await import("node:fs/promises").then(({ mkdtemp }) => mkdtemp(path.join(process.env.TMPDIR || path.join(os.homedir(), ".hermes", "cache", "scratch"), "tradebook-replay-ui-")));
+const tempDir = await import("node:fs/promises").then(({ mkdtemp }) => mkdtemp(path.join(process.env.TMPDIR || os.tmpdir(), "tradebook-replay-ui-")));
 const bundlePath = path.join(tempDir, "import-ui.cjs");
 await build({
   entryPoints: [path.join(repo, "src/views/importUi.ts")],
