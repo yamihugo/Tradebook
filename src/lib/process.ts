@@ -233,7 +233,30 @@ export function revengeStats(
 }
 
 /**
- * Current / best-win / worst-loss runs, over an already-classified list.
+ * Net per decision. A copied decision is one step in the sequence, so the legs
+ * that share a copy link are summed into the decision they belong to. Reading
+ * raw rows made one copy to three accounts count as a three-win streak.
+ */
+function decisionNets(trades: Trade[], outcomes: Map<Trade, number>): Map<Trade, number> {
+  const { reps, legs } = decisionGroups(trades);
+  const net = new Map<Trade, number>();
+  for (const rep of reps) {
+    let sum = 0;
+    let known = false;
+    for (const leg of legs.get(rep) ?? [rep]) {
+      const value = outcomes.get(leg) ?? netPnl(leg);
+      if (Number.isFinite(value)) {
+        sum += value;
+        known = true;
+      }
+    }
+    net.set(rep, known ? sum : Number.NaN);
+  }
+  return net;
+}
+
+/**
+ * Current / best-win / worst-loss runs, one step per decision.
  * Break-even pauses a run, never resets it.
  */
 function streakRun(trades: Trade[], outcomes: Map<Trade, number>): {
@@ -241,8 +264,12 @@ function streakRun(trades: Trade[], outcomes: Map<Trade, number>): {
   bestWin: number;
   worstLoss: number;
 } {
-  const netOf = (t: Trade): number => outcomes.get(t) ?? netPnl(t);
-  const ordered = chronological(trades);
+  const net = decisionNets(trades, outcomes);
+  const netOf = (t: Trade): number => {
+    const value = net.get(t);
+    return Number.isFinite(value) ? (value as number) : 0;
+  };
+  const ordered = chronological([...net.keys()]);
   let bestWin = 0;
   let worstLoss = 0;
   let curWin = 0;
@@ -338,7 +365,6 @@ export function computeProcessSignals(
 
   // Classified once, then read by every run-shaped signal below.
   const outcomes = netOutcomes(trades, financials);
-  const ordered = chronological(trades);
 
   const revenge = revengeStats(trades, dayKey, financials, windowMinutes);
 
@@ -350,12 +376,15 @@ export function computeProcessSignals(
     return minutes !== null && minutes >= 0 && minutes < 1;
   }).length;
 
-  // tilt: opened right after two consecutive losses
+  // tilt: opened right after two consecutive losses — consecutive decisions,
+  // not consecutive rows, so two legs of one loss are one loss.
+  const decisionNet = decisionNets(trades, outcomes);
   let afterTwoLosses = 0;
   let runLosses = 0;
-  for (const t of ordered) {
+  for (const t of chronological([...decisionNet.keys()])) {
     if (runLosses >= 2) afterTwoLosses += 1;
-    runLosses = (outcomes.get(t) ?? netPnl(t)) < 0 ? runLosses + 1 : 0;
+    const value = decisionNet.get(t);
+    runLosses = Number.isFinite(value) && (value as number) < 0 ? runLosses + 1 : 0;
   }
 
   const streaks = streakRun(trades, outcomes);

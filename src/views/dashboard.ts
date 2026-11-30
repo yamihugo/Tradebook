@@ -204,6 +204,23 @@ export const WIDGET_ID_ALIASES: Record<string, string> = {
 };
 
 /**
+ * Resolve an id through the alias chain to a fixed point.
+ *
+ * The chains are two hops deep (`besthours` → `hour` → `breakdown`). A single
+ * rewrite pass leaves the intermediate id in place, `allowedIds()` then rejects
+ * it, and the tile is dropped — and written back without it.
+ */
+export function canonicalWidgetId(id: string): string {
+  let cur = id;
+  for (let hop = 0; hop < 8; hop++) {
+    const next = WIDGET_ID_ALIASES[cur];
+    if (!next || next === cur) return cur;
+    cur = next;
+  }
+  return cur;
+}
+
+/**
  * Home — the default the trader actually chose and applied in his own vault,
  * copied here card for card (24 columns × 32 rows of 54px).
  *
@@ -1267,7 +1284,7 @@ export abstract class WidgetGridView extends ItemView {
     // Deprecated ids are rewritten to their canonical replacement, so a saved
     // layout written before the rename keeps its tiles instead of losing them.
     layout.forEach((it) => {
-      if (it && WIDGET_ID_ALIASES[it.i]) it.i = WIDGET_ID_ALIASES[it.i];
+      if (it && it.i) it.i = canonicalWidgetId(it.i);
     });
     // Aliases can collapse several old ids onto one, so dedupe by id — keeping
     // the largest tile (the one the user likely resized), else the first seen.
@@ -3211,11 +3228,17 @@ export abstract class WidgetGridView extends ItemView {
 
     // Account scope: the selected account, else the account-type filter, else all
     // — the same filter every other widget answers to.
+    // The Home scope is a multi-select (`_accountIds`/`_accountTypes`). The
+    // legacy single-value getters collapse to null/"all" as soon as two are
+    // chosen, which silently widened this widget to every account on the page.
+    const ids = this._accountIds;
+    const types = this._accountTypes;
     const inScope = (acc: { id: string; type: string }): boolean => {
-      if (this.accountId) return acc.id === this.accountId;
-      if (this.filter === "all") return true;
-      if (this.filter === "live") return acc.type === "live" || acc.type === "personal";
-      return acc.type === this.filter;
+      if (ids.length && !ids.includes(acc.id)) return false;
+      if (types.length) {
+        return types.some((f) => f === acc.type || (f === "live" && acc.type === "personal"));
+      }
+      return true;
     };
 
     const scoped = (this.plugin.settings.payouts ?? []).filter((p) => {
@@ -3227,7 +3250,7 @@ export abstract class WidgetGridView extends ItemView {
     // apply: demos drop only while no account or account type was picked on
     // purpose. An explicit demo selection keeps its payouts, and it is checked
     // AFTER the scope above so the two rules never fight over the same row.
-    const explicitScope = !!this.accountId || this.filter !== "all";
+    const explicitScope = ids.length > 0 || types.length > 0;
     const excludeDemos = this.plugin.settings.excludeDemosFromPortfolio !== false && !explicitScope;
     const payouts = excludeDemos ? scoped.filter((p) => byId.get(p.accountId)?.type !== "demo") : scoped;
 

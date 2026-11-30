@@ -294,7 +294,7 @@ export class AddTradePanel {
       if (knownFuturesSpec(symbol) === null) {
         symNote.createEl("b", { text: "Not a contract this journal prices. " });
         symNote.createSpan({
-          text: "The trade is recorded either way, but money per point stays a placeholder — set the risk yourself.",
+          text: "The trade cannot be saved until the symbol is one this journal prices, because its P&L would be unknown.",
         });
         return;
       }
@@ -1089,10 +1089,20 @@ export class AddTradePanel {
         t.exitTime = exit.time;
         if (pins[0].status === "ok") t.exitInstant = pins[0].exitInstant;
         else delete t.exitInstant;
+        // A trade whose money cannot be computed must not be saved: a NaN pnl is
+        // filtered out of every population, so the trade would sit in the ledger
+        // and be missing from Home, search and every total — a silent loss.
         const spec = knownFuturesSpec(t.symbol);
+        if (!spec) {
+          new Notice(
+            `This journal cannot price "${t.symbol}", so it cannot work out the P&L. ` +
+              "Enter a contract it prices and the trade is saved with its money."
+          );
+          return;
+        }
         const points = t.direction === "long" ? t.exitPrice - t.entryPrice : t.entryPrice - t.exitPrice;
         // pnl is the GROSS; commission and fees are recorded in their own fields.
-        t.pnl = spec ? Math.round(points * spec.pointValue * t.quantity * 100) / 100 : Number.NaN;
+        t.pnl = Math.round(points * spec.pointValue * t.quantity * 100) / 100;
         // Points are price distance — the quantity never multiplies them.
         t.pnlPoints = Math.round(points * 100) / 100;
       }

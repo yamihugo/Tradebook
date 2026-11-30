@@ -91,7 +91,7 @@ import { setTypePrefs } from "./lib/accountTypes";
 import { setCurrencySymbol } from "./tz";
 import { computeMaturity, MaturityInput, MaturityScore, Phase } from "./lib/maturity";
 import { SettingsTab } from "./settings";
-import { HOME_DEFAULT, WIDGET_ID_ALIASES } from "./views/dashboard";
+import { HOME_DEFAULT, canonicalWidgetId } from "./views/dashboard";
 import type { DashItem } from "./views/dashboard";
 import { AccountDashboardView, ACCOUNT_DASH_VIEW_TYPE } from "./views/accountDashboard";
 import { openAddTradeModal } from "./views/addTradeModal";
@@ -3215,7 +3215,7 @@ export default class TradebookPlugin extends Plugin {
     const rewrite = (list?: DashItem[]): DashItem[] | undefined => {
       if (!Array.isArray(list)) return list;
       for (const it of list) {
-        if (it && WIDGET_ID_ALIASES[it.i]) it.i = WIDGET_ID_ALIASES[it.i];
+        if (it && it.i) it.i = canonicalWidgetId(it.i);
       }
       // Aliases can collapse several old ids onto one; keep the largest tile
       // (the one the user likely resized), else the first seen.
