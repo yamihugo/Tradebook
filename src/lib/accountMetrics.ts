@@ -25,6 +25,7 @@ import {
   worstDay,
   largestWin,
   largestLoss,
+  isEligibleFinancialLeg,
 } from "./money";
 import { netPnl } from "./fees";
 
@@ -439,9 +440,21 @@ export function computeAccountMetrics(input: AccountMetricsInput): AccountMetric
   // calendar uses. A note whose recorded date and journal day straddle the
   // boundary must land on the same side of it everywhere, or it could count
   // toward Net and win rate while its money never reached the balance.
-  const scoped = trades.filter(
-    (t) => Number.isFinite(t.pnl) && !!t.date && (!trackingStart || input.dayKey(t) >= trackingStart)
-  );
+  // One population, the same one Home reads: a leg has to be eligible (closed,
+  // priced, a real contract) and a note can only count once. Account metrics used
+  // to sum every row with a finite P&L, so a duplicated note counted twice and an
+  // open position counted as money — the account card and Home disagreed.
+  const seenIds = new Set<string>();
+  const scoped = trades.filter((t) => {
+    if (!Number.isFinite(t.pnl) || !t.date) return false;
+    if (trackingStart && input.dayKey(t) < trackingStart) return false;
+    if (!isEligibleFinancialLeg(t)) return false;
+    const id = String(t.id ?? "").trim();
+    if (!id) return true;
+    if (seenIds.has(id)) return false;
+    seenIds.add(id);
+    return true;
+  });
 
   // ---- per-day buckets ----
   // One accumulator: balance, drawdown, target, consistency, today, the daily
