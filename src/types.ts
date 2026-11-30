@@ -238,10 +238,17 @@ export interface Trade {
   review_post_exit_points?: number;
   /** Provenance for post-exit movement; calculated is reserved for a future data source. */
   review_post_exit_source?: "manual" | "calculated";
-  /** Manual exit reason — the trader's own declaration, never inferred. */
+  /** Manual exit reason — the trader's own declaration by default, never inferred. */
   exit_reason?: "stop/invalidation reached" | "target/planned objective reached" | "breakeven/scratch exit" | "trailing/managed stop" | "thesis/setup no longer valid" | "time/session ended" | "market/news context changed" | "risk/comfort changed" | "forced/external close" | "mixed/multiple reasons" | "other"
     // Legacy values remain readable for backwards-compatible notes; new UI choices do not offer them.
     | "planned stop" | "target hit" | "early exit" | "trailing stop" | "discretionary" | "error";
+  /**
+   * Provenance for `exit_reason`, following the `exitTypeSource` precedent on
+   * fills. Absent means the trader declared it — the normal case. `"file"`
+   * marks a value the import read from the source file's own Signal column,
+   * never a guess; the importer must not overwrite a trader-set reason.
+   */
+  exitReasonSource?: "file";
   /** IANA zone the recorded times are wall-clock in (frozen at import/entry).
    *  Older notes have none and fall back to the journal's zone. */
   timezone?: string;

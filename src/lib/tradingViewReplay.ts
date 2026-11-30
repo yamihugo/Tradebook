@@ -58,6 +58,36 @@ function cellText(value: unknown): string {
 }
 const normalizedHeader = (value: unknown): string => cellText(value).trim().toLowerCase();
 
+/**
+ * The Replay export's `Signal` column names how a leg was entered and how it
+ * closed. The exit wording is mapped only where the file states it plainly;
+ * anything else stays unset so the trader's own declaration is never invented.
+ *
+ * Provenance follows the `exitTypeSource` precedent: a value read from the file
+ * carries `exitReasonSource: "file"` (see the Trade type).
+ */
+const REPLAY_EXIT_REASON_BY_SIGNAL = new Map<string, NonNullable<Trade["exit_reason"]>>([
+  ["bracket take profit", "target/planned objective reached"],
+  ["bracket stop loss", "stop/invalidation reached"],
+]);
+
+/** Collapse formatting noise without changing the words the file used. */
+function normalizedSignal(value: unknown): string {
+  return cellText(value).trim().replace(/\s+/g, " ");
+}
+
+function replayExitReason(signal: string): NonNullable<Trade["exit_reason"]> | null {
+  return REPLAY_EXIT_REASON_BY_SIGNAL.get(signal.toLowerCase()) ?? null;
+}
+
+/** Entry wording only — an exit row's signal is not an order type. */
+function replayEntryOrderType(signal: string): "limit" | "market" | null {
+  const lower = signal.toLowerCase();
+  if (lower.includes("limit")) return "limit";
+  if (lower.includes("market")) return "market";
+  return null;
+}
+
 function emptyResult(warning?: string): TradingViewReplayParseResult {
   return {
     trades: [],
@@ -252,6 +282,12 @@ function parseReplayRecords(
 
     const direction = entry.direction;
     const sign = direction === "long" ? 1 : -1;
+    // Read the Signal column once for each leg. Only the entry row can name an
+    // order type; only the exit row can name a reason for closing.
+    const entrySignal = normalizedSignal(entry.row["Signal"]);
+    const exitSignal = normalizedSignal(exit.row["Signal"]);
+    const orderType = replayEntryOrderType(entrySignal);
+    const fileExitReason = replayExitReason(exitSignal);
     const points = (exitPrice - entryPrice) * sign;
     const grossPnl = round2(points * spec.pointValue * quantity);
     const reportedNet = numberCell(exit.row["Net PnL USD"]);
@@ -298,6 +334,11 @@ function parseReplayRecords(
       account: TRADINGVIEW_REPLAY_ACCOUNT,
       accountType: "demo",
       direction,
+      ...(orderType ? { orderType } : {}),
+      // A mapped exit wording is the file's own statement, so it is marked as
+      // file-derived. An unknown (or absent) signal leaves the trader's field
+      // unset rather than guessing a reason.
+      ...(fileExitReason ? { exit_reason: fileExitReason, exitReasonSource: "file" as const } : {}),
       quantity,
       entryPrice,
       exitPrice,
@@ -313,6 +354,12 @@ function parseReplayRecords(
       rating: 0,
       importKey,
     };
+    // One warning per distinct unknown wording, so a file that closes many
+    // trades the same unreadable way does not repeat the same line. A blank
+    // Signal cell is absence of information, not an unknown signal.
+    if (exitSignal && !fileExitReason) {
+      warnings.add(`Replay signal "${exitSignal}" was not recognised, so the exit reason was left unset.`);
+    }
     result.trades.push(trade);
     if (commission !== 0) result.commissionTrades += 1;
   }
