@@ -38,6 +38,7 @@ function manualExecutionClock(value: unknown): string {
 
 import { reviewHtmlToMarkdown, reviewMarkdownToHtml } from "../lib/reviewRichText";
 import { resolveTradeScreenshotFile, tradeScreenshotEntries } from "../lib/tradeScreenshotResolver";
+import { printNotFoundMessage } from "./tradeModal";
 
 import { PrintAnnotator } from "./printAnnotator";
 import {
@@ -1505,7 +1506,7 @@ export class TradeDetailView extends ItemView {
           img.addEventListener("click", () => this.openPrintLarge(activeFile));
         }
       } else {
-        mainWrap.createDiv({ cls: "tj-hint", text: `Print not found: ${active.file}` });
+        mainWrap.createDiv({ cls: "tj-hint", text: printNotFoundMessage(active.file) });
       }
 
       const thumbs = carousel.createDiv({ cls: "tj-td-shot-thumbs" });
