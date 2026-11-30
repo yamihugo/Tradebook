@@ -113,6 +113,8 @@ import { SetupsView, SETUPS_VIEW_TYPE } from "./views/setupsView";
 import { PrintQueueView, PRINT_QUEUE_VIEW_TYPE } from "./views/printQueueView";
 import { openTradeModal } from "./views/tradeModal";
 import { openAccountPicker, openTradePicker } from "./views/gotoSuggest";
+import { openWhatsNewModal } from "./views/whatsNewModal";
+import { WHATS_NEW_RELEASES, isEditingTarget, shouldAutoOpen } from "./lib/whatsNew";
 import { buildDiagnostics, diagnosticsFilename } from "./lib/diagnostics";
 import { allocatedKeys, netPnl } from "./lib/fees";
 import { byEntryInstant } from "./lib/instant";
@@ -181,6 +183,12 @@ export interface TradebookSettings {
   dashboardGridCols?: number;
   /** Master switch for UI animations (count-ups, transitions). */
   animations: boolean;
+  /**
+   * The release whose notes the user has already seen. Absent on a data file
+   * written before What's new existed; a fresh install seeds the running
+   * version in `loadSettings` so it never announces anything.
+   */
+  lastSeenVersion?: string;
   /** Trade Log view preferences (persisted so they survive reloads). */
   /** Which breakdown tab the account page last used. */
   accountBreakdownTab?: string;
@@ -667,6 +675,15 @@ export default class TradebookPlugin extends Plugin {
       callback: () => this.ensurePrintQueueLeaf(),
     });
 
+    // Discovery in v1 is deliberately two quiet surfaces — this command and the
+    // Settings → About row. No ribbon icon and no status-bar dot; a dot is the
+    // next step only if discovery proves poor (decisions/…-whats-new-evidence).
+    this.addCommand({
+      id: "whats-new",
+      name: "what's new",
+      callback: () => this.openWhatsNew(),
+    });
+
     this.addSettingTab(new SettingsTab(this.app, this));
 
     // The scheduled snapshot waits for the workspace, so reading the whole
@@ -720,6 +737,7 @@ export default class TradebookPlugin extends Plugin {
         // The journal's default period seeds Home's session period on load.
         this.briefingPeriodState.period = this.settings.defaultPeriod ?? "all";
         if (this.settings.openHomeOnStartup) await this.openHome();
+        this.scheduleWhatsNewAnnouncement();
       });
     }
   }
@@ -728,16 +746,85 @@ export default class TradebookPlugin extends Plugin {
     // Drop pending timers so a disabled or reloaded plugin leaves nothing running.
     if (this._cacheSaveTimer) window.clearTimeout(this._cacheSaveTimer);
     if (this._reloadTimer) window.clearTimeout(this._reloadTimer);
+    this.cancelWhatsNewAnnouncement();
   }
 
   private _journalLeaf: JournalLeaf | null = null;
   private _celebrationDismissed = new Set<string>();
   /** Last uncaught error this session (window error / unhandled rejection). */
   private _lastError = "";
+  /** Cancels the pending What's new timeout/idle callback, if one is scheduled. */
+  private _whatsNewCancel: (() => void) | null = null;
+  /** The automatic announcement is one attempt per session; manual opens stay available. */
+  private _whatsNewAutoHandled = false;
 
   /** Last uncaught error of this session, or an empty string. */
   lastError(): string {
     return this._lastError;
+  }
+
+  private cancelWhatsNewAnnouncement(): void {
+    if (!this._whatsNewCancel) return;
+    this._whatsNewCancel();
+    this._whatsNewCancel = null;
+  }
+
+  /**
+   * Schedule the update summary 2–3 seconds after the workspace is ready, then
+   * take an idle moment. Only an `important` release auto-opens; every other
+   * update waits behind the Settings row and the command — a modal on each
+   * update is the case the evidence warns about.
+   */
+  private scheduleWhatsNewAnnouncement(): void {
+    this.cancelWhatsNewAnnouncement();
+    if (this._whatsNewAutoHandled) return;
+    if (!shouldAutoOpen(WHATS_NEW_RELEASES, this.manifest.version, this.settings.lastSeenVersion)) return;
+    const timer = window.setTimeout(() => this.announceWhatsNewWhenIdle(0), 2400);
+    this._whatsNewCancel = () => window.clearTimeout(timer);
+  }
+
+  private announceWhatsNewWhenIdle(attempt: number): void {
+    this._whatsNewCancel = null;
+    // An active edit wins over the announcement. Retry a few times; if the
+    // trader keeps typing, leave the version unseen so a later launch can ask
+    // instead of interrupting this one.
+    if (isEditingTarget(typeof document !== "undefined" ? document.activeElement : null)) {
+      if (attempt >= 8) return;
+      const retry = window.setTimeout(() => this.announceWhatsNewWhenIdle(attempt + 1), 1500);
+      this._whatsNewCancel = () => window.clearTimeout(retry);
+      return;
+    }
+    const idleHost = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof idleHost.requestIdleCallback === "function") {
+      const handle = idleHost.requestIdleCallback(() => {
+        this._whatsNewCancel = null;
+        this._whatsNewAutoHandled = true;
+        this.openWhatsNew(false);
+      }, { timeout: 500 });
+      this._whatsNewCancel = () => idleHost.cancelIdleCallback?.(handle);
+      return;
+    }
+    this._whatsNewAutoHandled = true;
+    this.openWhatsNew(false);
+  }
+
+  /**
+   * The one modal entry point. `manual` is the Settings row and the command,
+   * which show the running release after it was seen; the auto path passes
+   * false and is limited to the cumulative window since `lastSeenVersion`.
+   */
+  openWhatsNew(manual = true): boolean {
+    return openWhatsNewModal(this, { manual });
+  }
+
+  /** Remember the release whose notes were shown, so it is never re-shown. */
+  async markWhatsNewSeen(version: string): Promise<void> {
+    if (!version || this.settings.lastSeenVersion === version) return;
+    this.settings.lastSeenVersion = version;
+    await this.saveSettings();
   }
 
   /**
@@ -3390,6 +3477,21 @@ export default class TradebookPlugin extends Plugin {
     // the migrations below push into these, so they are arrays before anything runs.
     if (!Array.isArray(this.settings.propAccounts)) this.settings.propAccounts = [];
     if (!Array.isArray(this.settings.archivedAccounts)) this.settings.archivedAccounts = [];
+    // A vault with no data.json has never run Tradebook: this is an install,
+    // not an update, so What's new must stay closed. Seeding the running
+    // version gives the next real update a baseline. An existing data file
+    // without the field keeps it absent, which `shouldAutoOpen` reads as
+    // "seen nothing" — the first release that can announce is announced.
+    if (!isRecord(saved)) {
+      this.settings.lastSeenVersion = this.manifest.version;
+      try {
+        // Queued like every other settings write: a loose saveData here would
+        // race the first real save and one of the two changes would vanish.
+        await this.saveSettings();
+      } catch (err) {
+        console.warn("[tradebook] could not seed the seen release:", err);
+      }
+    }
     setCurrencySymbol(this.settings.currency || "$");
 
     // Keep the previous file before an update replaces its shape, and keep a

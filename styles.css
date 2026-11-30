@@ -15249,3 +15249,203 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
   border-color: color-mix(in srgb, var(--background-modifier-error) 60%, var(--background-modifier-border));
   background: color-mix(in srgb, var(--background-modifier-error) 16%, transparent);
 }
+/* ---------------- What's new (release notes) ----------------
+   One dialog, two quiet entry points. The content stays deliberately plain —
+   one headline, three short groups, a disclosure — because the evidence says
+   people read very little of a modal. The entrance runs only when the global
+   Animation toggle is on; with it off this is a static dialog. */
+.tj-wn-modal.modal {
+  width: min(560px, calc(100vw - 32px));
+  max-width: 560px;
+}
+.tj-wn {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px;
+  color: var(--tj-fg-1);
+  font-size: var(--tj-fs-body);
+  line-height: 1.55;
+}
+.tj-wn.is-animated .tj-wn-headline,
+.tj-wn.is-animated .tj-wn-body {
+  animation: tjWnIn 180ms ease both;
+}
+@keyframes tjWnIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tj-wn.is-animated .tj-wn-headline,
+  .tj-wn.is-animated .tj-wn-body { animation: none; }
+}
+.tj-wn-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tj-wn-headtext h2 {
+  margin: 0;
+  font-size: var(--tj-fs-display);
+  line-height: 1.2;
+}
+.tj-wn-version {
+  margin-top: 2px;
+  color: var(--tj-fg-3);
+  font-size: var(--tj-fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.tj-wn-x {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tj-fg-3);
+  cursor: pointer;
+}
+.tj-wn-x:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.tj-wn-x:focus-visible,
+.tj-wn-actions button:focus-visible,
+.tj-wn-previous summary:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+.tj-wn-x svg { width: 16px; height: 16px; }
+.tj-wn-headline {
+  margin: 0;
+  color: var(--text-normal);
+  font-size: var(--tj-fs-strong);
+  font-weight: var(--tj-w-medium);
+}
+.tj-wn-body,
+.tj-wn-previous-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tj-wn-group-title {
+  margin: 0 0 4px;
+  color: var(--tj-fg-3);
+  font-size: var(--tj-fs-label);
+  font-weight: var(--tj-w-medium);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tj-wn-list {
+  margin: 0;
+  padding-left: 18px;
+}
+.tj-wn-list li { margin: 0 0 5px; }
+.tj-wn-list li:last-child { margin-bottom: 0; }
+.tj-wn-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 10px;
+}
+.tj-wn-shot {
+  margin: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--background-secondary);
+}
+.tj-wn-shot img { display: block; width: 100%; height: auto; }
+.tj-wn-shot figcaption {
+  padding: 6px 8px;
+  color: var(--tj-fg-3);
+  font-size: var(--tj-fs-small);
+}
+.tj-wn-previous {
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 10px;
+}
+.tj-wn-previous summary {
+  color: var(--tj-fg-2);
+  font-size: var(--tj-fs-body);
+  cursor: pointer;
+  border-radius: 4px;
+}
+.tj-wn-previous-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 10px;
+}
+.tj-wn-previous-ver {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text-normal);
+  font-size: var(--tj-fs-strong);
+  font-weight: var(--tj-w-medium);
+  font-variant-numeric: tabular-nums;
+}
+.tj-wn-previous-date {
+  color: var(--tj-fg-3);
+  font-size: var(--tj-fs-small);
+  font-weight: var(--tj-w-regular);
+}
+.tj-wn-previous-headline {
+  margin: 2px 0 8px;
+  color: var(--tj-fg-2);
+  font-size: var(--tj-fs-body);
+}
+.tj-wn-preserved {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 2px solid var(--color-green, #3fb950);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--color-green, #3fb950) 8%, transparent);
+  color: var(--text-normal);
+  font-size: var(--tj-fs-body);
+}
+.tj-wn-truncated {
+  margin: 0;
+  color: var(--tj-fg-3);
+  font-size: var(--tj-fs-small);
+}
+.tj-wn-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+.tj-wn-actions button {
+  min-height: 30px;
+  padding: 4px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* The Settings → About row sits inside the support card, not on a hairline. */
+.tj-set-about-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.tj-set-about-rowtext { min-width: 0; }
+.tj-set-about-rowname { color: var(--text-normal); font-size: var(--tj-fs-body); font-weight: var(--tj-w-medium); }
+.tj-set-about-rowdesc { color: var(--tj-fg-3); font-size: var(--tj-fs-small); margin-top: 1px; }
+.tj-set-about-rowbtn {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 6px;
+  font-size: var(--tj-fs-body);
+  cursor: pointer;
+}
+.tj-set-about-rowbtn:hover { border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border)); }
+.tj-set-about-rowbtn:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }

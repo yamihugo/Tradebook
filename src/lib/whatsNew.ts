@@ -1,0 +1,366 @@
+/**
+ * Release notes, as data next to the code.
+ *
+ * The modal and `CHANGELOG.md` are two renderings of the same release, so an
+ * entry is only added here in the same commit that adds its changelog section.
+ * The chrome around it (headline, groups, caps) follows
+ * `decisions/2026-11-30-whats-new-evidence.md`: one plain headline, at most five
+ * bullets across Added / Improved / Fixed, at most two screenshots, and a
+ * cumulative window of at most ten items between the last seen version and the
+ * running one.
+ *
+ * This module deliberately has no Obsidian import: everything here is pure and
+ * unit-tested without a vault.
+ */
+
+export type WhatsNewGroupId = "added" | "improved" | "fixed";
+
+export interface WhatsNewGroup {
+  id: WhatsNewGroupId;
+  label: string;
+}
+
+/** Fixed order. A group with no items is not rendered. */
+export const WHATS_NEW_GROUPS: readonly WhatsNewGroup[] = [
+  { id: "added", label: "Added" },
+  { id: "improved", label: "Improved" },
+  { id: "fixed", label: "Fixed" },
+];
+
+export interface WhatsNewItem {
+  group: WhatsNewGroupId;
+  text: string;
+}
+
+export interface WhatsNewScreenshot {
+  /** File name below the plugin's `assets/` folder. Never a URL or an absolute path. */
+  file: string;
+  /** Required: an image without alt text is not shown. */
+  alt: string;
+}
+
+export interface WhatsNewRelease {
+  /** The plugin version this entry belongs to. */
+  version: string;
+  /** Human date shown beside older releases, e.g. "2026-12-04". */
+  date?: string;
+  /** One plain sentence. No marketing, no urgency colouring. */
+  headline: string;
+  /**
+   * Auto-open gate. True only for a breaking or safety-relevant change (the
+   * evidence file explains why a modal on every update is not shipped).
+   */
+  important?: boolean;
+  /** Show "Your notes and screenshots were preserved." only when it is true. */
+  preserved?: boolean;
+  items: WhatsNewItem[];
+  screenshots?: WhatsNewScreenshot[];
+}
+
+export const MAX_ITEMS_PER_RELEASE = 5;
+export const MAX_WINDOW_ITEMS = 10;
+export const MAX_SCREENSHOTS = 2;
+
+/* ------------------------------------------------------------------ versions */
+
+/** `1.2.3` (with an optional leading `v`) → `[1, 2, 3]`; anything else → `[]`. */
+export function versionParts(version: string | null | undefined): number[] {
+  const clean = String(version ?? "").trim().replace(/^[vV]/, "").split(/[-+]/)[0];
+  if (!clean) return [];
+  const parts = clean.split(".");
+  const numbers: number[] = [];
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return [];
+    numbers.push(Number(part));
+  }
+  return numbers;
+}
+
+export function isValidVersion(version: string | null | undefined): boolean {
+  return versionParts(version).length > 0;
+}
+
+/** Numeric semver comparison. An unreadable version sorts as 0. */
+export function compareVersions(a: string | null | undefined, b: string | null | undefined): number {
+  const left = versionParts(a);
+  const right = versionParts(b);
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i++) {
+    const l = left[i] ?? 0;
+    const r = right[i] ?? 0;
+    if (l !== r) return l < r ? -1 : 1;
+  }
+  return 0;
+}
+
+/** Same release, allowing `1.1` and `1.1.0` to compare equal. */
+export function sameVersion(a: string | null | undefined, b: string | null | undefined): boolean {
+  return isValidVersion(a) && isValidVersion(b) && compareVersions(a, b) === 0;
+}
+
+/* ----------------------------------------------------------------- asset paths */
+
+const IMAGE_EXTENSION = /\.(png|jpe?g|webp|gif|avif)$/i;
+
+/**
+ * A screenshot reference is a file name below `assets/`, never a URL. Rejecting
+ * the rest here means a bad data row cannot turn into a remote request or a
+ * path that escapes the plugin folder.
+ */
+export function isSafeAssetFile(file: string | null | undefined): boolean {
+  const name = String(file ?? "").trim();
+  if (!name || name.startsWith("/") || name.startsWith("\\")) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(name)) return false; // http:, data:, file:, …
+  if (name.includes("\\") || name.split("/").some((part) => part === "..")) return false;
+  return IMAGE_EXTENSION.test(name);
+}
+
+/**
+ * Vault-relative path for `app.vault.adapter.getResourcePath()`. `null` means
+ * "do not render an image" — a missing file is expected on store installs,
+ * which only download main.js, manifest.json and styles.css.
+ */
+export function whatsNewAssetPath(pluginDir: string | null | undefined, file: string | null | undefined): string | null {
+  const dir = String(pluginDir ?? "").trim().replace(/^\/+|\/+$/g, "");
+  if (!dir || !isSafeAssetFile(file)) return null;
+  return `${dir}/assets/${String(file).trim()}`;
+}
+
+/* -------------------------------------------------------------------- window */
+
+/**
+ * Every release newer than `lastSeenVersion` and no newer than `currentVersion`,
+ * newest first. An absent/unreadable last-seen value means "seen nothing", which
+ * is the honest answer for a data file written before this feature existed.
+ */
+export function releasesSince(
+  releases: readonly WhatsNewRelease[],
+  lastSeenVersion: string | null | undefined,
+  currentVersion: string
+): WhatsNewRelease[] {
+  const seenSomething = isValidVersion(lastSeenVersion);
+  return releases
+    .filter((release) => {
+      if (!isValidVersion(release.version)) return false;
+      if (compareVersions(release.version, currentVersion) > 0) return false;
+      return !seenSomething || compareVersions(release.version, lastSeenVersion) > 0;
+    })
+    .slice()
+    .sort((a, b) => compareVersions(b.version, a.version));
+}
+
+export interface WhatsNewEntryView {
+  release: WhatsNewRelease;
+  items: WhatsNewItem[];
+  grouped: Array<WhatsNewGroup & { items: string[] }>;
+  screenshots: WhatsNewScreenshot[];
+}
+
+export interface WhatsNewView {
+  /** The running version's entry. Null means there is nothing to show. */
+  current: WhatsNewEntryView | null;
+  /** Unseen releases older than the running one, newest first. */
+  previous: WhatsNewEntryView[];
+  /** Bullets actually rendered (current + previous). */
+  itemCount: number;
+  /** True when the caps hid something the data file carried. */
+  truncated: boolean;
+}
+
+export function groupWhatsNewItems(items: readonly WhatsNewItem[]): Array<WhatsNewGroup & { items: string[] }> {
+  return WHATS_NEW_GROUPS.map((group) => ({
+    ...group,
+    items: items.filter((item) => item.group === group.id).map((item) => item.text),
+  })).filter((group) => group.items.length > 0);
+}
+
+function entryView(release: WhatsNewRelease, itemBudget: number): WhatsNewEntryView {
+  const items = release.items.slice(0, Math.max(0, Math.min(MAX_ITEMS_PER_RELEASE, itemBudget)));
+  const screenshots = (release.screenshots ?? [])
+    .filter((shot) => isSafeAssetFile(shot.file) && String(shot.alt ?? "").trim().length > 0)
+    .slice(0, MAX_SCREENSHOTS);
+  return {
+    release,
+    items,
+    grouped: groupWhatsNewItems(items),
+    screenshots,
+  };
+}
+
+export interface WhatsNewWindowOptions {
+  currentVersion: string;
+  lastSeenVersion?: string | null;
+  /**
+   * Manual opens (Settings row / command) always show the running release, even
+   * after it was seen. Auto-opens only show what is new since `lastSeenVersion`.
+   */
+  includeCurrentWhenSeen?: boolean;
+}
+
+/**
+ * The view for the running version.
+ *
+ * The current entry must exist in the data file. Without it the caller opens
+ * nothing: an empty modal is worse than no modal (acceptance 5).
+ */
+export function buildWhatsNew(releases: readonly WhatsNewRelease[], opts: WhatsNewWindowOptions): WhatsNewView {
+  const currentRelease = releases.find((release) => sameVersion(release.version, opts.currentVersion));
+  if (!currentRelease) {
+    return { current: null, previous: [], itemCount: 0, truncated: false };
+  }
+
+  let window = releasesSince(releases, opts.lastSeenVersion, opts.currentVersion);
+  if (opts.includeCurrentWhenSeen && !window.some((release) => sameVersion(release.version, opts.currentVersion))) {
+    window = [currentRelease, ...window];
+  }
+  if (!window.length) {
+    return { current: null, previous: [], itemCount: 0, truncated: false };
+  }
+
+  const current = entryView(currentRelease, MAX_WINDOW_ITEMS);
+  let budget = MAX_WINDOW_ITEMS - current.items.length;
+  const previous: WhatsNewEntryView[] = [];
+  for (const release of window) {
+    if (sameVersion(release.version, opts.currentVersion)) continue;
+    if (budget <= 0) break;
+    const view = entryView(release, budget);
+    previous.push(view);
+    budget -= view.items.length;
+  }
+
+  // Two images for the whole update, not two per release: the cumulative view
+  // must not become a gallery just because several versions are in it.
+  let shotBudget = MAX_SCREENSHOTS;
+  current.screenshots = current.screenshots.slice(0, shotBudget);
+  shotBudget -= current.screenshots.length;
+  for (const entry of previous) {
+    entry.screenshots = shotBudget > 0 ? entry.screenshots.slice(0, shotBudget) : [];
+    shotBudget -= entry.screenshots.length;
+  }
+
+  const itemCount = current.items.length + previous.reduce((sum, entry) => sum + entry.items.length, 0);
+  const available = window.reduce((sum, release) => sum + release.items.length, 0);
+  return {
+    current,
+    previous,
+    itemCount,
+    truncated: available > itemCount,
+  };
+}
+
+/**
+ * Auto-open only when an important release is waiting. The gate is importance,
+ * never recency: an important release skipped two versions ago still counts.
+ * A version with no data entry never auto-opens.
+ */
+export function shouldAutoOpen(
+  releases: readonly WhatsNewRelease[],
+  currentVersion: string,
+  lastSeenVersion: string | null | undefined
+): boolean {
+  const current = releases.find((release) => sameVersion(release.version, currentVersion));
+  if (!current) return false;
+  if (isValidVersion(lastSeenVersion) && compareVersions(lastSeenVersion, currentVersion) >= 0) return false;
+  const window = releasesSince(releases, lastSeenVersion, currentVersion);
+  return window.some((release) => release.important === true);
+}
+
+/* -------------------------------------------------------------------- editor */
+
+interface EditingTargetLike {
+  tagName?: string;
+  isContentEditable?: boolean;
+  closest?: (selector: string) => unknown;
+}
+
+/**
+ * "Never during an active edit": a focused input, textarea, select or
+ * contenteditable (CodeMirror / Obsidian editor) defers the announcement.
+ * Structural typing keeps this testable without a DOM.
+ */
+export function isEditingTarget(target: unknown): boolean {
+  if (!target || typeof target !== "object") return false;
+  const element = target as EditingTargetLike;
+  const tag = String(element.tagName ?? "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return true;
+  if (element.isContentEditable === true) return true;
+  if (typeof element.closest === "function") {
+    try {
+      if (element.closest(".cm-editor, .markdown-source-view, [contenteditable='true']")) return true;
+    } catch {
+      /* a stub without a real DOM — treat it as not editing */
+    }
+  }
+  return false;
+}
+
+/* ---------------------------------------------------------------------- data */
+
+/**
+ * Newest first. Keep the bullets inside the caps by construction; the renderer
+ * trims defensively but a silently trimmed release is a content bug.
+ *
+ * 1.1.3 is `important` because the Replay fix is a data-correctness release:
+ * 1.1.2 silently left commissioned Replay trades out, so anyone who imported
+ * under it needs to know their file was not applied.
+ */
+export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
+  {
+    version: "1.1.3",
+    date: "2026-12-06",
+    headline: "Replay imports keep the trades and costs your file records, and Settings is rebuilt around what each setting does.",
+    important: true,
+    preserved: false,
+    items: [
+      {
+        group: "fixed",
+        text: "A Replay trade that carries a commission is imported instead of being left out, with the file's cost recorded and the Signal column setting the exit reason and the entry type. If you imported under 1.1.2, import that file again.",
+      },
+      {
+        group: "added",
+        text: "Settings is six cards — you, your journal, new trades, look, copies and advanced — closed until you open one, so a setting sits with the others that change the same thing.",
+      },
+      {
+        group: "improved",
+        text: "Home's calendar shows a neighbouring month's day when it traded, and the week column totals the whole week and numbers it by week of the year.",
+      },
+      {
+        group: "fixed",
+        text: "A print that saved resolves from both Trade Detail and the trade window, instead of showing another trade's image.",
+      },
+      {
+        group: "added",
+        text: "What's new: these notes live in Settings → About and in the command palette, so an update can say what changed without leaving Obsidian.",
+      },
+    ],
+  },
+  {
+    version: "1.1.2",
+    date: "2026-11-27",
+    headline: "A second import source, corrections for recorded executions, and a review pass across Home and Trade Detail.",
+    important: false,
+    preserved: true,
+    items: [
+      {
+        group: "added",
+        text: "TradingView Replay import: a Replay trade list is previewed before anything is saved, and its trades keep the Replay account label.",
+      },
+      {
+        group: "added",
+        text: "Execution editing in Trade Detail, with the replaced executions kept in the note as the original record.",
+      },
+      {
+        group: "added",
+        text: "R (MAX) beside the realised R on Trade Detail and the trade card, measured against that trade's own recorded risk.",
+      },
+      {
+        group: "improved",
+        text: "Home labels say what they count, and a time that cannot be resolved no longer lands in a made-up day, hour or session.",
+      },
+      {
+        group: "fixed",
+        text: "Notes written by an earlier version keep their reflection text, screenshots and links when a trade is edited, corrected or renamed.",
+      },
+    ],
+  },
+];

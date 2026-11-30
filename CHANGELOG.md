@@ -6,6 +6,15 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 
 ## [1.1.3] - 2026-12-06
 
+### Added
+
+- What's new: an update can now tell you what changed without leaving Obsidian. The notes for the
+  version you are running sit in Settings → About and in the command palette, and an update that
+  changes a result you may already have imported opens them once by itself. Every other update
+  stays quiet and waits in those two places.
+- If you skipped several versions, the older release notes sit behind one "Previous versions" line
+  instead of being left out.
+
 ### Changed
 
 - Home: the calendar shows a neighbouring month's day when it traded — faded, with its
