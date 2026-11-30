@@ -30,6 +30,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   two different Net, win rate or profit factor figures. A duplicated note counts once everywhere.
 - A trade closed in part counts the money it realized, on every surface, instead of being left
   out of Net while it sits in the table.
+- Keyboard: the main navigation rail shows a focus ring, so Tab always tells you which page
+  you are on, in both light and dark mode.
 
 ## [1.1.2] - 2026-11-27
 

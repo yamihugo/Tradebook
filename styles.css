@@ -3216,7 +3216,10 @@
   position: relative;
   overflow: visible;
 }
-/* Kill every background/focus/click box a theme or Obsidian core might paint */
+/* Kill every background/click box a theme or Obsidian core might paint.
+   Outline is deliberately NOT suppressed here: mouse focus still inherits the
+   `outline: none` from the base rule above, while keyboard focus opts back in
+   below and keeps its position on the rail visible (NAV-1). */
 .tj-nav-item:hover,
 .tj-nav-item:focus,
 .tj-nav-item:focus-visible,
@@ -3226,7 +3229,16 @@
   background-color: transparent !important;
   border: none !important;
   box-shadow: none !important;
-  outline: none !important;
+}
+/* NAV-1 — keyboard position on the rail must stay visible. Reuse the 2px
+   accent ring from the top-price control (line 19); the negative offset draws
+   it inside the row so it cannot clip or shift layout. The sidebar-scoped
+   selector out-ranks `.tj-nav-sidebar .tj-nav-item { outline: none }` below,
+   and the accent token resolves per theme, so one rule covers both themes. */
+.tj-nav-item:focus-visible,
+.tj-nav-sidebar .tj-nav-item:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
 }
 .tj-nav-item:hover {
   color: var(--text-normal);
