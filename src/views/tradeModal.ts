@@ -5,7 +5,15 @@ import { updateTradeFields } from "../storage";
 import { fmtMoney2, fmtPrice } from "../tz";
 import { attachTip } from "../lib/tip";
 import { hasPrint } from "../lib/review";
-import { resolveTradeScreenshotFile, tradeScreenshotEntries } from "../lib/tradeScreenshotResolver";
+import { resolveFirstTradeScreenshot, tradeScreenshotEntries } from "../lib/tradeScreenshotResolver";
+
+/**
+ * The one wording for a print reference that cannot be resolved. Trade Detail
+ * and the trade modal both import it, so the two surfaces cannot drift again.
+ */
+export function printNotFoundMessage(reference: string): string {
+  return `Print not found: ${reference}`;
+}
 
 /**
  * Big, focused pop-up for viewing + editing a single trade.
@@ -30,31 +38,26 @@ export function openTradeModal(plugin: TradebookPlugin, trade: Trade): void {
 
   // ---- LEFT: print / screenshot (big) ----
   const left = cols.createDiv({ cls: "tj-trade-modal-left" });
-  // The array is the source of truth; the legacy scalar is the fallback, and
-  // "added" is a present-but-unrenderable sentinel.
-  const links = tradeScreenshotEntries(trade).map(({ entry }) => entry.file);
+  // The shared resolver owns both halves: which entry is the first print, and
+  // how that reference resolves. The modal must not keep a second lookup path.
+  const shots = tradeScreenshotEntries(trade);
   if (!hasPrint(trade)) {
     left.createDiv({ cls: "tj-empty", text: "No print/screenshot attached yet." });
-  } else if (!links.length) {
+  } else if (!shots.length) {
     left.createDiv({ cls: "tj-hint", text: "Print marked as added (no image file linked)." });
   } else {
-    let foundAny = false;
-    for (const link of links) {
-      const resolvedFile = resolveTradeScreenshotFile(plugin, trade, link);
-      let resolved: string | null = null;
-      if (resolvedFile) {
-        try { resolved = plugin.app.vault.getResourcePath(resolvedFile); } catch { /* stale during vault shutdown */ }
-      }
-      if (resolved) {
-        foundAny = true;
-        const img = left.createEl("img", { attr: { src: resolved, alt: "trade screenshot" }, cls: "tj-trade-modal-img" });
-        img.addEventListener("error", () => {
-          img.setCssStyles({ opacity: "0.2" });
-        });
-      }
+    const resolvedFile = resolveFirstTradeScreenshot(plugin, trade);
+    let resolved: string | null = null;
+    if (resolvedFile) {
+      try { resolved = plugin.app.vault.getResourcePath(resolvedFile); } catch { /* stale during vault shutdown */ }
     }
-    if (!foundAny) {
-      left.createDiv({ cls: "tj-hint", text: `Print not found: ${links[0]}. Link the image in the note.` });
+    if (resolved) {
+      const img = left.createEl("img", { attr: { src: resolved, alt: "trade screenshot" }, cls: "tj-trade-modal-img" });
+      img.addEventListener("error", () => {
+        img.setCssStyles({ opacity: "0.2" });
+      });
+    } else {
+      left.createDiv({ cls: "tj-hint", text: printNotFoundMessage(shots[0].entry.file) });
     }
   }
 
