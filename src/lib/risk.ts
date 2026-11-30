@@ -30,7 +30,12 @@ export type RiskRules = Record<string, RiskRule>;
  * for every R (the ledger, Avg R, the score), so a made-up $1-a-point fallback
  * can never leak into a ratio that is shown as a fact.
  */
-export function recordedRisk(trade: Trade): number | null {
+export function recordedRisk(trade: Trade, options: { includeAssumed?: boolean } = {}): number | null {
+  // A stop this journal's risk rule supplied is a stand-in, not something the
+  // trade recorded. Every R is measured against a **recorded** risk: with an
+  // assumed stop the ratio reads a dash, which is what the changelog promises.
+  // Surfaces that show the money at risk (Trade Detail's Risk row) opt in.
+  if (!options.includeAssumed && String(trade.stopSource ?? "").trim() === "assumed") return null;
   if (trade.direction !== "long" && trade.direction !== "short") return null;
   const spec = knownFuturesSpec(trade.symbol || "");
   const entry = Number(trade.entryPrice);

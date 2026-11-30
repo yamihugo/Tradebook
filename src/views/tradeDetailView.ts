@@ -712,7 +712,11 @@ export class TradeDetailView extends ItemView {
 
     // The dollars at risk are derived, never stored: a stop and an entry are
     // all the note needs, and the risk follows from the symbol's point value.
-    const riskDollar = recordedRisk(t);
+    // Two questions, two answers: the dollars at risk may come from the rule
+    // (opt in, labelled), while R is only ever measured against a risk the
+    // trade actually recorded.
+    const riskDollar = recordedRisk(t, { includeAssumed: true });
+    const riskBasis = recordedRisk(t);
 
     // ---- Entry → Exit (derived from authoritative executions) ----
     const eeRow = execFacts.createDiv({ cls: "tj-td-flip-row tj-td-exec-wide" });
@@ -731,7 +735,7 @@ export class TradeDetailView extends ItemView {
     exitButton.addEventListener("click", () => this.mountTopPriceEditor(exitButton, t, entrySideForEdit === "buy" ? "sell" : "buy"));
 
     // ---- Gross result and R (gross P&L over the recorded risk basis) ----
-    const rMultiple = Number.isFinite(t.pnl) && riskDollar !== null && riskDollar > 0 ? t.pnl / riskDollar : null;
+    const rMultiple = Number.isFinite(t.pnl) && riskBasis !== null && riskBasis > 0 ? t.pnl / riskBasis : null;
     const rTone = rMultiple !== null ? (rMultiple >= 0 ? "pos" : "neg") : "";
     row(execRisk, "Gross P&L", Number.isFinite(t.pnl) ? fmtMoney2(t.pnl) : "—", Number.isFinite(t.pnl) ? (t.pnl >= 0 ? "pos" : "neg") : "");
     const maxR = maxExitR(t);
@@ -767,7 +771,8 @@ export class TradeDetailView extends ItemView {
         this.render();
       }
     }, { numeric: true });
-    editableRow(execRisk, "Risk", riskDollar !== null && riskDollar > 0 ? `$${riskDollar.toFixed(2)}` : "—", async (raw) => {
+    const riskIsAssumed = String(t.stopSource ?? "").trim() === "assumed";
+    editableRow(execRisk, riskIsAssumed ? "Risk (assumed)" : "Risk", riskDollar !== null && riskDollar > 0 ? `$${riskDollar.toFixed(2)}` : "—", async (raw) => {
       const dollars = parseFloat(raw.replace(/[$,]/g, ""));
       const spec = knownFuturesSpec(t.symbol || "");
       const quantity = Number(t.quantity);
