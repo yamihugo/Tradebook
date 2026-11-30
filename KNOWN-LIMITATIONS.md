@@ -58,7 +58,7 @@ mistaken for a missing feature.
   - Must have the complete observed header: `Trade number, Type, Date and time, Signal, Price USD, Size (qty), Net PnL USD, Commission USD`
   - No account column (the importer assigns "TradingView Replay" as the account label)
   - Each trade number must be one entry and one exit. Any other shape is left out and counted in the import receipt instead of being reconstructed.
-  - The file's commission and net P&L are held for review rather than applied, so a Replay trade is not written silently with a cost treatment that has not been checked.
+  - The file's commission is recorded on the trade, and its Net P&L is checked against the gross calculation before the trade is saved. A trade whose commission cannot be read is left out and counted in the import receipt rather than saved with a guessed cost.
   - A Replay stamp that cannot be resolved to an instant is stored as unresolved and left out of the day, hour and session figures rather than placed on a guessed one.
   - Replay comes in on its own. A selection that mixes a Replay file with broker reports or cash history is refused, so every trade keeps one clear source.
 

@@ -223,7 +223,7 @@ class ImportCsvModal extends Modal {
       const box = host.createDiv({ cls: "tj-import-costsbox" });
       box.createDiv({
         cls: "tj-import-costssub",
-        text: "Replay trades are imported with zero recorded costs only when the report's Net P&L matches the gross calculation. Nonzero or unreadable commission trades are held out for review.",
+        text: "Replay trades carry the commission the report states, and the report's Net P&L is checked against the gross before the trade is saved. A trade whose commission cannot be read is left out and counted for review rather than saved with a guessed cost.",
       });
       return;
     }
@@ -1262,8 +1262,10 @@ class ImportCsvModal extends Modal {
     const costLine = body.createDiv({ cls: "tj-import-costs" + (orphanCount > 0 ? " is-warn" : "") });
     setIcon(costLine.createSpan({ cls: "tj-import-costs-ico" }), "receipt");
     if (this.replayMode) {
+      const held = this.parsed.heldForReview ?? 0;
+      const heldText = held > 0 ? ` ${held} trade(s) with an unreadable commission are excluded and left for review.` : "";
       costLine.createSpan({
-        text: `Simulated Replay source. No commissions or fees are written; ${this.parsed.heldForReview ?? 0} trade(s) held for review are excluded.`,
+        text: `Simulated Replay source. The report's commission is recorded on each trade.${heldText}`,
       });
     } else if (!costs) {
       costLine.createSpan({
