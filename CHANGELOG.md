@@ -57,11 +57,23 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   only with a click.
 - Trade Detail: the arrow keys no longer jump to another trade while you are typing a review or
   the annotation box, and no longer fight a modifier shortcut such as Ctrl+←.
+- Trade Detail's headline points are labelled "Max points". The number is the furthest exit, as
+  designed, but beside the ledger's realized total it read as a contradiction.
+- Import: a file whose every trade is on a contract this journal does not price says exactly that,
+  names the contracts, and writes nothing — instead of reporting "no trades recognised" over a
+  file that was read perfectly well.
+- Print queue: "Clear previous days" can no longer delete a print that a trade note still
+  references, even when the print-group sidecars are missing (as they are after a restore).
+- Backup: the file is written to a temporary name, read back, then renamed, so a failed write can
+  no longer leave a truncated file under the good name; a second export on the same day no longer
+  replaces the first, and the older exports are pruned by count.
+- Restore: the whole backup file is validated before anything is applied. A corrupt or partial file
+  can no longer replace your accounts and payouts and then report that the restore failed.
 - Trade Log: the table is one Tab stop and the arrow keys walk it — ↑ ↓, Home and End, Enter
   opens — instead of Tab stopping on every row and every button inside it.
 - Command palette: the commands are named with the words you would search for — "Add trade",
   "Go to trade…", "Open account…", "Import trades (CSV or XLSX)" — so a keyboard path can be found
-  on Ctrl+P and bound to a key of your own. No default hotkeys are assigned. A button inside a row still does its own job without also opening the row.
+  on Ctrl+P and bound to a key of your own. No default hotkeys are assigned.
 
 ## [1.1.2] - 2026-11-27
 
