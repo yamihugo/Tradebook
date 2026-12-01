@@ -2628,7 +2628,10 @@
   font-weight: var(--tj-w-medium);
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--tj-fg-3);
+  /* A field label names what you are about to write, so it carries the second
+     tier of the text ramp rather than the quietest one: at 10px uppercase the
+     quietest grey read as decoration. */
+  color: var(--tj-fg-2);
   margin-bottom: 6px;
 }
 .tj-td-field-label .tj-td-char-count {

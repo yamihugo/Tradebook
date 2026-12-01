@@ -30,6 +30,9 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   two different Net, win rate or profit factor figures. A duplicated note counts once everywhere.
 - A trade closed in part counts the money it realized, on every surface, instead of being left
   out of Net while it sits in the table.
+- "Why did I close?" offers short answers — Stop hit, Target hit, Breakeven, Trailing stop, Thesis
+  invalid, Session ended, News / context, Risk changed, Forced close, Mixed, Other — instead of
+  long compound names. What your notes store does not change.
 - A tag that contains a comma or a quote keeps its text when the note is saved and read
   back, instead of being split into two tags or losing the quotes.
 - A stop you type in Trade Detail is recorded as yours, not as a stop the broker filed.
