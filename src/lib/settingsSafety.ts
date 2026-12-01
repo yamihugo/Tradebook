@@ -32,6 +32,20 @@ export function shouldSnapshotBeforeUpdate(writtenBy: unknown, current: string):
   return typeof writtenBy === "string" && writtenBy.trim().length > 0 && writtenBy !== current;
 }
 
+/**
+ * The name of the copy to take, or null for "leave it alone".
+ *
+ * A stamped file is copied when the version differs. An unstamped one is a file
+ * written by 1.1.2 or earlier: the version rule cannot fire on the very update
+ * that introduces it, so that file gets one copy under a fixed name — fixed, so a
+ * reload does not make another one.
+ */
+export function preUpdateName(writtenBy: unknown, current: string): string | null {
+  if (shouldSnapshotBeforeUpdate(writtenBy, current)) return `data.pre-update-${String(writtenBy)}.json`;
+  const unstamped = writtenBy === undefined || writtenBy === null || writtenBy === "";
+  return unstamped ? "data.pre-update-from-unknown.json" : null;
+}
+
 /** A file-safe stamp: no colons or dots, sorts in time order. */
 export function snapshotStamp(now: number): string {
   return new Date(now).toISOString().replace(/[:.]/g, "-");
