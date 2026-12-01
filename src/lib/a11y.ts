@@ -29,6 +29,22 @@ function fromInnerControl(el: HTMLElement, event: Event): boolean {
   return !!control && control !== el;
 }
 
+/**
+ * Is this key event going into a text field?
+ *
+ * A view-level key handler must stand down when the trader is typing: ArrowLeft
+ * inside a review note means "move the caret", not "open the previous trade".
+ * Covers inputs, textareas, selects, and contenteditable surfaces (the review
+ * editor and the annotation box are contenteditable, not textareas).
+ */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as (HTMLElement & { isContentEditable?: boolean }) | null;
+  if (!el) return false;
+  if (el.isContentEditable === true) return true;
+  if (typeof el.closest !== "function") return false;
+  return !!el.closest("input, textarea, select, [contenteditable='true'], [role='textbox'], [role='combobox']");
+}
+
 export interface ActivatableOptions {
   /** Defaults to "button". A row that opens a page reads better as "link". */
   role?: string;

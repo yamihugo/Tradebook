@@ -56,6 +56,7 @@ import { knownFuturesSpec } from "../futures";
 import { sessionOf } from "../lib/sessions";
 import { holdFmtOf } from "../lib/tradeTable";
 import { recordedRisk } from "../lib/risk";
+import { isTypingTarget } from "../lib/a11y";
 import { mountDropdown, mountMultiDropdown, DropdownItem, MultiDropdown } from "../lib/dropdown";
 import { mountManualTimeInput, parseManualTimeInput } from "./manualTimeInput";
 import { closeCalendar } from "../lib/calendar";
@@ -216,8 +217,12 @@ export class TradeDetailView extends ItemView {
   }
 
   private keydownHandler = (e: KeyboardEvent) => {
-    const target = e.target as HTMLElement;
-    if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+    // A modifier means the trader is using a shortcut (Ctrl+← is "word left"),
+    // and a text field means the arrows belong to the caret. The review editor
+    // and the annotation box are contenteditable, so the old INPUT/TEXTAREA test
+    // let ←/→ jump to another trade while a review was being written.
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    if (isTypingTarget(e.target)) return;
     if (e.key === "ArrowLeft") {
       e.preventDefault();
       void this.prev();

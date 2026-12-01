@@ -221,3 +221,11 @@ test("review labels and controls retain readable focus and placeholder contrast"
   assert.match(styleSource, /\.tj-td-textarea::placeholder\s*\{[\s\S]*?opacity: 1/);
   assert.match(styleSource, /\.tj-td-field-label \.tj-td-char-count\s*\{[\s\S]*?opacity: 1/);
 });
+
+test("arrow-key navigation stands down while typing and with a modifier", () => {
+  // Verified bug: the handler was on window and only excluded INPUT/TEXTAREA/
+  // SELECT, so ArrowLeft inside the contenteditable review jumped to another
+  // trade instead of moving the caret.
+  assert.match(detailSource, /if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| e\.shiftKey\) return;/);
+  assert.match(detailSource, /if \(isTypingTarget\(e\.target\)\) return;/);
+});

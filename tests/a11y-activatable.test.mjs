@@ -132,3 +132,29 @@ test("an existing role or tabindex is respected, not overwritten", () => {
   assert.equal(el.attrs.role, "link");
   assert.equal(el.attrs.tabindex, "0");
 });
+
+// ---- typing targets: a view-level key handler must stand down ----
+
+const fake = (over = {}) => ({
+  isContentEditable: false,
+  closest: () => null,
+  ...over,
+});
+
+test("a plain element is not a typing target", () => {
+  assert.equal(a11y.isTypingTarget(fake()), false);
+  assert.equal(a11y.isTypingTarget(null), false);
+});
+
+test("contenteditable is a typing target, even though it is a div", () => {
+  // The review editor and the annotation box are contenteditable. The old guard
+  // only knew INPUT/TEXTAREA/SELECT, so ←/→ jumped to another trade mid-review.
+  assert.equal(a11y.isTypingTarget(fake({ isContentEditable: true })), true);
+  assert.equal(a11y.isTypingTarget(fake({ closest: () => ({ tagName: "DIV" }) })), true);
+});
+
+test("the arrow keys inside a text field belong to the caret", () => {
+  for (const tag of ["input", "textarea", "select", "[contenteditable='true']"]) {
+    assert.equal(a11y.isTypingTarget(fake({ closest: (sel) => (sel.includes(tag) ? { tagName: tag } : null) })), true);
+  }
+});
