@@ -911,6 +911,35 @@ export function parseTradeovateCsv(
 
   const totalIssues =
     timeIssues.gap + timeIssues.ambiguous + timeIssues.noZone + timeIssues.unknownZone;
+  // The cash history also says *which* costs the broker printed. A commission
+  // line of 0.00 is a fact, not a gap: matched here against the trade it belongs
+  // to (same window logic as the orphan pass), so a zero survives the reload.
+  if (costs?.rows?.length && trades.length) {
+    const byRoot = new Map<string, Trade[]>();
+    for (const t of trades) {
+      const root = rootSymbol(t.symbol);
+      byRoot.set(root, [...(byRoot.get(root) ?? []), t]);
+    }
+    for (const row of costs.rows) {
+      if (!row.stamp) continue;
+      const stamp = parseInstant(row.stamp, { sourceZone: zones?.sourceZone });
+      if (stamp.status !== "ok") continue;
+      const ms = stamp.instant.getTime();
+      const candidates = (byRoot.get(rootSymbol(row.contract)) ?? []).filter((t) => {
+        const w = windows.get(t.id);
+        return w ? ms >= w.openMs - 120000 && ms <= w.closeMs + 120000 : false;
+      });
+      // Two candidates would make this a coin flip, and a coin flip is not a cost.
+      if (candidates.length !== 1) continue;
+      const target = candidates[0];
+      const coverage = target.costCoverage ?? { commission: false, fees: false };
+      target.costCoverage = {
+        commission: coverage.commission || row.kind === "commission",
+        fees: coverage.fees || row.kind !== "commission",
+      };
+    }
+  }
+
   // A contract this journal does not price is not imported at all. Its money is
   // worked out from the contract's point value, and the $1-a-point stand-in would
   // put a wrong figure in the vault. Saying no and being asked to add the

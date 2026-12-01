@@ -772,6 +772,9 @@ export class TradeDetailView extends ItemView {
       const price = parseFloat(raw);
       if (Number.isFinite(price) && price > 0) {
         this.trade!.stopLoss = price;
+        // Keep the in-memory trade in step: the render below reads stopSource, and
+        // leaving it "assumed" printed a dash R for a stop the trader just typed.
+        this.trade!.stopSource = "manual";
         // The note now holds a price the trader typed, not one the broker filed.
         await this.saveFields({ stop_loss: String(price), stop_source: "manual" });
         this.render();
@@ -788,6 +791,7 @@ export class TradeDetailView extends ItemView {
       const stop = t.direction === "short" ? entry + points : entry - points;
       if (!Number.isFinite(stop) || stop <= 0) return;
       this.trade!.stopLoss = stop;
+      this.trade!.stopSource = "manual";
       await this.saveFields({ stop_loss: String(stop), stop_source: "manual" });
       this.render();
     }, { numeric: true });

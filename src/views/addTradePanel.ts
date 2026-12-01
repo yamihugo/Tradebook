@@ -1087,8 +1087,14 @@ export class AddTradePanel {
         const exit = exits[0];
         t.exitPrice = exit.price;
         t.exitTime = exit.time;
-        if (pins[0].status === "ok") t.exitInstant = pins[0].exitInstant;
-        else delete t.exitInstant;
+        if (pins[0].status === "ok") {
+          t.exitInstant = pins[0].exitInstant;
+          // A clock that wrapped past midnight closed on the next civil day, and
+          // the note has to say so — same rule the correction path now applies.
+          const day = pins[0].exitDate;
+          if (day && day !== t.date) t.exitDate = day;
+          else delete t.exitDate;
+        } else delete t.exitInstant;
         // A trade whose money cannot be computed must not be saved: a NaN pnl is
         // filtered out of every population, so the trade would sit in the ledger
         // and be missing from Home, search and every total — a silent loss.

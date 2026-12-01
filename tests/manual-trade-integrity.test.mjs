@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { test } from "node:test";
+import yaml from "js-yaml";
 
 // The manual-trade audit found three correctness bugs that no surface test
 // covered, because they live between the form and the note:
@@ -264,4 +265,70 @@ test("a known commission with unknown fees keeps them apart", () => {
   assert.equal(note.commission, 1.25);
   assert.equal(note.costCoverage.commission, true);
   assert.equal(note.costCoverage.fees, false);
+});
+
+// ---- the note must stay valid YAML, not just readable by us ----
+
+const frontmatterOf = (md) => {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md);
+  assert.ok(match, "note has no frontmatter");
+  return yaml.load(match[1]);
+};
+
+test("a tag with a quote or a comma is written as valid YAML and reads back unchanged", () => {
+  // The writer briefly used CSV-style doubling ("" for a quote). YAML rejects it,
+  // so Obsidian's Properties pane, its tag index and Dataview could not read the
+  // note at all — even though this plugin's own reader was happy.
+  const note = trade({
+    mistake_tags: ['said "one more"', "failed breakout, chased"],
+    setups: ["don't chase"],
+  });
+  const md = storage.tradeToMarkdown(note);
+  const fm = frontmatterOf(md);
+  assert.deepEqual(fm.mistake_tags, ['said "one more"', "failed breakout, chased"]);
+  assert.deepEqual(fm.setups, ["don't chase"]);
+  assert.deepEqual(storage.parseTradeFromMarkdown(md).mistake_tags, ['said "one more"', "failed breakout, chased"]);
+});
+
+test("a note written by 1.1.2 keeps its quoted tag when it is read again", () => {
+  // 1.1.2 wrote `["a \"b\" c"]`. Reading it must not silently strip the quotes.
+  const md = [
+    "---",
+    'type: trade',
+    'date: "2026-09-10"',
+    'symbol: "NQ"',
+    'account: "Apex"',
+    'direction: "long"',
+    "quantity: 1",
+    "entry_price: 20000",
+    "exit_price: 20050",
+    "pnl: 47",
+    "pnl_points: 50",
+    'mistake_tags: ["a \\"b\\" c", "x, y"]',
+    "---",
+    "",
+  ].join("\n");
+  assert.deepEqual(storage.parseTradeFromMarkdown(md).mistake_tags, ['a "b" c', "x, y"]);
+});
+
+test("an unquoted apostrophe does not swallow the rest of the list", () => {
+  // `[don't chase, breakout]` was read as ONE tag once an apostrophe counted as a
+  // quote delimiter — corrupting any note written or edited by hand.
+  const md = [
+    "---",
+    "type: trade",
+    'date: "2026-09-10"',
+    'symbol: "NQ"',
+    'account: "Apex"',
+    'direction: "long"',
+    "quantity: 1",
+    "entry_price: 20000",
+    "exit_price: 20050",
+    "pnl: 47",
+    "pnl_points: 50",
+    "mistake_tags: [don't chase, breakout]",
+    "---",
+    "",
+  ].join("\n");
+  assert.deepEqual(storage.parseTradeFromMarkdown(md).mistake_tags, ["don't chase", "breakout"]);
 });
