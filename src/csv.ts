@@ -189,6 +189,12 @@ export interface FillCosts {
   clearing: number;
   nfa: number;
   commission: number;
+  /**
+   * Which cost kinds the file actually stated for this fill. A zero commission
+   * that the broker printed is a fact; a commission the file never mentioned is
+   * a gap. The totals cannot tell those apart, so the presence travels too.
+   */
+  present?: { commission: boolean; fees: boolean };
 }
 
 /**
@@ -426,6 +432,10 @@ export function parseCashHistoryCsv(text: string): CashCosts {
     else if (kind === "clearing fee") entry.clearing += amount;
     else if (kind === "nfa fee") entry.nfa += amount;
     else entry.commission += amount;
+    entry.present = {
+      commission: (entry.present?.commission ?? false) || kind === "commission",
+      fees: (entry.present?.fees ?? false) || kind !== "commission",
+    };
     byFill.set(key, entry);
   }
 
@@ -460,6 +470,10 @@ export function mergeCashCosts(list: CashCosts[]): CashCosts {
         else if (row.kind === "clearing fee") entry.clearing += row.amount;
         else if (row.kind === "nfa fee") entry.nfa += row.amount;
         else entry.commission += row.amount;
+        entry.present = {
+          commission: (entry.present?.commission ?? false) || row.kind === "commission",
+          fees: (entry.present?.fees ?? false) || row.kind !== "commission",
+        };
         byFill.set(key, entry);
       }
       continue;
@@ -812,6 +826,13 @@ export function parseTradeovateCsv(
         // never rewrites the trade's result.
         target.commission = round2(target.commission + found.commission);
         target.fees = round2(target.fees + (found.exchange + found.clearing + found.nfa));
+        // The cash history is the broker's own bill. Where it stated a kind, that
+        // figure is known — including a printed zero, which without this flag
+        // looked like a missing cost the moment the note was reopened.
+        target.costCoverage = {
+          commission: (target.costCoverage?.commission ?? false) || found.present?.commission === true,
+          fees: (target.costCoverage?.fees ?? false) || found.present?.fees === true,
+        };
         costKeysUsed.add(key);
         recordedCost += total;
       } else {

@@ -33,6 +33,12 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - A tag that contains a comma or a quote keeps its text when the note is saved and read
   back, instead of being split into two tags or losing the quotes.
 - A stop you type in Trade Detail is recorded as yours, not as a stop the broker filed.
+- A cost the broker confirmed as zero stays confirmed when the vault is reopened, instead of
+  reading as a missing cost.
+- Correcting an execution that closes after midnight moves the trade's exit date with it, so the
+  note no longer says one day while its own timestamp says another.
+- The calendar no longer shows "-1", "0" or "32" in the cells that belong to the neighbouring
+  month.
 - Light mode reaches the trade modal and the confirm dialogs. They mount outside the app shell,
   so they were still painted with the dark palette's greys on a white panel.
 - A new account with no ratio yet reads a dash for profit factor on its card and on its page,

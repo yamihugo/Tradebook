@@ -26,6 +26,17 @@ const MONTHS = [
 
 import { todayKey } from "../tz";
 
+/**
+ * The day number a month-grid cell shows.
+ *
+ * Leading and trailing cells are built with a day outside the month (0, -1,
+ * 32…), which `Date` rolls into the neighbouring month. Returning the rolled
+ * date's own day is what keeps "-1" and "32" out of the grid.
+ */
+export function calendarCellDay(y: number, m: number, d: number): number {
+  return new Date(y, m, d).getDate();
+}
+
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -113,7 +124,11 @@ export function openCalendar(anchor: HTMLElement, opts: CalendarOpts): () => voi
     const b = win.createEl("button");
     b.type = "button";
     b.className = "tj-cal-day" + (out ? " is-out" : "");
-    b.textContent = String(d);
+    // The leading and trailing cells are built with an out-of-range day, which
+    // Date rolls into the neighbouring month — so print the date it landed on,
+    // not the number that was passed. "-1" and "32" in the empty corners were
+    // this counter leaking into the grid.
+    b.textContent = String(calendarCellDay(y, m, d));
     b.setAttribute("aria-label", iso);
     if (iso === todayIso) b.classList.add("is-today");
     if (iso === selected) b.classList.add("is-sel");

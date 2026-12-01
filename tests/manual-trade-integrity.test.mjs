@@ -242,3 +242,26 @@ test("a stop the trader typed is recorded as manual, not as a broker fact", () =
   assert.equal(note.stopSource, "manual", "a hand-typed stop must not masquerade as the broker's");
   assert.equal(note.stopLoss, 19990);
 });
+
+test("a commission the broker confirmed as zero survives the reload", () => {
+  // A cash history that prints 0 commission is a fact, not a gap. The note used
+  // to drop the zero, so reopening the vault read the trade as "costs missing".
+  const note = roundTrip(trade({ commission: 0, fees: 0, costCoverage: { commission: true, fees: true } }));
+  assert.equal(note.commission, 0);
+  assert.equal(note.costCoverage.commission, true, "a printed zero is known, not missing");
+  assert.equal(note.costCoverage.fees, true);
+});
+
+test("a trade with no stated cost does not gain a confirmed zero", () => {
+  // No metadata: nobody said what the costs were, so a reload must keep saying so.
+  const note = roundTrip(trade({ commission: 0, fees: 0 }));
+  assert.equal(note.costCoverage.commission, false);
+  assert.equal(note.costCoverage.fees, false);
+});
+
+test("a known commission with unknown fees keeps them apart", () => {
+  const note = roundTrip(trade({ commission: 1.25, fees: 0, costCoverage: { commission: true, fees: false } }));
+  assert.equal(note.commission, 1.25);
+  assert.equal(note.costCoverage.commission, true);
+  assert.equal(note.costCoverage.fees, false);
+});
