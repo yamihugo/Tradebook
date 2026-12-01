@@ -70,6 +70,11 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   file that was read perfectly well.
 - Print queue: "Clear previous days" can no longer delete a print that a trade note still
   references, even when the print-group sidecars are missing (as they are after a restore).
+- Startup: a settings file that cannot be read no longer stops the journal from opening. It starts
+  from defaults, keeps the damaged file beside it and says where, so the accounts can be recovered
+  from it instead of from an error message.
+- Updates keep the settings file they replace: before a new version changes it, the previous
+  `data.json` is copied to `data.pre-update-<version>-<time>.json`.
 - Backup: the file is written to a temporary name, read back, then renamed, so a failed write can
   no longer leave a truncated file under the good name; a second export on the same day no longer
   replaces the first, and the older exports are pruned by count.
