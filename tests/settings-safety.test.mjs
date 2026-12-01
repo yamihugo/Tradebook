@@ -19,7 +19,7 @@ const bundle = await build({
   platform: "neutral",
   write: false,
 });
-const { keepCopy, keepUnreadable, shouldSnapshotBeforeUpdate, snapshotStamp } = await import(
+const { keepCopy, keepUnreadable, preUpdateName, shouldSnapshotBeforeUpdate, snapshotStamp } = await import(
   `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
 );
 
@@ -107,8 +107,8 @@ test("the plugin asks both questions", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   assert.ok(
-    source.includes("shouldSnapshotBeforeUpdate(writtenBy, this.manifest.version)"),
-    "the update question is asked with the version that wrote the file",
+    source.includes("preUpdateName(writtenBy, this.manifest.version)"),
+    "the update question is asked with the version that wrote the file, stamped or not",
   );
   assert.ok(source.includes("await keepUnreadable(settingsAdapter, settingsPath, kept)"));
   assert.ok(source.includes("started from defaults"));
@@ -117,4 +117,20 @@ test("the plugin asks both questions", async () => {
     source.includes("if (!Array.isArray(this.settings.propAccounts))"),
     "the arrays the migrations push into are guarded",
   );
+});
+
+test("a file written before the stamp existed still gets one copy", () => {
+  // The version rule cannot fire on the update that introduces it: a 1.1.2 file
+  // has no writtenByVersion at all.
+  assert.equal(preUpdateName(undefined, "1.1.3"), "data.pre-update-from-unknown.json");
+});
+
+test("that copy has a fixed name, so a reload does not make another", () => {
+  assert.equal(preUpdateName(undefined, "1.1.3"), preUpdateName(undefined, "1.1.3"));
+  assert.equal(preUpdateName("1.1.2", "1.1.3"), "data.pre-update-1.1.2.json");
+});
+
+test("the same version, and a non-string stamp, take no copy", () => {
+  assert.equal(preUpdateName("1.1.3", "1.1.3"), null);
+  assert.equal(preUpdateName(42, "1.1.3"), null);
 });

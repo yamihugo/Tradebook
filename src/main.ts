@@ -90,7 +90,7 @@ import {
   buildBackup,
   writeBackupWithRotation,
 } from "./lib/backup";
-import { keepCopy, keepUnreadable, shouldSnapshotBeforeUpdate, snapshotStamp } from "./lib/settingsSafety";
+import { keepCopy, keepUnreadable, preUpdateName, shouldSnapshotBeforeUpdate, snapshotStamp } from "./lib/settingsSafety";
 import { setTypePrefs } from "./lib/accountTypes";
 import { setCurrencySymbol } from "./tz";
 import { computeMaturity, MaturityInput, MaturityScore, Phase } from "./lib/maturity";
@@ -3190,12 +3190,21 @@ export default class TradebookPlugin extends Plugin {
           (savedCopy ? ` The file was kept as ${kept.split("/").pop()}.` : ""),
         0,
       );
-    } else if (shouldSnapshotBeforeUpdate(writtenBy, this.manifest.version)) {
-      const kept = normalizePath(
-        `${settingsDir}/data.pre-update-${String(writtenBy)}-${snapshotStamp(Date.now())}.json`,
-      );
-      if (await keepCopy(settingsAdapter, settingsPath, kept)) {
-        console.debug(`[tradebook] kept the previous settings before this update: ${kept}`);
+    } else {
+      // Unstamped means the file was written by 1.1.2 or earlier, so the version
+      // rule cannot fire on the update that introduces it. That file gets one
+      // copy under a fixed name — fixed, so a reload does not make another.
+      const name = preUpdateName(writtenBy, this.manifest.version);
+      if (name) {
+        const either = normalizePath(`${settingsDir}/${name}`);
+        const fixedSlot = name.endsWith("-from-unknown.json");
+        const taken = await settingsAdapter.exists(either);
+        if (!(fixedSlot && taken)) {
+          const target = fixedSlot ? either : either.replace(/\.json$/, `-${snapshotStamp(Date.now())}.json`);
+          if (await keepCopy(settingsAdapter, settingsPath, target)) {
+            console.debug(`[tradebook] kept the previous settings before this update: ${target}`);
+          }
+        }
       }
     }
     // The first default order was Funded → … → Personal. Accounts that never
