@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 
 // A contract this journal does not price is not imported at all. Its money is
 // derived from the contract's point value, so a $1-a-point stand-in would record
@@ -54,4 +55,21 @@ test("a priced contract with a month code is still priced", () => {
   const out = parse(withMonth);
   assert.equal(out.trades.length, 1, "ESZ6 is ES");
   assert.equal(out.trades[0].pnl, 100, "2 points x $50");
+});
+
+test("the preview shows why a trade was refused, not only the receipt", () => {
+  const source = readFileSync(new URL("../src/views/importUi.ts", import.meta.url), "utf8");
+  assert.match(source, /tj-import-refused/);
+  assert.match(source, /not imported\/i\.test\(w\)/);
+});
+
+test("a file of only unpriced contracts says so, instead of 'no trades recognised'", () => {
+  const source = readFileSync(new URL("../src/views/importUi.ts", import.meta.url), "utf8");
+  assert.match(source, /No trades this journal can price/);
+  assert.match(source, /const refusedOnly = combined\.warnings\.some/);
+});
+
+test("the detail line does not claim there were no executions when there were", () => {
+  const source = readFileSync(new URL("../src/views/importUi.ts", import.meta.url), "utf8");
+  assert.match(source, /every trade in it is on a contract this journal does not price/);
 });

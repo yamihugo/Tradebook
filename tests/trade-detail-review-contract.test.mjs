@@ -229,3 +229,11 @@ test("arrow-key navigation stands down while typing and with a modifier", () => 
   assert.match(detailSource, /if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| e\.shiftKey\) return;/);
   assert.match(detailSource, /if \(isTypingTarget\(e\.target\)\) return;/);
 });
+
+test("the hero's points are named for what they are", () => {
+  // The hero shows the furthest exit (a deliberate design, pinned in
+  // trade-review-metrics), while the ledger totals the realized points. Both are
+  // true; the label is what stops them reading as a contradiction.
+  assert.match(detailSource, /const heroPts = maxExitPoints\(t\)/);
+  assert.match(detailSource, /heroMetric\(\s*"Max points"/);
+});

@@ -5280,6 +5280,19 @@
   font-size: var(--tj-fs-body);
   color: var(--tj-fg-2);
 }
+/* A trade the journal refused to import says why, next to the count it changed. */
+.tj-import-refused {
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--tj-tone-mid);
+  background: color-mix(in srgb, var(--tj-tone-mid) 10%, transparent);
+  border-radius: 6px;
+  font-size: var(--tj-fs-body);
+  color: var(--tj-fg-1);
+}
+.tj-import-refused p { margin: 0; }
+.tj-import-refused p + p { margin-top: 4px; }
+
 .tj-import-review {
   margin-top: 16px;
   border: 1px solid var(--background-modifier-border);
