@@ -9539,6 +9539,15 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-tbl tbody td.l {
   text-align: left;
 }
+/* The ledger is one Tab stop and the arrows move inside it, so the focused row
+   has to be unmistakable: the ring is drawn on the row itself. */
+.tj-tbl tbody .tj-tbl-row:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.tj-tbl tbody .tj-tbl-row:focus-visible > td:first-child {
+  box-shadow: inset 3px 0 0 var(--interactive-accent);
+}
 .tj-tbl-row {
   cursor: pointer;
 }
