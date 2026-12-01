@@ -14660,8 +14660,13 @@ body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:no
   outline-offset: 2px;
 }
 
-/* These account dialogs sit outside .tj-app, so give only their host-Light
-   surfaces the same readable text and semantic ramp as the app. */
+/* Body-mounted modals sit outside .tj-app, so the Light ramp never reached them:
+   a white panel painted with the dark palette's greys (2.2:1 for secondary text,
+   3.2:1 for the quietest tier). The wizard, account settings and the import
+   modal were each fixed by name; this is the general rule, so the trade modal and
+   the confirm dialogs — which are opened from a card, not from a page — get the
+   same readable ramp. A modal that sets its own --tj-bg keeps it. */
+body.theme-light > .tj-modal-overlay > .tj-modal:not([style*="--tj-bg:"]),
 body.theme-light > .tj-modal-overlay > .tj-modal.tj-account-wizard:not([style*="--tj-bg:"]),
 body.theme-light > .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*="--tj-bg:"]),
 body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]) {
