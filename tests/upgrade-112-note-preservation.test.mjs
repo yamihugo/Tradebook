@@ -1,10 +1,10 @@
 /**
- * Note, image-byte and link preservation across the published 1.1.1 → candidate
+ * Note, image-byte and link preservation across the published 1.1.2 → candidate
  * upgrade, and across save → edit → restart.
  *
- * The vault is written by the *published 1.1.1 product code* (its own
- * `saveTrade`), not by hand, so the fixture is a real 1.1.1 artefact rather than
- * a guess at the format. The 1.1.1 source is read out of this checkout's own git
+ * The vault is written by the *published 1.1.2 product code* (its own
+ * `saveTrade`), not by hand, so the fixture is a real 1.1.2 artefact rather than
+ * a guess at the format. The 1.1.2 source is read out of this checkout's own git
  * object store at the pinned release commit into a temp directory; the
  * repository is never modified. If that commit is unavailable the test fails
  * loudly rather than skipping, because an upgrade cannot be validated without
@@ -26,8 +26,10 @@ import path from "node:path";
 import os from "node:os";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const PUBLISHED = { version: "1.1.1", commit: "858e60e03672deedce90affb0a91d144041114a6" };
+const PUBLISHED = { version: "1.1.2", commit: "42bd6bf1d92b8a6b35e66ade1518bd0d09174ad4" };
 const CANDIDATE_VERSION = JSON.parse(readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;
+/** The version this line is building. The manifest carries the published number until ship day. */
+const TARGET_VERSION = "1.1.3";
 const EXTRACT = ["manifest.json", "versions.json", "package.json"];
 
 /** The host's `obsidian` module: every name the bundled modules import must exist. */
@@ -212,11 +214,17 @@ const bodyOf = (text) => text.slice(text.indexOf("\n---\n", 4) + "\n---\n".lengt
 
 /* =========================== the gate itself =========================== */
 
-test("published 1.1.1 notes, links and image bytes survive the candidate's read, edit and restart", async () => {
+test("published 1.1.2 notes, links and image bytes survive the candidate's read, edit and restart", async () => {
+  // The manifest still carries the published number until ship day. The upgrade this
+  // file guards is PUBLISHED → TARGET_VERSION, so the boundary is pinned, not inferred.
   assert.notEqual(
-    CANDIDATE_VERSION,
+    TARGET_VERSION,
     PUBLISHED.version,
-    `the candidate must be newer than ${PUBLISHED.version} for this to be an upgrade test`,
+    `the target must be newer than ${PUBLISHED.version} for this to be an upgrade test`,
+  );
+  assert.ok(
+    CANDIDATE_VERSION === PUBLISHED.version || CANDIDATE_VERSION === TARGET_VERSION,
+    `the manifest is either ${PUBLISHED.version} (pre-bump) or ${TARGET_VERSION}`,
   );
   const newText = await bundleText(ROOT);
   const oldApi = await loadProduct(await bundleText(publishedSourceDir()));
@@ -334,20 +342,30 @@ test("correcting execution details leaves the notes, other fields, image bytes a
   assert.deepEqual(reread.screenshots, TRADE.screenshots);
 });
 
-test("the upgrade crosses a real 1.1.1 -> candidate version boundary", async () => {
+test("the upgrade crosses a real 1.1.2 -> candidate version boundary", async () => {
   const oldDir = publishedSourceDir();
   const oldManifest = JSON.parse(readFileSync(path.join(oldDir, "manifest.json"), "utf8"));
   const oldVersions = JSON.parse(readFileSync(path.join(oldDir, "versions.json"), "utf8"));
   const newManifest = JSON.parse(readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   const newVersions = JSON.parse(readFileSync(path.join(ROOT, "versions.json"), "utf8"));
 
-  assert.equal(oldManifest.version, PUBLISHED.version, "the pinned source really is the published 1.1.1");
+  assert.equal(oldManifest.version, PUBLISHED.version, "the pinned source really is the published 1.1.2");
   assert.equal(newManifest.version, CANDIDATE_VERSION);
-  assert.notEqual(newManifest.version, oldManifest.version, "this is an upgrade, not a same-version reload");
-  assert.equal(newVersions[PUBLISHED.version], oldVersions[PUBLISHED.version], "1.1.1's minimum app version is unchanged");
-  assert.ok(newVersions[CANDIDATE_VERSION], "the candidate's own version is registered for updaters");
+  // The boundary is 1.1.2 → TARGET. Waiting for the ship-day bump would make this
+  // test unable to guard the bump it exists to guard, so the target is pinned here.
+  assert.equal(oldManifest.version, "1.1.2");
+  assert.ok(
+    newManifest.version === oldManifest.version || newManifest.version === TARGET_VERSION,
+    `the manifest is either the published ${oldManifest.version} (pre-bump) or ${TARGET_VERSION}, not ${newManifest.version}`,
+  );
+  assert.notEqual(TARGET_VERSION, oldManifest.version, "the target is an upgrade, not a same-version reload");
+  assert.equal(newVersions[PUBLISHED.version], oldVersions[PUBLISHED.version], "1.1.2's minimum app version is unchanged");
+  assert.ok(
+    newVersions[CANDIDATE_VERSION] || newVersions[TARGET_VERSION],
+    "the version an updater will see is registered",
+  );
 
-  // And the note a 1.1.1 vault actually contains still parses under the candidate.
+  // And the note a 1.1.2 vault actually contains still parses under the candidate.
   const oldApi = await loadProduct(await bundleText(oldDir));
   const newApi = await loadProduct(await bundleText(ROOT));
   const vault = makeVault(oldApi);
@@ -357,7 +375,7 @@ test("the upgrade crosses a real 1.1.1 -> candidate version boundary", async () 
   const a = oldApi.parseTradeFromMarkdown(written);
   const b = newApi.parseTradeFromMarkdown(written);
   for (const key of ["date", "symbol", "direction", "quantity", "entryPrice", "exitPrice", "pnl", "pnlPoints", "account", "setup", "thesis", "screenshot"]) {
-    assert.deepEqual(b[key], a[key], `the candidate reads ${key} exactly as 1.1.1 wrote it`);
+    assert.deepEqual(b[key], a[key], `the candidate reads ${key} exactly as 1.1.2 wrote it`);
   }
   assert.deepEqual(b.screenshots, a.screenshots);
 });
@@ -560,4 +578,51 @@ test("an upgraded note renames with its whole print family, and a collision or a
     assert.ok(vault.files.has(secondPrint));
     assert.equal(note.body, "\nSynthetic body remains unchanged.\n");
   }
+});
+
+/* -------- the three artefacts that used to be rewritten by guess ---------- */
+
+test("tags with a backslash or a quote do not grow across a reload, and a hand-written array is read as written", async () => {
+  const api = await loadProduct(await bundleText(ROOT));
+  const vault = makeVault(api);
+  const notePath = seedVault(api, vault);
+  const tricky = { ...TRADE, tags: ["a\\b", "C# tips", "x,y", 'he said "go"'] };
+
+  await api.saveTrade(vault.app, "Trades", tricky, "YYYY-MM-DD");
+  const first = vault.text(notePath);
+  assert.deepEqual(api.parseTradeFromMarkdown(first).tags, tricky.tags, "one save keeps every tag exactly");
+
+  // A genuine restart, then an edit: the backslash must not double, the quotes must not accumulate.
+  const api2 = await loadProduct(await bundleText(ROOT));
+  const vault2 = makeVault(api2);
+  vault2.addText(notePath, first);
+  await api2.updateTradeFields(vault2.app, vault2.files.get(notePath), { rating: 3 });
+  const second = vault2.text(notePath);
+  assert.deepEqual(api2.parseTradeFromMarkdown(second).tags, tricky.tags, "a reload and a second save change nothing");
+  assert.ok(!/a\\\\\\\\b/.test(second), "the backslash did not double");
+
+  // A file from another tool: single-quoted YAML, which is valid and is not ours.
+  const foreign = first.replace(/^tags: .*$/m, "tags: ['momentum', 'news']");
+  const vault3 = makeVault(api2);
+  vault3.addText(notePath, foreign);
+  const parsedForeign = api2.parseTradeFromMarkdown(foreign);
+  assert.deepEqual(parsedForeign.tags, ["momentum", "news"], "a single-quoted array reads as two tags, not one");
+});
+
+test("a field edit cannot reach into the note body, even when a body line looks like a field", async () => {
+  const api = await loadProduct(await bundleText(ROOT));
+  const vault = makeVault(api);
+  const notePath = seedVault(api, vault);
+  await api.saveTrade(vault.app, "Trades", TRADE, "YYYY-MM-DD");
+
+  const lookalike = "What happened:\nexit_price: 5000\nrating: 5\n---\nsymbol: FAKE";
+  const original = vault.text(notePath);
+  const withLookalike = original.replace(/\n---\n([\s\S]*)$/, `\n---\n${lookalike}\n$1`);
+  vault.addText(notePath, withLookalike);
+
+  await api.updateTradeFields(vault.app, vault.files.get(notePath), { rating: 4 });
+  const after = vault.text(notePath);
+  assert.ok(after.includes(lookalike), "every line of the body is still there, verbatim");
+  assert.equal(api.parseTradeFromMarkdown(after).symbol, TRADE.symbol, "the body's lookalike line did not become a field");
+  assert.equal(api.parseTradeFromMarkdown(after).rating, 4, "the real field is the one that changed");
 });
