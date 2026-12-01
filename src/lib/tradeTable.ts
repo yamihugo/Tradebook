@@ -11,7 +11,7 @@ import { Trade, TradeFill } from "../types";
 import { fmtMoney, fmtMoneyAbs, fmtPrice } from "../tz";
 import { formatDate } from "./dates";
 import { attachTip } from "./tip";
-import { futuresSpec } from "../futures";
+import { knownFuturesSpec } from "../futures";
 import { recordedRisk } from "./risk";
 import { fillIndex, fillLabel, fillSet, FillSet, isBreakEven, toneClass } from "./fills";
 import { legBaseKey } from "./copy";
@@ -785,9 +785,13 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
     if (opts.selectMode) row.createEl("td", { cls: "tj-tbl-selcol" });
     // Sub-rows keep the column, without a dot of their own.
     if (opts.rail) row.createEl("td", { cls: "tj-tbl-rail is-sub" });
-    const pointValue = futuresSpec(t.symbol).pointValue;
+    // An unpriced contract falls back to $1 a point, which turns a risk figure
+    // into a small wrong number. No price, no risk number (0 is handled as
+    // "no tick" by the tag helpers below).
+    const spec = knownFuturesSpec(t.symbol);
+    const pointValue = spec ? spec.pointValue : 0;
     const riskPerContract =
-      t.stopLoss && set.avgEntry ? Math.abs(set.avgEntry - t.stopLoss) * pointValue : 0;
+      spec && t.stopLoss && set.avgEntry ? Math.abs(set.avgEntry - t.stopLoss) * spec.pointValue : 0;
     for (const col of cols) {
       const cell = row.createEl("td", { cls: col.align === "left" ? "l" : "" });
       switch (col.id) {

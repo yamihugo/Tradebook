@@ -1,5 +1,5 @@
 import { App, Notice, Plugin, PluginManifest, type TAbstractFile, TFile, addIcon, normalizePath, type WorkspaceLeaf } from "obsidian";
-import { AccountRule, DEFAULT_ACCOUNT_RULES, classifyAccount, futuresSpec } from "./futures";
+import { AccountRule, DEFAULT_ACCOUNT_RULES, classifyAccount, futuresSpec, knownFuturesSpec } from "./futures";
 import { PropAccount, Trade, Payout, Deposit, FeeAdjustment, AccountType, StrategyRecord } from "./types";
 import { saveTrade, parseTradeFromMarkdown, deleteTradeFile, tradeFilename, tradeMonthPath, setTradeAccount, setTradeFields, updateTradeFields, renameTradeStrategy, updateTradeArrayFields, updateTradeScreenshots } from "./storage";
 import { remapPrintReference, remapTradePrintFields } from "./lib/renamePrintReferences";
@@ -2149,7 +2149,10 @@ export default class TradebookPlugin extends Plugin {
 
       for (const t of ordered) {
         if (!t.stopLoss || !t.entryPrice) continue;
-        const spec = futuresSpec(t.symbol);
+        // A contract this journal cannot price has no honest risk figure; the
+        // $1-a-point fallback would quietly report a fraction of the real risk.
+        const spec = knownFuturesSpec(t.symbol);
+        if (!spec) continue;
         const qty = t.quantity && t.quantity > 0 ? t.quantity : 1;
         const risk = Math.abs(t.entryPrice - t.stopLoss) * spec.pointValue * qty;
         if (risk > 0) {
