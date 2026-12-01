@@ -53,6 +53,11 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   $1-a-point stand-in. Ask for a contract and it can be added.
 - Keyboard: the main navigation rail shows a focus ring, so Tab always tells you which page
   you are on, in both light and dark mode.
+- Keyboard: the menus that open from a click — Columns, Filters, the account Group-by, the colour
+  palette, the sidebar search scope — now take the keyboard when they open, close on Escape, hand it
+  back to the button that opened them, and report whether they are open.
+- Keyboard: picking a value in a menu no longer drops the keyboard on the page when the view
+  redraws underneath it; focus returns to the menu or to the control the caller names.
 - Keyboard: a trade row, an account tile and the import drop zone open with Enter or Space, not
   only with a click.
 - Trade Detail: the arrow keys no longer jump to another trade while you are typing a review or
