@@ -30,6 +30,13 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   two different Net, win rate or profit factor figures. A duplicated note counts once everywhere.
 - A trade closed in part counts the money it realized, on every surface, instead of being left
   out of Net while it sits in the table.
+- A tag that contains a comma or a quote keeps its text when the note is saved and read
+  back, instead of being split into two tags or losing the quotes.
+- A stop you type in Trade Detail is recorded as yours, not as a stop the broker filed.
+- A new account with no ratio yet reads a dash for profit factor on its card and on its page,
+  instead of reading as a perfect record on one of them.
+- The Trade Log session filter no longer offers RTH, which matched nothing, and its off-hours
+  option is named for the window it actually filters.
 - Only contracts this journal prices can be imported or added by hand. A trade on any other
   symbol is refused and named, instead of being recorded with a risk and P&L worked out from a
   $1-a-point stand-in. Ask for a contract and it can be added.

@@ -78,6 +78,18 @@ export function profitFactor(trades: Trade[]): number {
   return losses > 0 ? gains / losses : gains > 0 ? Infinity : 0;
 }
 
+/**
+ * How a profit factor is shown. `Infinity` means every result was a win — a real
+ * answer, shown as ∞. `0` means there was nothing to divide: no losing result and
+ * no winning one either, so there is no ratio, and a dash is the honest answer.
+ * One formatter, because a brand-new account used to read ∞ on its card and —
+ * on its own page.
+ */
+export function fmtProfitFactor(value: number): string {
+  if (Number.isFinite(value)) return value.toFixed(2);
+  return value > 0 ? "∞" : "—";
+}
+
 /** Gross profit factor: classify and sum the same pre-cost results. */
 export function grossProfitFactor(trades: Trade[]): number {
   const results = scoped(trades).map((trade) => trade.pnl);

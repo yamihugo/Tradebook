@@ -11,7 +11,7 @@ import { renderLineChart } from "../lib/lineChart";
 import { computeAccountMetrics, drawdownUsage, AccountMetrics } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
-import { tradeCostCoverage } from "../lib/money";
+import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
 import { netOutcomes } from "../lib/process";
 import { analyticsTrades } from "../lib/scope";
 import { accountBoundary, isTrackedTrade, trackingStartOf, trackedReading, openingPeakOf } from "../lib/tracking";
@@ -1410,7 +1410,7 @@ export class AccountsListView extends ItemView {
       dayWin: ["Day win", m.dayCount ? `${m.dayWinRate.toFixed(0)}%` : "—"],
       withdrawn: ["Paid out", m.withdrawn ? fmtMoney(m.withdrawn) : "—"],
       avgR: ["Avg R", Number.isFinite(m.avgRiskR) && m.avgRiskR !== 0 ? `${m.avgRiskR > 0 ? "+" : ""}${m.avgRiskR.toFixed(1)}R` : "—"],
-      profitFactor: ["Profit factor", trackedReading(acc, st.count, Number.isFinite(m.profitFactor) ? m.profitFactor.toFixed(2) : "∞")],
+      profitFactor: ["Profit factor", trackedReading(acc, st.count, fmtProfitFactor(m.profitFactor))],
       toTarget: ["To target", m.daysToTarget !== null ? `${m.daysToTarget}d` : "—"],
       last: ["Last", this.lastSeen(st.last)],
       symbols: ["Symbols", st.symbols ? String(st.symbols) : "—"],

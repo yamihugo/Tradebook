@@ -2186,7 +2186,7 @@ export class TradeLogView extends ItemView {
     // 4 — when it happened, read as a session rather than a clock. Folded: the
     // clock is the question a trader asks last, so it does not open the drawer.
     g = section("Session", true);
-    pills(g, [["all", "All"], ["rth", "RTH"], ["off", "Overnight"], ["newyork", "New York"], ["london", "London"], ["asia", "Asia"], ["none", "No time"]], [this.sessionFilter], (v) => { this.sessionFilter = v; this.renderPreservingDrawerScroll(); });
+    pills(g, [["all", "All"], ["off", "Off hours"], ["newyork", "New York"], ["london", "London"], ["asia", "Asia"], ["none", "No time"]], [this.sessionFilter], (v) => { this.sessionFilter = v; this.renderPreservingDrawerScroll(); });
 
     // 5 — what the note was missing. Folded with the tags below: both are the
     // second pass over a journal, not the first.

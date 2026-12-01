@@ -220,3 +220,25 @@ test("Strategy and Market context declarations round-trip without mixing dimensi
   assert.equal(note.exit_reason, "market/news context changed");
   assert.equal(note.rating, 4);
 });
+
+test("a tag that contains a comma survives the round trip as one tag", () => {
+  // The writer quotes values but the reader used to split on every comma, so
+  // "failed breakout, chased" came back as two tags on the next reload.
+  const note = roundTrip(
+    trade({ mistake: "failed breakout, chased", mistake_tags: ["failed breakout, chased"] })
+  );
+  assert.deepEqual(note.mistake_tags, ["failed breakout, chased"]);
+});
+
+test("several tags still round-trip, and a quote inside a tag is kept", () => {
+  const note = roundTrip(
+    trade({ mistake_tags: ["chased", 'said "one more"', "failed breakout, chased"] })
+  );
+  assert.deepEqual(note.mistake_tags, ["chased", 'said "one more"', "failed breakout, chased"]);
+});
+
+test("a stop the trader typed is recorded as manual, not as a broker fact", () => {
+  const note = roundTrip(trade({ stopLoss: 19990, stopSource: "manual" }));
+  assert.equal(note.stopSource, "manual", "a hand-typed stop must not masquerade as the broker's");
+  assert.equal(note.stopLoss, 19990);
+});
