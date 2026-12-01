@@ -409,7 +409,17 @@ export function parseInstant(raw: string, opts: ParseInstantOpts = {}): InstantR
 // ------------------------------------------------------------- manual entries
 
 export type ManualPin =
-  | { status: "ok"; zone: string; entryInstant?: InstantIso; exitInstant?: InstantIso; source: "journal-zone" }
+  | {
+      status: "ok";
+      zone: string;
+      entryInstant?: InstantIso;
+      exitInstant?: InstantIso;
+      /** The civil day the exit actually fell on: the next one when the exit
+       *  clock wrapped past midnight. Callers that persist a trade need it, or
+       *  the note keeps an exit date that contradicts its own instant. */
+      exitDate?: string;
+      source: "journal-zone";
+    }
   | { status: "no-zone"; zone: "" }
   | { status: InstantIssue | "invalid"; zone: string; field: "entry" | "exit"; issue: InstantResolution };
 
@@ -448,6 +458,7 @@ export function pinManualInstants(
     source: "journal-zone",
     entryInstant: entry && entry.status === "ok" ? entry.iso : undefined,
     exitInstant: exit && exit.status === "ok" ? exit.iso : undefined,
+    exitDate,
   };
 }
 

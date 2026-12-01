@@ -6,6 +6,7 @@ import { fmtPrice } from "./tz";
 import { parsePlannedNumber, type PlannedNumberField } from "./lib/review";
 import { buildManualExitFills, type ManualExitFillInput } from "./lib/manualTradeFills";
 import { fillSet } from "./lib/fills";
+import { tradeCostCoverage } from "./lib/money";
 import { pinManualInstants } from "./lib/instant";
 import { strategiesOf } from "./lib/strategySelection";
 import { applyExecutionEdits, executionSnapshot, type ExecutionEditCandidate } from "./lib/executionEdits";
@@ -157,8 +158,16 @@ export function tradeToMarkdown(t: Trade): string {
     // without it a reload loses every cost the cash history brought, and the
     // fees card reads $0.00 on a trade that was charged. Replay retains known
     // zero costs so a later reimport can distinguish them from missing facts.
-    t.commission || (t.dataSource === "replay" && t.costCoverage?.commission !== false) ? num("commission", t.commission) : null,
-    t.fees || (t.dataSource === "replay" && t.costCoverage?.fees !== false) ? num("fees", t.fees) : null,
+    // A known figure is written even when it is zero: the note has to carry the
+    // difference between "the broker charged nothing" and "nobody said". Replay
+    // keeps its own rule — a simulated source that states zero costs writes them,
+    // so a later reimport can tell a proven zero from a missing fact.
+    tradeCostCoverage(t).commission || (t.dataSource === "replay" && t.costCoverage?.commission !== false)
+      ? num("commission", t.commission)
+      : null,
+    tradeCostCoverage(t).fees || (t.dataSource === "replay" && t.costCoverage?.fees !== false)
+      ? num("fees", t.fees)
+      : null,
     `entry_time: ${t.entryTime}`,
     `exit_time: ${t.exitTime}`,
     ...fillLines(t),
@@ -737,22 +746,34 @@ export async function updateManualTradeExecutions(
     const wasScalarSingleFill = !fillSet(latest).explicit && exits.length === 1;
     const candidate: Trade = { ...latest, ...entry };
     const zone = latest.timezone || latest.sourceZone || "";
+    let closingDay: string | undefined;
     const pinned = exits.map((exit) => {
       const pin = pinManualInstants(latest.date, entry.entryTime, exit.time, zone);
       if (pin.status !== "ok" && pin.status !== "no-zone") throw new Error("The execution time is invalid or ambiguous in the recorded time zone.");
-      if (pin.status === "ok") candidate.entryInstant = pin.entryInstant;
-      else delete candidate.entryInstant;
+      if (pin.status === "ok") {
+        candidate.entryInstant = pin.entryInstant;
+        closingDay = pin.exitDate;
+      } else delete candidate.entryInstant;
       return { ...exit, instant: pin.status === "ok" ? pin.exitInstant : undefined };
     });
     const result = buildManualExitFills(candidate, pinned, true);
     if (!result.ok) throw new Error(result.error);
     const updated = result.trade;
+    // The last exit decides the day the trade closed. When the clock wrapped past
+    // midnight, that is the next civil day, and the note must say so.
+    if (closingDay) {
+      if (closingDay !== updated.date) updated.exitDate = closingDay;
+      else delete updated.exitDate;
+    }
     // Keep the established storage shape: one entry and one exit are represented
     // by scalar actuals, while multiple execution legs remain an explicit ledger.
     if (wasScalarSingleFill) delete updated.fills;
     const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
     if (!match) throw new Error("Trade frontmatter is missing.");
-    const fields = ["quantity", "entry_price", "exit_price", "entry_time", "exit_time", "entry_instant", "exit_instant", "pnl", "pnl_points"];
+    // exit_date belongs here: a correction that moves the exit past midnight
+    // changes the day the trade closed on, and leaving the old line behind makes
+    // the note say one date while its own instant says another.
+    const fields = ["quantity", "entry_price", "exit_price", "entry_time", "exit_time", "exit_date", "entry_instant", "exit_instant", "pnl", "pnl_points"];
     const old = match[1].split(/\r?\n/);
     const kept: string[] = [];
     for (let i = 0; i < old.length; i++) {
@@ -763,6 +784,7 @@ export async function updateManualTradeExecutions(
     const number = (key: string, value: number) => Number.isFinite(value) ? `${key}: ${value}` : null;
     const fresh = [number("quantity", updated.quantity), number("entry_price", updated.entryPrice), number("exit_price", updated.exitPrice),
       `entry_time: ${updated.entryTime}`, `exit_time: ${updated.exitTime}`,
+      updated.exitDate ? `exit_date: ${quoteYaml(updated.exitDate)}` : null,
       updated.entryInstant ? `entry_instant: ${quoteYaml(updated.entryInstant)}` : null,
       updated.exitInstant ? `exit_instant: ${quoteYaml(updated.exitInstant)}` : null,
       number("pnl", updated.pnl), number("pnl_points", updated.pnlPoints), ...fillLines(updated)].filter((x): x is string => x !== null);
