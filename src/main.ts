@@ -90,6 +90,7 @@ import {
   buildBackup,
   writeBackupWithRotation,
 } from "./lib/backup";
+import { keepCopy, keepUnreadable, shouldSnapshotBeforeUpdate, snapshotStamp } from "./lib/settingsSafety";
 import { setTypePrefs } from "./lib/accountTypes";
 import { setCurrencySymbol } from "./tz";
 import { computeMaturity, MaturityInput, MaturityScore, Phase } from "./lib/maturity";
@@ -146,6 +147,8 @@ export interface TradebookSettings {
   tradesFolder: string;
   /** Schema version of `data.json`, for numbered idempotent migrations. */
   settingsVersion?: number;
+  /** Which plugin version last wrote this file — the trigger for the pre-update copy. */
+  writtenByVersion?: string;
   journalName: string;
   /** Home's named layouts. Each is a full grid; the active one is rendered.
    *  The migration seeds `Default` from HOME_DEFAULT (or the legacy single
@@ -3152,12 +3155,49 @@ export default class TradebookPlugin extends Plugin {
   }
 
   async loadSettings() {
-    const saved: unknown = await this.loadData();
+    // A settings file that cannot be read must not stop the journal from opening:
+    // start from defaults, keep whatever bytes are there, and say where they went.
+    let saved: unknown = null;
+    let unreadable = false;
+    try {
+      saved = await this.loadData();
+    } catch (err) {
+      unreadable = true;
+      console.error("[tradebook] could not read the settings file", err);
+    }
     // `data.json` is this plugin's own file, read back: `unknown` until it is
     // known to be an object, so a string or an array cannot spill index keys
     // into the settings that get written out again.
     this.settings = Object.assign({}, DEFAULT_SETTINGS, isRecord(saved) ? saved : {});
+    // A hand-edited or half-synced file can carry a scalar where an array belongs;
+    // the migrations below push into these, so they are arrays before anything runs.
+    if (!Array.isArray(this.settings.propAccounts)) this.settings.propAccounts = [];
+    if (!Array.isArray(this.settings.archivedAccounts)) this.settings.archivedAccounts = [];
     setCurrencySymbol(this.settings.currency || "$");
+
+    // Keep the previous file before an update replaces its shape, and keep a
+    // damaged one before starting from defaults. Both are best effort: failing to
+    // copy is never a reason for the journal not to open.
+    const settingsDir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    const settingsAdapter = this.app.vault.adapter;
+    const settingsPath = normalizePath(`${settingsDir}/data.json`);
+    const writtenBy = isRecord(saved) ? saved.writtenByVersion : undefined;
+    if (unreadable) {
+      const kept = normalizePath(`${settingsDir}/data.unreadable-${snapshotStamp(Date.now())}.json`);
+      const savedCopy = await keepUnreadable(settingsAdapter, settingsPath, kept);
+      new Notice(
+        "Tradebook could not read its settings file, so it started from defaults." +
+          (savedCopy ? ` The file was kept as ${kept.split("/").pop()}.` : ""),
+        0,
+      );
+    } else if (shouldSnapshotBeforeUpdate(writtenBy, this.manifest.version)) {
+      const kept = normalizePath(
+        `${settingsDir}/data.pre-update-${String(writtenBy)}-${snapshotStamp(Date.now())}.json`,
+      );
+      if (await keepCopy(settingsAdapter, settingsPath, kept)) {
+        console.info(`[tradebook] kept the previous settings before this update: ${kept}`);
+      }
+    }
     // The first default order was Funded → … → Personal. Accounts that never
     // touched the Types tab still carry it, so they move to the new default
     // (personal first) on their own instead of needing a click.
@@ -3500,6 +3540,9 @@ export default class TradebookPlugin extends Plugin {
 
   async saveSettings() {
     setCurrencySymbol(this.settings.currency || "$");
+    // Stamped at the write, not the load: this is what tells the next version
+    // that an update is crossing the file.
+    this.settings.writtenByVersion = this.manifest.version;
     this.applyTypePrefs();
     await this.saveData(this.settings);
   }
