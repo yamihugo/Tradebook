@@ -928,6 +928,20 @@ export class TradeLogView extends ItemView {
       const el = this.contentEl.querySelector(`[data-trade="${attrValue(this.anchor)}"]`);
       if (el) (el as HTMLElement).scrollIntoView({ block: "center" });
     }
+
+    // Back from a trade: the ledger was rebuilt by a brand-new view, so put the
+    // reader back on the row and at the offset they left. `preventScroll` keeps
+    // the restore from fighting the focus.
+    const place = this.plugin.tradeLogPlace;
+    if (place && (!place.anchor || place.anchor === this.anchor || !this.anchor)) {
+      this.plugin.tradeLogPlace = null;
+      const scroller = this.contentEl.querySelector<HTMLElement>(".tj-app-main");
+      const row = place.anchor
+        ? this.contentEl.querySelector<HTMLElement>(`[data-trade="${attrValue(place.anchor)}"]`)
+        : null;
+      if (scroller && place.scrollY) scroller.scrollTop = place.scrollY;
+      if (row) row.focus({ preventScroll: true });
+    }
   }
 
   /**
@@ -973,6 +987,10 @@ export class TradeLogView extends ItemView {
       onRowClick: (t) => {
         // Remember the row, so coming back from the trade lands on it again.
         this.anchor = t.id || "";
+        // The view is about to be replaced by the trade detail, so the place is
+        // kept on the plugin: a new view instance reads it once and forgets it.
+        const scroller = this.contentEl.querySelector<HTMLElement>(".tj-app-main");
+        this.plugin.tradeLogPlace = { anchor: this.anchor, scrollY: scroller?.scrollTop ?? 0 };
         void this.plugin.openTradeDetail({
           id: t.id || "",
           from: {

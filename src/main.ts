@@ -1005,6 +1005,13 @@ export default class TradebookPlugin extends Plugin {
     return await tryOnce();
   }
 
+  /**
+   * Where the reader was in the Trade Log when they opened a trade. The view is
+   * destroyed on the way in (the leaf changes view state), so the row and the
+   * offset have to outlive it — otherwise "Back" lands at the top of the list.
+   */
+  tradeLogPlace: { anchor: string; scrollY: number } | null = null;
+
   /** Where the trade detail was opened from (so "Back" returns there). */
   tradeDetailOrigin: { type: "tradelog" | "account"; accountId?: string; tradeIds?: string[] } = { type: "tradelog" };
 

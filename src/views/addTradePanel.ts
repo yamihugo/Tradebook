@@ -32,6 +32,7 @@ import { sessionOf } from "../lib/sessions";
 import { mountAutocomplete, mountDropdown, type AutocompleteItem, type DropdownItem } from "../lib/dropdown";
 import { openAccountWizard } from "./accountWizard";
 import { mountManualTimeInput } from "./manualTimeInput";
+import { focusablesOf, placeOf, restoreTargetOf } from "../lib/focusRestore";
 
 export interface AddTradePanelOptions {
   onSaveDone?: () => void;
@@ -176,11 +177,35 @@ export class AddTradePanel {
 
   renderBody(): void {
     if (!this.bodyEl) return;
+    // Picking an account, a contract or a strategy rebuilds every control below
+    // it, which used to drop focus to <body>. Take the reader's place first, hand
+    // it back after, and never guess: an unknown key means no focus rather than
+    // focus on the wrong field.
+    const caretOf = (el: HTMLElement): number | null => {
+      const v = el as HTMLInputElement;
+      return typeof v.selectionStart === "number" ? v.selectionStart : null;
+    };
+    const focusable = (): HTMLElement[] =>
+      Array.from(this.bodyEl!.querySelectorAll<HTMLElement>("input, select, textarea, button, [tabindex]"));
+    const active = document.activeElement as HTMLElement | null;
+    const place = placeOf(focusablesOf(focusable()), active && this.bodyEl.contains(active) ? active : null, caretOf);
+
     this.bodyEl.empty();
     const form = this.bodyEl.createDiv({ cls: "tj-add-form" });
     this.manualTrades.forEach((t, i) => this.renderTradeBlock(form, t, i));
     this.renderAccounts(form);
     this.renderFooter(form);
+
+    const target = restoreTargetOf(focusablesOf(focusable()), place);
+    if (target) {
+      target.focus({ preventScroll: true });
+      if (place?.caret !== null && place?.caret !== undefined) {
+        const v = target as HTMLInputElement;
+        if (typeof v.setSelectionRange === "function" && v.value?.length >= place.caret) {
+          v.setSelectionRange(place.caret, place.caret);
+        }
+      }
+    }
   }
 
   // ================================================================
