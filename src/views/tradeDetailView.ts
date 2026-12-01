@@ -1,6 +1,7 @@
 import { ItemView, Notice, TFile, normalizePath, setIcon, type WorkspaceLeaf } from "obsidian";
 import type TradebookPlugin from "../main";
 import type { Trade, TradeFill } from "../types";
+import { hasRecordedCosts } from "../lib/costs";
 import type { ExecutionEditCandidate } from "../lib/executionEdits";
 import { applyExecutionEdits } from "../lib/executionEdits";
 import { renderAppShell } from "../ui";
@@ -18,9 +19,6 @@ import { normalizeTags, reviewOptions, reviewTagGroups } from "../lib/tags";
  * The numbers are still computed from what is recorded \u2014 but they are a
  * floor, and the page has to say so rather than let a partial cost look final.
  */
-function hasRecordedCosts(t: Trade): boolean {
-  return Number.isFinite(t.commission) && Number.isFinite(t.fees);
-}
 
 function isScreenshotEntry(entry: { file?: unknown } | null | undefined): boolean {
   return typeof entry?.file === "string" && entry.file.trim().length > 0;
