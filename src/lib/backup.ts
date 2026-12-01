@@ -313,6 +313,31 @@ export function buildBackup(args: {
 }
 
 /**
+ * Why a backup's notes list cannot be applied, or `null` when it can. The notes
+ * are the only part of a restore that touches the vault, so one malformed entry
+ * has to stop the whole restore before any settings are replaced. "Text" is the
+ * note body the format calls `content`; both are checked, never guessed.
+ */
+export function backupNotesProblem(notes: unknown): string | null {
+  if (!Array.isArray(notes)) {
+    return "The backup's notes list is damaged (expected a list). Nothing was changed.";
+  }
+  for (let i = 0; i < notes.length; i++) {
+    const note = notes[i] as Partial<BackupNote> | null;
+    if (!note || typeof note !== "object" || Array.isArray(note)) {
+      return `The backup's note ${i + 1} is damaged. Nothing was changed.`;
+    }
+    if (typeof note.path !== "string" || note.path.length === 0) {
+      return `The backup's note ${i + 1} has no path. Nothing was changed.`;
+    }
+    if (typeof note.content !== "string") {
+      return `The backup's note ${i + 1} has no text. Nothing was changed.`;
+    }
+  }
+  return null;
+}
+
+/**
  * Read a file the user picked and say what is inside it. Anything that is not one
  * of our backups is refused with a sentence a person can act on, never with a
  * stack trace.
@@ -335,6 +360,8 @@ export function summariseBackup(raw: unknown): BackupSummary {
   if (!data.settings || typeof data.settings !== "object") {
     return { ok: false, error: "The backup has no settings inside. Nothing was changed." };
   }
+  const notesProblem = backupNotesProblem(data.notes);
+  if (notesProblem) return { ok: false, error: notesProblem };
   const c = (data.counts ?? {}) as BackupPayload["counts"];
   return {
     ok: true,

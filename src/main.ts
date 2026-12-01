@@ -85,6 +85,8 @@ import {
   BACKUP_RETENTION_DEFAULT,
   BackupNote,
   BackupPayload,
+  backupFilename,
+  backupNotesProblem,
   buildBackup,
   writeBackupWithRotation,
 } from "./lib/backup";
@@ -2408,6 +2410,12 @@ export default class TradebookPlugin extends Plugin {
     payload: BackupPayload,
     opts: { restoreNotes: boolean }
   ): Promise<{ accounts: number; notesRestored: number; notesKept: number; snapshot: string }> {
+    // Validate the whole payload before touching anything — not only the file
+    // picker's summary, because this method is also callable directly. A damaged
+    // notes list must fail here, with settings and the vault still untouched.
+    const notesProblem = backupNotesProblem(payload?.notes);
+    if (notesProblem) throw new Error(notesProblem);
+
     const configDir = this.app.vault.configDir;
     const dir = this.manifest.dir ?? `${configDir}/plugins/${this.manifest.id}`;
     const snapshot = normalizePath(`${dir}/data.pre-import-${Date.now()}.json`);
