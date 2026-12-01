@@ -122,6 +122,8 @@ Settings and account configuration live in the plugin's `data.json`. Disabling t
 
 You can do that in **Settings → Tradebook → Advanced → Export**. Use **Import backup** in the same section to restore those settings. Keep a separate backup of your vault for the trade notes and screenshots; the settings backup does not replace it.
 
+Two exports on the same day both survive: the file name carries the time, and older exports are pruned by count rather than overwritten. The file is written to a temporary name, read back, and only then renamed, so a failed write cannot leave a half-written backup under the good name. A restore validates the whole file before applying anything — a truncated or edited backup is refused and your current settings are left untouched.
+
 ## Limits and help
 
 Only the export formats listed above are currently supported. Mobile loading is enabled, but phone and tablet layouts still need work. The recorded host checks for this update covered desktop, not a complete mobile test pass.

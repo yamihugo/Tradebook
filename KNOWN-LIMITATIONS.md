@@ -36,6 +36,9 @@ mistaken for a missing feature.
   same initial risk distance. Both need a recorded stop that defines the risk and a contract
   the journal can price. Without them the values read as a dash. A later recorded stop is shown
   separately and never rewrites the initial risk the ratios were measured against.
+- **A stop supplied by the risk rule is not the trade's stop.** It fills a gap in the Risk row and
+  is labelled "Risk (assumed)"; it never produces an R. An assumed ratio is worse than a dash,
+  because it looks like a measurement.
 
 ## Import formats
 
@@ -154,8 +157,11 @@ If you use a platform not listed above and can share an **anonymized export samp
 
 ## Reporting, never enforcing
 
-- The journal never blocks, refuses, limits or locks anything — no order blocking, no
-  trade limits, no lockouts, no symbol blocks.
+- The journal never blocks, limits or locks anything you trade — no order blocking, no
+  trade limits, no lockouts, no account locks. One refusal exists and it is deliberate: a
+  contract the journal cannot price is not saved, because its P&L, risk and R would all be
+  guesses. Both the manual form and every import refuse it by name, and nothing from that
+  trade is written.
 - Where a prop-firm limit is breached, the number reads as **breached**. Limiting is the
   platform's job; reporting is ours.
 - A breached or unknown value reads as breached or unknown. Tradebook never guesses an
