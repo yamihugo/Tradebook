@@ -785,10 +785,16 @@ class ImportCsvModal extends Modal {
     const combined = this.combineParsed(results, this.tradeFiles.map((file) => file.name));
     if (!combined.trades.length) {
       const err = body.createDiv({ cls: "tj-error" });
+      // A file whose every trade sits on a contract we do not price was read
+      // perfectly well — saying "no trades recognised" over it reads as "this is
+      // not a trade export", which is a different and wrong answer.
+      const refusedOnly = combined.warnings.some((w) => /not imported/i.test(w));
       err.createEl("h3", {
         text: this.replayMode
           ? (combined.heldForReview ? "No Replay trades ready to import" : "No supported Replay trades recognised")
-          : "No trades recognised",
+          : refusedOnly
+            ? "No trades this journal can price"
+            : "No trades recognised",
       });
       for (const warning of combined.warnings) err.createEl("p", { text: warning });
       const details = [
@@ -799,7 +805,13 @@ class ImportCsvModal extends Modal {
         combined.unsupportedPatterns ? `${combined.unsupportedPatterns} unsupported Replay trade group(s)` : "",
       ].filter(Boolean).join(" · ");
       err.createDiv({
-        text: details || (this.replayMode ? "No supported complete trades were found in the Replay ledger." : "The files have no executions this journal can pair."),
+        text:
+          details ||
+          (refusedOnly
+            ? "The file was read: every trade in it is on a contract this journal does not price."
+            : this.replayMode
+              ? "No supported complete trades were found in the Replay ledger."
+              : "The files have no executions this journal can pair."),
         cls: "tj-error-detail",
       });
       if (this.replayMode) {
@@ -1340,6 +1352,14 @@ class ImportCsvModal extends Modal {
     const net = writable.reduce((s, x) => s + (Number.isFinite(x.pnl) ? netPnl(x) : 0), 0);
 
     this.stepHead(body, "Preview", { text: "Ready", tone: "ready" });
+    // A trade dropped because its contract is not priced has to say so where the
+    // count is read. It used to appear only in the receipt, after the import, so a
+    // file with two trades showed "1 trade" and no reason.
+    const refused = (this.parsed.warnings ?? []).filter((w) => /not imported/i.test(w));
+    if (refused.length) {
+      const note = body.createDiv({ cls: "tj-import-refused" });
+      for (const w of refused) note.createEl("p", { text: w });
+    }
     const box = body.createDiv({ cls: "tj-import-review" });
     const top = box.createDiv({ cls: "tj-import-reviewtop" });
     const detected = plan?.detected ?? t.length;

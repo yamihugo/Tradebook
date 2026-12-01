@@ -566,10 +566,16 @@ export class TradeDetailView extends ItemView {
       metric.createSpan({ cls: "tj-td-hero-v" + (tone ? " " + tone : ""), text: value });
       return metric;
     };
+    // Deliberate, and pinned by tests/trade-review-metrics.test.mjs: the hero shows
+    // the FURTHEST exit — how far the trade ran — while the ledger keeps the
+    // realized total. The label says so, because "+140" beside a ledger "+49"
+    // reads as a contradiction unless one of them is named for what it is.
     const heroPts = maxExitPoints(t);
     const heroPtsStr = typeof heroPts === "number" && Number.isFinite(heroPts)
       ? `${heroPts >= 0 ? "+" : ""}${heroPts.toFixed(2)} pts`
       : "—";
+    // A single exit at a single price is also the furthest exit, so the two
+    // readings agree there; they diverge only when the trade was scaled out.
     // Net is the headline — what the trade actually made after recorded costs.
     // Gross and the costs stay as the secondary line, never hidden.
     const heroGross = t.pnl;
@@ -601,7 +607,7 @@ export class TradeDetailView extends ItemView {
       });
     }
     const pointsMetric = heroMetric(
-      "Points",
+      "Max points",
       heroPtsStr,
       Number.isFinite(heroPts) ? (heroPts >= 0 ? "pos" : "neg") : "",
     );
