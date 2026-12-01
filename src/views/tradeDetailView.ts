@@ -54,7 +54,7 @@ import { knownFuturesSpec } from "../futures";
 import { sessionOf } from "../lib/sessions";
 import { holdFmtOf } from "../lib/tradeTable";
 import { recordedRisk } from "../lib/risk";
-import { isTypingTarget } from "../lib/a11y";
+import { isTypingTarget, stepWithin } from "../lib/a11y";
 import { mountDropdown, mountMultiDropdown, DropdownItem, MultiDropdown } from "../lib/dropdown";
 import { mountManualTimeInput, parseManualTimeInput } from "./manualTimeInput";
 import { closeCalendar } from "../lib/calendar";
@@ -221,6 +221,19 @@ export class TradeDetailView extends ItemView {
     // let ←/→ jump to another trade while a review was being written.
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     if (isTypingTarget(e.target)) return;
+    // A tag chip row is a group of buttons: ← and → walk it, and stop at its ends.
+    // Without this the same keys meant "previous/next trade" from inside a row of
+    // chips, so stepping through tags threw the reader out of the trade.
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const row = (e.target as HTMLElement | null)?.closest?.(".tj-td-tagchips");
+      const chips = row ? Array.from(row.querySelectorAll<HTMLElement>(".tj-td-tagchip")) : [];
+      if (chips.length) {
+        e.preventDefault();
+        const next = stepWithin(chips, e.target as HTMLElement, e.key === "ArrowRight" ? 1 : -1);
+        if (next) next.focus();
+        return;
+      }
+    }
     if (e.key === "ArrowLeft") {
       e.preventDefault();
       void this.prev();

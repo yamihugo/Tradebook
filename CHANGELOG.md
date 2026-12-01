@@ -61,7 +61,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Keyboard: a trade row, an account tile and the import drop zone open with Enter or Space, not
   only with a click.
 - Trade Detail: the arrow keys no longer jump to another trade while you are typing a review or
-  the annotation box, and no longer fight a modifier shortcut such as Ctrl+←.
+  the annotation box, and no longer fight a modifier shortcut such as Ctrl+←. Inside a row of tag
+  chips they walk the chips and stop at the ends, instead of leaving the trade.
 - Trade Detail's headline points are labelled "Max points". The number is the furthest exit, as
   designed, but beside the ledger's realized total it read as a contradiction.
 - Import: a file whose every trade is on a contract this journal does not price says exactly that,

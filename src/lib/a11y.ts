@@ -45,6 +45,19 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return !!el.closest("input, textarea, select, [contenteditable='true'], [role='textbox'], [role='combobox']");
 }
 
+/**
+ * The neighbour of `current` inside a group, or null at either end.
+ *
+ * A chip row is a group: ← and → walk it. They must not fall through to the view
+ * and mean "another trade", which is what a ledger or a trade page does with the
+ * same keys — the two are only distinguishable by where the focus is.
+ */
+export function stepWithin<T>(items: readonly T[], current: T, delta: number): T | null {
+  const index = items.indexOf(current);
+  if (index < 0) return null;
+  return items[index + delta] ?? null;
+}
+
 /** Everything inside a panel that the keyboard can land on. */
 const FOCUSABLE = [
   "button",
