@@ -82,10 +82,11 @@ import { CopierMatchProposal, linkFollower, proposeMatchesForAccount, sameDecisi
 import { analyticsTrades, AnalyticsScope } from "./lib/scope";
 import { accountBoundary, isTrackedTrade as isTrackedTradeOn, openingCapital, trackingStartOf } from "./lib/tracking";
 import {
+  BACKUP_RETENTION_DEFAULT,
   BackupNote,
   BackupPayload,
-  backupFilename,
   buildBackup,
+  writeBackupWithRotation,
 } from "./lib/backup";
 import { setTypePrefs } from "./lib/accountTypes";
 import { setCurrencySymbol } from "./tz";
@@ -2377,19 +2378,25 @@ export default class TradebookPlugin extends Plugin {
     return notes.sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  /** Write the whole journal to one JSON file and say where it went. */
-  async exportEverything(): Promise<{ path: string; bytes: number; counts: BackupPayload["counts"] }> {
+  /**
+   * Write the whole journal to one JSON file and say where it went. The write is
+   * atomic (temp file, read back, rename) and the folder is rotated: a second
+   * export on the same day gets a time suffix instead of replacing the first,
+   * and only the newest `BACKUP_RETENTION_DEFAULT` exports are kept. A file the
+   * user marked `manual` is never pruned.
+   */
+  async exportEverything(): Promise<{ path: string; bytes: number; counts: BackupPayload["counts"]; pruned: string[] }> {
     const payload = buildBackup({
       settings: this.settings,
       pluginVersion: this.manifest.version,
       notes: await this.collectJournalNotes(),
     });
     const folder = this.getBackupFolder();
-    if (!(await this.app.vault.adapter.exists(folder))) await this.app.vault.adapter.mkdir(folder);
-    const path = normalizePath(`${folder}/${backupFilename()}`);
+    const adapter = this.app.vault.adapter;
+    if (!(await adapter.exists(folder))) await adapter.mkdir(folder);
     const json = JSON.stringify(payload);
-    await this.app.vault.adapter.write(path, json);
-    return { path, bytes: json.length, counts: payload.counts };
+    const written = await writeBackupWithRotation(adapter, folder, json, { keep: BACKUP_RETENTION_DEFAULT });
+    return { path: written.path, bytes: written.bytes, counts: payload.counts, pruned: written.pruned };
   }
 
   /**
