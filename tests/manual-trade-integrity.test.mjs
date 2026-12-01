@@ -332,3 +332,34 @@ test("an unquoted apostrophe does not swallow the rest of the list", () => {
   ].join("\n");
   assert.deepEqual(storage.parseTradeFromMarkdown(md).mistake_tags, ["don't chase", "breakout"]);
 });
+
+test("a backslash in a tag does not grow on every save", () => {
+  // The writer escapes a backslash; the reader unescaped only a quote, so each
+  // save doubled it again — a tag like C:\trade\x became C:\\\\trade\\\\x.
+  const note = trade({ setups: ["C:\\trade\\x"] });
+  const once = storage.tradeToMarkdown(note);
+  const back = storage.parseTradeFromMarkdown(once);
+  assert.deepEqual(back.setups, ["C:\\trade\\x"]);
+  const twice = storage.parseTradeFromMarkdown(storage.tradeToMarkdown(back));
+  assert.deepEqual(twice.setups, ["C:\\trade\\x"], "a second save must not grow the backslash");
+});
+
+test("a single-quoted array written by another tool reads as plain values", () => {
+  const md = [
+    "---",
+    "type: trade",
+    'date: "2026-09-10"',
+    'symbol: "NQ"',
+    'account: "Apex"',
+    'direction: "long"',
+    "quantity: 1",
+    "entry_price: 20000",
+    "exit_price: 20050",
+    "pnl: 47",
+    "pnl_points: 50",
+    "setups: ['Reversal', 'Opening range breakout']",
+    "---",
+    "",
+  ].join("\n");
+  assert.deepEqual(storage.parseTradeFromMarkdown(md).setups, ["Reversal", "Opening range breakout"]);
+});
