@@ -42,6 +42,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   $1-a-point stand-in. Ask for a contract and it can be added.
 - Keyboard: the main navigation rail shows a focus ring, so Tab always tells you which page
   you are on, in both light and dark mode.
+- Keyboard: a trade row, an account tile and the import drop zone open with Enter or Space, not
+  only with a click. A button inside a row still does its own job without also opening the row.
 
 ## [1.1.2] - 2026-11-27
 

@@ -19,6 +19,7 @@ import { computeRecordedAccountMovement } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { tradeDayInZone } from "../lib/instant";
 import { trackingStartOf } from "../lib/tracking";
+import { activatable } from "../lib/a11y";
 import { mountDropdown } from "../lib/dropdown";
 import { attachTip } from "../lib/tip";
 import { netPnl } from "../lib/fees";
@@ -417,7 +418,8 @@ class ImportCsvModal extends Modal {
       attr: { accept: ".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
     });
     fileInput.setCssStyles({ display: "none" });
-    drop.addEventListener("click", () => fileInput.click());
+    // The drop zone is the control: click, Enter and Space all open the picker.
+    activatable(drop, () => fileInput.click());
     fileInput.addEventListener("change", () => {
       const files = fileInput.files ? Array.from(fileInput.files) : [];
       if (files.length) void this.handleFiles(files);

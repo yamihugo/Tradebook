@@ -12,6 +12,7 @@ import { computeAccountMetrics, drawdownUsage, AccountMetrics } from "../lib/acc
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
 import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
+import { activatable } from "../lib/a11y";
 import { netOutcomes } from "../lib/process";
 import { analyticsTrades } from "../lib/scope";
 import { accountBoundary, isTrackedTrade, trackingStartOf, trackedReading, openingPeakOf } from "../lib/tracking";
@@ -1214,9 +1215,8 @@ export class AccountsListView extends ItemView {
       c.createDiv({ cls: "tj-acct-mini-v", text: value });
     }
 
-    tile.addEventListener("click", () => {
-      void this.plugin.openAccountDashboard(undefined, acc.id);
-    });
+    // The whole tile opens the account, from a click or from Enter/Space.
+    activatable(tile, () => void this.plugin.openAccountDashboard(undefined, acc.id), { role: "link" });
     return tile;
   }
 

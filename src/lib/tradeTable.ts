@@ -12,6 +12,7 @@ import { fmtMoney, fmtMoneyAbs, fmtPrice } from "../tz";
 import { formatDate } from "./dates";
 import { attachTip } from "./tip";
 import { knownFuturesSpec } from "../futures";
+import { activatable } from "./a11y";
 import { recordedRisk } from "./risk";
 import { fillIndex, fillLabel, fillSet, FillSet, isBreakEven, toneClass } from "./fills";
 import { legBaseKey } from "./copy";
@@ -1047,10 +1048,9 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
         if (t.id) row.dataset.trade = t.id;
         // While selecting, the row is inert: opening a trade from a mis-aimed click
         // would throw away the selection the reader spent the last minute building.
-        row.addEventListener("click", () => {
-          if (opts.selectMode) return;
-          opts.onRowClick(t);
-        });
+        // Enter and Space do what a click does, so the row is reachable without a
+        // mouse; a button inside the row still handles its own activation.
+        activatable(row, () => opts.onRowClick(t), { role: "link", disabled: () => !!opts.selectMode });
 
         if (opts.selectMode) {
           // The whole cell is the target, not just the 13px box. A selection that
