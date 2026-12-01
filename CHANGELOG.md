@@ -69,6 +69,13 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   replaces the first, and the older exports are pruned by count.
 - Restore: the whole backup file is validated before anything is applied. A corrupt or partial file
   can no longer replace your accounts and payouts and then report that the restore failed.
+- The trade pop-up reads the same money as Trade Detail: "Net P&L" when costs are recorded and
+  "Gross P&L" with a line saying so when they are not, instead of a bare "P&L" over a gross figure.
+  Its Costs chip reads a dash rather than $0.00 when nothing was recorded, and its Qty chip reads a
+  dash rather than "NaN" on a note with no quantity.
+- The trade pop-up saves what you typed before it closes — cross, Escape or a click outside — and
+  Escape now closes it at all. It announces itself as a dialog, and rating a trade keeps the focus on
+  the star you pressed.
 - Add Trade keeps your place: picking an account, a contract or a strategy rebuilds the form below
   it, and that used to drop focus to the page — naming an account meant Tabbing back in from the top.
 - Trade Log: opening a trade and coming back leaves you on the row you clicked, at the offset you
