@@ -5,6 +5,7 @@ import { fmtMoney2, fmtMoneyCompact, fmtPrice, isFiniteNumber } from "../tz";
 import { dateSearchTokens, formatDate } from "../lib/dates";
 import { dateInZone } from "../lib/periods";
 import { legBaseKey } from "../lib/copy";
+import { bindPopover } from "../lib/a11y";
 import { reviewStatus } from "../lib/review";
 import wordmarkUrl from "../../assets/brand/TradebookWordmark.png";
 
@@ -435,7 +436,7 @@ export class TradebookSidebarView extends ItemView {
     // The magnifier doubles as the scope control: one bar, no chip row.
     const scope = wrapper.createEl("button", {
       cls: "tj-nav-search-scope",
-      attr: { type: "button", "aria-label": "Filter results by type", "aria-haspopup": "menu" },
+      attr: { type: "button", "aria-label": "Filter results by type", "aria-haspopup": "menu", "aria-expanded": "false" },
     });
     const scopeIcon = scope.createSpan({ cls: "tj-nav-search-icon" });
     setIcon(scopeIcon, "search");
@@ -450,7 +451,7 @@ export class TradebookSidebarView extends ItemView {
     setScope(this._searchFilter === "all" ? "all" : this._searchFilter);
     scope.addEventListener("click", (e) => {
       e.stopPropagation();
-      this.openScopeMenu(search);
+      this.openScopeMenu(search, scope);
     });
 
     const input = wrapper.createEl("input", {
@@ -474,7 +475,7 @@ export class TradebookSidebarView extends ItemView {
   }
 
   /** The scope menu: each result type with its count for the current query. */
-  private openScopeMenu(search: HTMLElement): void {
+  private openScopeMenu(search: HTMLElement, trigger: HTMLElement): void {
     const existing = search.querySelector(".tj-nav-scope-menu");
     if (existing) {
       existing.remove();
@@ -510,13 +511,15 @@ export class TradebookSidebarView extends ItemView {
         this._rerunQuery?.();
       });
     }
-    const close = (e: MouseEvent): void => {
-      if (!menu.contains(e.target as Node)) {
-        menu.remove();
-        document.removeEventListener("click", close);
-      }
+    const close = (): void => {
+      menu.remove();
+      document.removeEventListener("click", onOutside);
     };
-    window.setTimeout(() => document.addEventListener("click", close), 0);
+    const onOutside = (e: MouseEvent): void => {
+      if (!menu.contains(e.target as Node)) close();
+    };
+    bindPopover(trigger, menu, close);
+    window.setTimeout(() => document.addEventListener("click", onOutside), 0);
   }
 
   private renderSections(container: HTMLElement, entries: NavEntry[], order: string[]): void {

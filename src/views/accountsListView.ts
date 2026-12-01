@@ -12,7 +12,7 @@ import { computeAccountMetrics, drawdownUsage, AccountMetrics } from "../lib/acc
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
 import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
-import { activatable } from "../lib/a11y";
+import { activatable, bindPopover } from "../lib/a11y";
 import { netOutcomes } from "../lib/process";
 import { analyticsTrades } from "../lib/scope";
 import { accountBoundary, isTrackedTrade, trackingStartOf, trackedReading, openingPeakOf } from "../lib/tracking";
@@ -725,7 +725,7 @@ export class AccountsListView extends ItemView {
     }
     const active = this.effectiveGroupBy(all);
     const current = modes.find((m) => m[0] === active) ?? modes[0];
-    const ghost = gbWrap.createDiv({ cls: "tj-acct-gb" });
+    const ghost = gbWrap.createDiv({ cls: "tj-acct-gb", attr: { "aria-expanded": "false" } });
     attachTip(ghost, { title: current[1], sub: current[3] });
     const ghostIcon = ghost.createSpan({ cls: "tj-acct-gb-ic" });
     setIcon(ghostIcon, current[2]);
@@ -742,7 +742,9 @@ export class AccountsListView extends ItemView {
       // How many sections this choice produces, so the label is never a guess.
       row.createSpan({ cls: "tj-acct-gb-n", text: String(this.buildSections(all, id).length) });
       attachTip(row, { title: label, sub: hint });
-      row.addEventListener("click", () => {
+      // A real control, not a div with a click handler: opening this menu with
+      // the keyboard has to leave somewhere to go.
+      activatable(row, () => {
         gbWrap.removeClass("is-open");
         if (this.groupBy === id) return;
         this.plugin.settings.accountsGroupBy = id;
@@ -750,10 +752,15 @@ export class AccountsListView extends ItemView {
         this.render();
       });
     }
-    ghost.addEventListener("click", () => {
+    // The trigger is a div, so it needs the same three moves every other
+    // click surface gets — a menu nothing can open is not a menu.
+    activatable(ghost, () => {
       const open = !gbWrap.hasClass("is-open");
       gbWrap.toggleClass("is-open", open);
       if (!open) return;
+      // Bound on open, not at render: the panel is display:none while closed,
+      // and focus must not be sent into a hidden menu.
+      bindPopover(ghost, pop, () => gbWrap.removeClass("is-open"));
       // Close on the next click anywhere else; removed as soon as it fires.
       const onDoc = (e: Event) => {
         if (gbWrap.contains(e.target as Node)) return;
