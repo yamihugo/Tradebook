@@ -574,6 +574,9 @@ export function expandVirtualLegs(plugin: TradebookPlugin, physical: Trade[]): T
  */
 function legFills(base: Trade, legSymbol: string, legQty: number, legCost: number): TradeFill[] | undefined {
   if (!base.fills?.length || legQty <= 0) return undefined;
+  // Scaling fills across two contracts needs both point values; with one of them
+  // unpriced the leg's P&L would be built on a $1-a-point stand-in.
+  if (!knownFuturesSpec(base.symbol) || !knownFuturesSpec(legSymbol)) return undefined;
   const set = fillSet(base);
   if (!set.isMulti) return undefined;
   const factor = legQty / (set.positionSize || set.entryQty || legQty);
