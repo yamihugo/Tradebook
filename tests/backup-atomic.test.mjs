@@ -229,6 +229,50 @@ test("a name retention deleted is not recycled by the next export on that day", 
   assert.ok(backup.backupSortKey(ninth.path.split("/").pop()) > backup.backupSortKey("tradebook-backup-2026-11-01-143005-7.json"));
 });
 
+test("an export still lands when the clock reads before the newest same-day backup", async () => {
+  const { adapter, files } = memoryFolder();
+  const at1600 = await backup.writeBackupWithRotation(adapter, FOLDER, '{"n":1}', { when: new Date(2026, 10, 5, 16, 0, 0) });
+  const at1605 = await backup.writeBackupWithRotation(adapter, FOLDER, '{"n":2}', { when: new Date(2026, 10, 5, 16, 5, 0) });
+  // DST fall-back, an NTP step backwards or a timezone change moves local time
+  // from 16:05 to 15:00 on the same date. Every clock-derived name now sorts at
+  // or before the 16:05 backup, but the export must still be written.
+  const at1500 = await backup.writeBackupWithRotation(adapter, FOLDER, '{"n":3}', { when: new Date(2026, 10, 5, 15, 0, 0) });
+
+  assert.equal(files.get(at1600.path), '{"n":1}');
+  assert.equal(files.get(at1605.path), '{"n":2}');
+  assert.equal(files.get(at1500.path), '{"n":3}', "the export lands even though the clock went backwards");
+  assert.equal(files.size, 3, "nothing was replaced and nothing was pruned");
+  assert.ok(
+    backup.backupSortKey(at1500.path.split("/").pop()) >
+      backup.backupSortKey("tradebook-backup-2026-11-05-160500.json"),
+    "the fresh name sorts after the newest existing backup, so retention keeps it"
+  );
+});
+
+test("a manual keep with a later time does not block that day's exports", async () => {
+  const kept = `${FOLDER}/tradebook-backup-2026-11-05-235959-manual.json`;
+  const { adapter, files } = memoryFolder({ [kept]: '{"keep":true}' });
+  const written = await backup.writeBackupWithRotation(adapter, FOLDER, '{"n":1}', { when: new Date(2026, 10, 5, 12, 0, 0) });
+
+  assert.equal(files.get(kept), '{"keep":true}', "the manual keep is byte-identical");
+  assert.equal(files.get(written.path), '{"n":1}', "the export still lands under a fresh name");
+  assert.ok(
+    backup.backupSortKey(written.path.split("/").pop()) > backup.backupSortKey("tradebook-backup-2026-11-05-235959-manual.json"),
+    "and it sorts after the keep, so it is not treated as the oldest"
+  );
+});
+
+test("a stale listing never renames over a backup it failed to report", async () => {
+  const hidden = `${FOLDER}/tradebook-backup-2026-11-01.json`;
+  const { adapter, files } = memoryFolder({ [hidden]: '{"old":true}' });
+  adapter.list = async () => ({ files: [] }); // a stale listing forgets the file exists
+  const written = await backup.writeBackupWithRotation(adapter, FOLDER, '{"new":true}', { when: at(1) });
+
+  assert.equal(files.get(hidden), '{"old":true}', "the hidden backup is not renamed over");
+  assert.notEqual(written.path, hidden);
+  assert.equal(files.get(written.path), '{"new":true}');
+});
+
 test("production export: two exports on the same day both survive, the first keeps its notes", async () => {
   const { adapter, files } = memoryFolder();
   const notes = [{ path: "Tradebook/2026/09/trades/a.md", content: "---\ntype: trade\n---\nA\n" }];
