@@ -1210,17 +1210,20 @@ export class TradeDetailView extends ItemView {
     {
       const exitReasonField = reviewCard.createDiv({ cls: "tj-td-field tj-td-review-exit" });
       exitReasonField.createDiv({ cls: "tj-td-field-label", text: "Why did I close?" });
+      // The id is what the note stores and what every existing note already
+      // holds; the label is only what the trader reads. Short labels are easier to
+      // scan in a list of eleven, and changing one can never move a stored value.
       const reasonChoices: DropdownItem[] = [
-        { id: "stop/invalidation reached", label: "Stop / invalidation reached" },
-        { id: "target/planned objective reached", label: "Target / planned objective reached" },
-        { id: "breakeven/scratch exit", label: "Breakeven / scratch exit" },
-        { id: "trailing/managed stop", label: "Trailing / managed stop" },
-        { id: "thesis/setup no longer valid", label: "Thesis / setup no longer valid" },
-        { id: "time/session ended", label: "Time / session ended" },
-        { id: "market/news context changed", label: "Market / news context changed" },
-        { id: "risk/comfort changed", label: "Risk / comfort changed" },
-        { id: "forced/external close", label: "Forced / external close" },
-        { id: "mixed/multiple reasons", label: "Mixed / multiple reasons" },
+        { id: "stop/invalidation reached", label: "Stop hit" },
+        { id: "target/planned objective reached", label: "Target hit" },
+        { id: "breakeven/scratch exit", label: "Breakeven" },
+        { id: "trailing/managed stop", label: "Trailing stop" },
+        { id: "thesis/setup no longer valid", label: "Thesis invalid" },
+        { id: "time/session ended", label: "Session ended" },
+        { id: "market/news context changed", label: "News / context" },
+        { id: "risk/comfort changed", label: "Risk changed" },
+        { id: "forced/external close", label: "Forced close" },
+        { id: "mixed/multiple reasons", label: "Mixed" },
         { id: "other", label: "Other" },
       ];
       const legacyExitLabels: Record<string, string> = {
