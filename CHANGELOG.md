@@ -33,6 +33,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - A tag that contains a comma or a quote keeps its text when the note is saved and read
   back, instead of being split into two tags or losing the quotes.
 - A stop you type in Trade Detail is recorded as yours, not as a stop the broker filed.
+- Light mode reaches the trade modal and the confirm dialogs. They mount outside the app shell,
+  so they were still painted with the dark palette's greys on a white panel.
 - A new account with no ratio yet reads a dash for profit factor on its card and on its page,
   instead of reading as a perfect record on one of them.
 - The Trade Log session filter no longer offers RTH, which matched nothing, and its off-hours
