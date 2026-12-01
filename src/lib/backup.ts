@@ -126,19 +126,48 @@ function newestKeyThatDay(when: Date, names: string[]): number {
 }
 
 /**
+ * Names that continue the series of the newest backup already on `when`'s day.
+ * The wall clock is not the only source of a name. It can read at or before a
+ * backup already on disk: DST fall-back repeats an hour, an NTP step moves the
+ * clock backwards, a timezone change shifts local time earlier, or a manual
+ * keep carries a late time segment. Then every clock-derived candidate sorts at
+ * or before the newest file, so `chooseBackupName` would return `null` and the
+ * export would be refused — a second same-day export that never lands. Picking
+ * the newest name's own second and continuing its counter gives this export a
+ * fresh name that still sorts after everything already there, so the monotonic
+ * rule holds and retention cannot prune the file the moment it is written.
+ */
+function* continueBackupNameCandidates(when: Date, newestKey: number, limit = 100): Generator<string> {
+  if (!Number.isFinite(newestKey)) return;
+  const rest = newestKey - Math.floor(newestKey / 1_000_000_000) * 1_000_000_000;
+  const time = Math.floor(rest / 1_000);
+  const counter = rest % 1_000;
+  const stem = `tradebook-backup-${backupDateStamp(when)}-${String(time).padStart(6, "0")}`;
+  for (let n = counter + 1; n <= counter + limit; n++) yield `${stem}-${n}.json`;
+}
+
+/**
  * The name this export should take, or `null` when every candidate is taken.
  * A name that sorts at or before the newest backup already on that day is never
  * reused: without that rule, retention deleting the plain dated file would let
  * the very next export recycle it, landing "the oldest" file at the top of the
- * sort order and pruning it straight away.
+ * sort order and pruning it straight away. When the clock's own candidates are
+ * exhausted (or all sort before what is already on disk), the newest same-day
+ * name's series is continued instead, so the export still lands *after* it.
  */
 export function chooseBackupName(when: Date, existing: string[]): string | null {
   const newest = newestKeyThatDay(when, existing);
-  for (const candidate of backupNameCandidates(when)) {
-    if (existing.includes(candidate)) continue;
+  const taken = new Set(existing);
+  const fresh = (candidate: string): boolean => {
+    if (taken.has(candidate)) return false;
     const key = backupSortKey(candidate);
-    if (key === null || key <= newest) continue;
-    return candidate;
+    return key !== null && key > newest;
+  };
+  for (const candidate of backupNameCandidates(when)) {
+    if (fresh(candidate)) return candidate;
+  }
+  for (const candidate of continueBackupNameCandidates(when, newest)) {
+    if (fresh(candidate)) return candidate;
   }
   return null;
 }
@@ -228,15 +257,21 @@ export async function writeBackupWithRotation(
     /* an adapter without list: the exists probes below still keep names unique */
   }
   let name = chooseBackupName(when, existing);
-  if (name !== null && (await adapter.exists(`${folder}/${name}`))) {
-    // The listing was stale (or unavailable); probe the candidates directly.
-    name = null;
-    for (const candidate of backupNameCandidates(when)) {
-      if (!(await adapter.exists(`${folder}/${candidate}`))) {
-        name = candidate;
-        break;
-      }
+  // The listing can be stale (or an adapter may have no list). Probe the chosen
+  // name and, when it is occupied, fold it back in and choose again. The retry
+  // either picks a different candidate or ends; a discovered same-day name also
+  // raises the monotonic floor the way the listing would have. The loop only
+  // exits with a name the adapter has confirmed absent (or `null`), so it can
+  // never rename over a file the stale listing hid.
+  const known = [...existing];
+  for (let probe = 0; ; probe++) {
+    if (name === null || !(await adapter.exists(`${folder}/${name}`))) break;
+    known.push(name);
+    if (probe >= 400) {
+      name = null;
+      break;
     }
+    name = chooseBackupName(when, known);
   }
   if (!name) throw new Error("could not find a free backup name — the backups folder is full of same-instant exports");
   const path = `${folder}/${name}`;
