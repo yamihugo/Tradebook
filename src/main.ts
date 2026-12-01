@@ -3195,7 +3195,7 @@ export default class TradebookPlugin extends Plugin {
         `${settingsDir}/data.pre-update-${String(writtenBy)}-${snapshotStamp(Date.now())}.json`,
       );
       if (await keepCopy(settingsAdapter, settingsPath, kept)) {
-        console.info(`[tradebook] kept the previous settings before this update: ${kept}`);
+        console.debug(`[tradebook] kept the previous settings before this update: ${kept}`);
       }
     }
     // The first default order was Funded → … → Personal. Accounts that never
