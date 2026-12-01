@@ -30,6 +30,9 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   two different Net, win rate or profit factor figures. A duplicated note counts once everywhere.
 - A trade closed in part counts the money it realized, on every surface, instead of being left
   out of Net while it sits in the table.
+- Only contracts this journal prices can be imported or added by hand. A trade on any other
+  symbol is refused and named, instead of being recorded with a risk and P&L worked out from a
+  $1-a-point stand-in. Ask for a contract and it can be added.
 - Keyboard: the main navigation rail shows a focus ring, so Tab always tells you which page
   you are on, in both light and dark mode.
 
