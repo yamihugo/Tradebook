@@ -53,7 +53,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Keyboard: a trade row, an account tile and the import drop zone open with Enter or Space, not
   only with a click.
 - Trade Detail: the arrow keys no longer jump to another trade while you are typing a review or
-  the annotation box, and no longer fight a modifier shortcut such as Ctrl+←. A button inside a row still does its own job without also opening the row.
+  the annotation box, and no longer fight a modifier shortcut such as Ctrl+←.
+- Command palette: the commands are named with the words you would search for — "Add trade",
+  "Go to trade…", "Open account…", "Import trades (CSV or XLSX)" — so a keyboard path can be found
+  on Ctrl+P and bound to a key of your own. No default hotkeys are assigned. A button inside a row still does its own job without also opening the row.
 
 ## [1.1.2] - 2026-11-27
 

@@ -105,6 +105,7 @@ import { HomeView, HOME_VIEW_TYPE } from "./views/homeView";
 import { SetupsView, SETUPS_VIEW_TYPE } from "./views/setupsView";
 import { PrintQueueView, PRINT_QUEUE_VIEW_TYPE } from "./views/printQueueView";
 import { openTradeModal } from "./views/tradeModal";
+import { openAccountPicker, openTradePicker } from "./views/gotoSuggest";
 import { buildDiagnostics, diagnosticsFilename } from "./lib/diagnostics";
 import { allocatedKeys, netPnl } from "./lib/fees";
 import { byEntryInstant } from "./lib/instant";
@@ -576,7 +577,7 @@ export default class TradebookPlugin extends Plugin {
 
     this.addCommand({
       id: "open-home",
-      name: "Open home",
+      name: "Go to home",
       callback: () => this.openHome(),
     });
     this.addCommand({
@@ -591,18 +592,45 @@ export default class TradebookPlugin extends Plugin {
     });
     this.addCommand({
       id: "add-trade",
-      name: "Manual trade",
+      name: "Add trade",
       callback: () => this.openAddPanel(),
     });
     this.addCommand({
       id: "import-csv",
-      name: "Import trades from CSV",
+      name: "Import trades (CSV or XLSX)",
       callback: () => this.openImport(),
     });
     this.addCommand({
       id: "review-copy-matches",
-      name: "Review real fills for copy matches",
+      name: "Review copy matches",
       callback: () => this.openCopyMatches(),
+    });
+
+    // Pickers, so a palette command that needs a target asks which one instead of
+    // guessing. Both are the discovery route for anything the user may want on a
+    // hotkey of their own (plugins must not ship default hotkeys).
+    this.addCommand({
+      id: "goto-trade",
+      name: "Go to trade…",
+      callback: () => {
+        void this.loadTrades().then((trades) =>
+          openTradePicker(this.app, trades, (trade) => void this.openTradeModal(trade))
+        );
+      },
+    });
+    this.addCommand({
+      id: "open-account",
+      name: "Open account…",
+      callback: () => {
+        const accounts = (this.settings.propAccounts ?? []).map((a) => ({
+          id: a.id,
+          name: a.name,
+          size: a.size,
+        }));
+        openAccountPicker(this.app, accounts, (account) => {
+          void this.openAccountDashboard(undefined, account.id);
+        });
+      },
     });
 
     this.addCommand({
