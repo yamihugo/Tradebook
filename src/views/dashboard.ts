@@ -4,6 +4,7 @@ import { PropAccount, Trade } from "../types";
 import { accountFilters, renderAppShell } from "../ui";
 import { firmLabel as catalogLabel } from "../lib/firmLogos";
 import { fmtMoney2, fmtMoneyAbs, fmtMoneyCompact, isFiniteNumber, todayKey, zoneWallParts } from "../tz";
+import { bindPopover } from "../lib/a11y";
 import { attachTip, refreshTipDescription } from "../lib/tip";
 
 import { netPnl } from "../lib/fees";
@@ -1902,7 +1903,11 @@ export abstract class WidgetGridView extends ItemView {
     const activeFilters = this._accountIds.length + this._accountTypes.length;
     const fbtn = actions.createEl("button", {
       cls: "tj-filterbtn" + (this.filtersOpen || activeFilters ? " is-active" : ""),
-      attr: { type: "button", "aria-label": activeFilters ? `Filters (${activeFilters} on)` : "Filters" },
+      attr: {
+        type: "button",
+        "aria-label": activeFilters ? `Filters (${activeFilters} on)` : "Filters",
+        "aria-expanded": "false",
+      },
     });
     attachTip(fbtn, { title: "Filters", sub: "Which accounts these pages count. Dates are set in the bar next to this." });
     setIcon(fbtn, "sliders-horizontal");
@@ -1921,11 +1926,13 @@ export abstract class WidgetGridView extends ItemView {
     // trader does while reading. It sits outside the edit controls and wears a
     // quieter button, because "what this page is" and "what is on this page" are
     // two different questions and used to look like one row of twins.
+    let layoutBtn: HTMLElement | null = null;
     if (this.viewKey() === "home") {
       const lbtn = actions.createEl("button", {
         cls: "tj-layoutbtn" + (this.layoutsOpen ? " is-active" : ""),
-        attr: { type: "button", "aria-label": "Layouts" },
+        attr: { type: "button", "aria-label": "Layouts", "aria-expanded": "false" },
       });
+      layoutBtn = lbtn;
       const lic = lbtn.createSpan({ cls: "tj-btn-icon" });
       setIcon(lic, "layout-panel-left");
       lbtn.createSpan({ text: "Layouts" });
@@ -1942,11 +1949,13 @@ export abstract class WidgetGridView extends ItemView {
 
     // In edit mode, a labelled "Add widget" opens a dropdown that stays open,
     // so several widgets can be added in one go.
+    let addWidgetBtn: HTMLElement | null = null;
     if (this.editMode) {
       const abtn = actions.createEl("button", {
         cls: "tj-addwidget" + (this.widgetMenuOpen ? " is-active" : ""),
-        attr: { type: "button", "aria-label": "Add widget" },
+        attr: { type: "button", "aria-label": "Add widget", "aria-expanded": "false" },
       });
+      addWidgetBtn = abtn;
       const aic = abtn.createSpan({ cls: "tj-btn-icon" });
       setIcon(aic, "plus");
       abtn.createSpan({ text: "Add widget" });
@@ -1976,9 +1985,9 @@ export abstract class WidgetGridView extends ItemView {
       void this.plugin.saveSettings();
     });
 
-    if (this.filtersOpen) this.renderFilterPopover(header);
-    if (this.widgetMenuOpen) this.renderWidgetMenu(header);
-    if (this.layoutsOpen && this.viewKey() === "home") this.renderLayoutsPopover(header);
+    if (this.filtersOpen) this.renderFilterPopover(header, fbtn);
+    if (this.widgetMenuOpen && addWidgetBtn) this.renderWidgetMenu(header, addWidgetBtn);
+    if (this.layoutsOpen && layoutBtn && this.viewKey() === "home") this.renderLayoutsPopover(header, layoutBtn);
     return header;
   }
 
@@ -2022,14 +2031,21 @@ export abstract class WidgetGridView extends ItemView {
   }
 
   /** Dropdown list of addable widgets — stays open for multiple adds. */
-  renderWidgetMenu(header: HTMLElement): void {
+  renderWidgetMenu(header: HTMLElement, trigger: HTMLElement): void {
     const backdrop = header.createDiv({ cls: "tj-pop-backdrop" });
-    backdrop.addEventListener("click", () => {
-      this.widgetMenuOpen = false;
-      this.rerenderHeaderOnly();
-    });
     const pop = header.createDiv({ cls: "tj-popover tj-widgetmenu" });
     pop.addEventListener("click", (e) => e.stopPropagation());
+    // Closing is local: the header these live in is rebuilt on the next paint
+    // anyway, and leaving it standing keeps the trigger — and the keyboard —
+    // where they were.
+    const close = (): void => {
+      this.widgetMenuOpen = false;
+      trigger.removeClass("is-active");
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
     const menuHead = pop.createDiv({ cls: "tj-widgetmenu-head" });
     menuHead.createDiv({ cls: "tj-pop-section", text: "Add widget" });
     // A fixed headline metric lives in Home's band, so "already added" must
@@ -2120,15 +2136,19 @@ export abstract class WidgetGridView extends ItemView {
   }
 
   /** Home only: named layouts manager — switch, copy, rename, delete, restore. */
-  renderLayoutsPopover(header: HTMLElement): void {
+  renderLayoutsPopover(header: HTMLElement, trigger: HTMLElement): void {
     const plugin = this.plugin;
     const backdrop = header.createDiv({ cls: "tj-pop-backdrop" });
-    backdrop.addEventListener("click", () => {
-      this.layoutsOpen = false;
-      this.rerenderHeaderOnly();
-    });
     const pop = header.createDiv({ cls: "tj-popover tj-layouts" });
     pop.addEventListener("click", (e) => e.stopPropagation());
+    const close = (): void => {
+      this.layoutsOpen = false;
+      trigger.removeClass("is-active");
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
     pop.createDiv({ cls: "tj-pop-section", text: "Home layouts" });
     // What a layout IS, in one line, above the list. A fresh vault opens this to
     // an empty box with a Save button and no idea what saving would produce.
@@ -2282,7 +2302,7 @@ export abstract class WidgetGridView extends ItemView {
         this.widgetMenuOpen = false;
         this.rerenderHeaderOnly();
       });
-      if (this.periodMenuOpen) this.renderMorePeriodMenu(main);
+      if (this.periodMenuOpen) this.renderMorePeriodMenu(main, trigger);
       return;
     }
 
@@ -2332,16 +2352,19 @@ export abstract class WidgetGridView extends ItemView {
     }
   }
 
-  private renderMorePeriodMenu(host: HTMLElement): void {
+  private renderMorePeriodMenu(host: HTMLElement, trigger: HTMLElement): void {
     const backdrop = host.createDiv({ cls: "tj-pop-backdrop tj-period-more-backdrop" });
-    backdrop.addEventListener("click", () => {
+    const pop = host.createDiv({ cls: "tj-popover tj-period-more-menu" });
+    pop.addEventListener("click", (event) => event.stopPropagation());
+    const close = (): void => {
       this.periodMenuOpen = false;
       this.customPickerOpen = false;
       this.periodValidation = "";
-      this.rerenderHeaderOnly();
-    });
-    const pop = host.createDiv({ cls: "tj-popover tj-period-more-menu" });
-    pop.addEventListener("click", (event) => event.stopPropagation());
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
     pop.createDiv({ cls: "tj-pop-section", text: this.customPickerOpen ? "Custom range" : "More periods" });
 
     if (!this.customPickerOpen) {
@@ -3110,14 +3133,19 @@ export abstract class WidgetGridView extends ItemView {
 
 
 
-  renderFilterPopover(header: HTMLElement): void {
+  renderFilterPopover(header: HTMLElement, trigger: HTMLElement): void {
     const backdrop = header.createDiv({ cls: "tj-pop-backdrop" });
-    backdrop.addEventListener("click", () => {
-      this.filtersOpen = false;
-      this.rerenderHeaderOnly();
-    });
     const pop = header.createDiv({ cls: "tj-popover tj-popover-filters" });
     pop.addEventListener("click", (e) => e.stopPropagation());
+    const close = (): void => {
+      this.filtersOpen = false;
+      // The button stays lit only while a filter is actually in force.
+      trigger.toggleClass("is-active", this._accountIds.length + this._accountTypes.length > 0);
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
 
     // The box is named, like its three siblings. A floating card of two 10px
     // labels with no title was the weakest header control in the plugin.
