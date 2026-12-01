@@ -68,10 +68,10 @@ function screenshotsLines(t: Trade): string[] {
  * scalar, so array fields go through here instead.
  */
 export function inlineArray(values?: string[]): string {
-  // CSV-style doubling, not a backslash escape: the frontmatter reader resolves
-  // backslash escapes on the way in, so `\\"` arrived as a bare quote and the
-  // value lost its punctuation. `""` survives the round trip.
-  return `[${(values ?? []).map((x) => `"${String(x).replace(/"/g, '""')}"`).join(", ")}]`;
+  // A backslash escape, which is what YAML itself specifies inside a double-quoted
+  // scalar. Doubling the quote (CSV style) is not YAML: Obsidian's Properties,
+  // its tag index and Dataview all refuse the whole frontmatter block.
+  return `[${(values ?? []).map((x) => `"${String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(", ")}]`;
 }
 
 /** A `number[]` as a YAML inline array, and the reader that pairs with it. The
@@ -391,6 +391,9 @@ function bodySection(content: string, heading: string): string {
 
 /** Parse an inline YAML array like: ["a", "b"] or [] */
 function parseInlineArray(raw: string): string[] {
+  // Only a double quote delimits a value: an apostrophe is a character, and
+  // treating it as a quote made `[don't chase, breakout]` one tag.
+  // Escapes survive to here because array fields are read with getRaw().
   const s = (raw ?? "").trim();
   if (!s.startsWith("[") || !s.endsWith("]")) return [];
   const inner = s.slice(1, -1);
@@ -404,6 +407,13 @@ function parseInlineArray(raw: string): string[] {
   for (let i = 0; i < inner.length; i++) {
     const ch = inner[i];
     if (quoted) {
+      // `\"` is YAML's own escape and what this writer emits. `""` is tolerated
+      // so a note written by the brief CSV-style build still reads correctly.
+      if (ch === "\\" && inner[i + 1] === '"') {
+        cur += '"';
+        i++;
+        continue;
+      }
       if (ch === '"' && inner[i + 1] === '"') {
         cur += '"';
         i++;
@@ -416,7 +426,7 @@ function parseInlineArray(raw: string): string[] {
       cur += ch;
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    if (ch === '"') {
       quoted = true;
       continue;
     }
@@ -606,8 +616,18 @@ export function parseTradeFromMarkdown(content: string): Partial<Trade> {
       : "";
   };
   const has = (key: string): boolean => new RegExp(`^${key}[ \\t]*:`, "m").test(fm);
+  /**
+   * The raw value of a key, with only the outer quotes removed and escapes left
+   * alone. An inline array carries its own escaping, and `get()` resolves
+   * backslashes before anything can read them — so arrays are read from here and
+   * the array parser owns the unescaping.
+   */
+  const getRaw = (key: string): string => {
+    const match = fm.match(new RegExp(`^${key}:[ \\t]*(.*)$`, "m"));
+    return match ? match[1].trim() : "";
+  };
   const mistake = get("mistake") || bodySection(body, "Mistakes");
-  const legacyTags = parseInlineArray(get("tags"));
+  const legacyTags = parseInlineArray(getRaw("tags"));
   return {
     type: get("type"),
     date: get("date"),
@@ -639,9 +659,9 @@ export function parseTradeFromMarkdown(content: string): Partial<Trade> {
     fills: parseFills(fm),
     executionCorrection: parseExecutionCorrection(get("execution_correction")),
     setup: has("setup") ? get("setup") : bodySection(body, "Setup"),
-    setups: has("setups") ? parseInlineArray(get("setups")) : (get("setup") ? [get("setup")] : []),
-    market_context_timing: has("market_context_timing") ? parseInlineArray(get("market_context_timing")) : [],
-    market_context_effect: has("market_context_effect") ? parseInlineArray(get("market_context_effect")) : [],
+    setups: has("setups") ? parseInlineArray(getRaw("setups")) : (get("setup") ? [get("setup")] : []),
+    market_context_timing: has("market_context_timing") ? parseInlineArray(getRaw("market_context_timing")) : [],
+    market_context_effect: has("market_context_effect") ? parseInlineArray(getRaw("market_context_effect")) : [],
     market_context_ref: get("market_context_ref") || undefined,
     mistake,
     thesis: get("thesis") || bodySection(body, "Thesis"),
@@ -695,8 +715,8 @@ export function parseTradeFromMarkdown(content: string): Partial<Trade> {
     tags: legacyTags,
     // Read with fallbacks, never destructive: an untouched legacy note keeps its
     // old `tags`/`mistake` meaning until the review UI writes the new keys.
-    psychology_tags: has("psychology_tags") ? parseInlineArray(get("psychology_tags")) : legacyTags,
-    mistake_tags: has("mistake_tags") ? parseInlineArray(get("mistake_tags")) : mistake.trim() ? [mistake.trim()] : [],
+    psychology_tags: has("psychology_tags") ? parseInlineArray(getRaw("psychology_tags")) : legacyTags,
+    mistake_tags: has("mistake_tags") ? parseInlineArray(getRaw("mistake_tags")) : mistake.trim() ? [mistake.trim()] : [],
     psychologyAcknowledged: has("psychology_acknowledged") ? get("psychology_acknowledged") === "true" : undefined,
     mistakesAcknowledged: has("mistakes_acknowledged") ? get("mistakes_acknowledged") === "true" : undefined,
     isCopiedTrade: get("is_copied_trade") === "true" || get("isCopiedTrade") === "true",
