@@ -13,6 +13,17 @@ import { formatDate } from "./dates";
 import { attachTip } from "./tip";
 import { knownFuturesSpec } from "../futures";
 import { activatable } from "./a11y";
+import { nextRowIndex } from "./rowNav";
+
+/** The data rows of a ledger, in visual order. */
+function navRows(body: HTMLElement): HTMLElement[] {
+  return Array.from(body.querySelectorAll<HTMLElement>("tr.tj-tbl-row"));
+}
+
+/** One Tab stop at a time: a table is walked with the arrows, not with Tab. */
+function setRovingTabStop(body: HTMLElement, target?: HTMLElement): void {
+  for (const el of navRows(body)) el.tabIndex = el === target ? 0 : -1;
+}
 import { recordedRisk } from "./risk";
 import { fillIndex, fillLabel, fillSet, FillSet, isBreakEven, toneClass } from "./fills";
 import { legBaseKey } from "./copy";
@@ -983,6 +994,27 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
     });
 
     const body = table.createEl("tbody");
+
+    // One Tab stop for the whole ledger, with the arrows moving inside it. Tab
+    // through forty rows — plus every button in them — was slower than the mouse,
+    // which is the wrong answer for a keyboard path.
+    body.addEventListener("keydown", (event) => {
+      // Modifiers belong to the platform (Ctrl+End is "end of document").
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const all = navRows(body);
+      const from = all.indexOf(event.target as HTMLElement);
+      // An event from a control inside a cell keeps its own meaning.
+      if (from < 0) return;
+      const to = nextRowIndex(from, all.length, event.key);
+      if (to === null) return;
+      event.preventDefault();
+      setRovingTabStop(body, all[to]);
+      all[to].focus();
+    });
+    body.addEventListener("focusin", (event) => {
+      const row = (event.target as HTMLElement)?.closest?.("tr.tj-tbl-row") as HTMLElement | null;
+      if (row) setRovingTabStop(body, row);
+    });
     // One entry per logical trade: a trade copied into five accounts is one line
     // with a "5 accounts" chip, not five lines the reader has to add up.
     const rows = tradeRows(opts.trades);
@@ -1046,6 +1078,8 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
         // The row says which trade it is, so a view can put the reader back where
         // they were after opening one, and so the harnesses can find it.
         if (t.id) row.dataset.trade = t.id;
+        // -1 by default: the table is one Tab stop, and the arrows move inside it.
+        row.tabIndex = -1;
         // While selecting, the row is inert: opening a trade from a mis-aimed click
         // would throw away the selection the reader spent the last minute building.
         // Enter and Space do what a click does, so the row is reachable without a
@@ -1105,6 +1139,9 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
         if (set.isMulti && expanded.has(t.id)) for (const f of set.fills) drawFillRow(body, t, set, f);
       });
     }
+    // Exactly one row is reachable with Tab: the first, until the arrows move it.
+    const firstRows = navRows(body);
+    if (firstRows.length && !firstRows.some((el) => el.tabIndex === 0)) setRovingTabStop(body, firstRows[0]);
   };
 
   draw();

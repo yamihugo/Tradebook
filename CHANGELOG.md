@@ -54,6 +54,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   only with a click.
 - Trade Detail: the arrow keys no longer jump to another trade while you are typing a review or
   the annotation box, and no longer fight a modifier shortcut such as Ctrl+←.
+- Trade Log: the table is one Tab stop and the arrow keys walk it — ↑ ↓, Home and End, Enter
+  opens — instead of Tab stopping on every row and every button inside it.
 - Command palette: the commands are named with the words you would search for — "Add trade",
   "Go to trade…", "Open account…", "Import trades (CSV or XLSX)" — so a keyboard path can be found
   on Ctrl+P and bound to a key of your own. No default hotkeys are assigned. A button inside a row still does its own job without also opening the row.
