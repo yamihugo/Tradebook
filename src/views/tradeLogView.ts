@@ -7,6 +7,7 @@ import { dateInZone, periodBounds, type PeriodId } from "../lib/periods";
 import { renderAppShell, accountFilters } from "../ui";
 import { reviewStatus, matchesReviewFilter, hasPrint, type ReviewFilter } from "../lib/review";
 import { setTradeMistakeTags, updateTradeArrayFields, updateTradeFields, setTradeStrategy } from "../storage";
+import { bindPopover } from "../lib/a11y";
 import { attachTip } from "../lib/tip";
 import { renderEmptyState as renderEmptyBox } from "../lib/emptyState";
 import { analyticsTrades, journalDayKey } from "../lib/scope";
@@ -845,7 +846,7 @@ export class TradeLogView extends ItemView {
     // and tucked at the bottom of the filters panel nobody found it.
     const colBtn = actions.createEl("button", {
       cls: "tj-filterbtn" + (this.columnsOpen ? " is-active" : ""),
-      attr: { type: "button" },
+      attr: { type: "button", "aria-expanded": "false" },
     });
     colBtn.createSpan({ cls: "tj-sr-only", text: "Columns" });
     attachTip(colBtn, { title: "Columns", sub: "What the ledger shows. The order is shared with each account's table." });
@@ -858,7 +859,7 @@ export class TradeLogView extends ItemView {
     });
 
     if (activeCount > 0) fbtn.createSpan({ cls: "tj-filterbtn-count", text: String(activeCount) });
-    if (this.columnsOpen) this.renderColumnsPopover(head);
+    if (this.columnsOpen) this.renderColumnsPopover(head, colBtn);
 
     // The attention queue — the gaps that usually cause it.
     this.renderAttention(main, s);
@@ -1883,14 +1884,20 @@ export class TradeLogView extends ItemView {
     paint();
   }
 
-  private renderColumnsPopover(header: HTMLElement): void {
+  private renderColumnsPopover(header: HTMLElement, trigger: HTMLElement): void {
     const backdrop = header.createDiv({ cls: "tj-pop-backdrop" });
-    backdrop.addEventListener("click", () => {
-      this.columnsOpen = false;
-      this.render();
-    });
     const pop = header.createDiv({ cls: "tj-popover tj-tl-pop tj-tl-colpop" });
     pop.addEventListener("click", (e) => e.stopPropagation());
+    // Closing removes just this panel: the ledger behind it is not touched, so
+    // the scroll position and the keyboard stay where the trader left them.
+    const close = (): void => {
+      this.columnsOpen = false;
+      trigger.removeClass("is-active");
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
     pop.createDiv({ cls: "tj-pop-section", text: "Columns" });
 
     /* ── Vertical list with drag handles + checkboxes ── */
