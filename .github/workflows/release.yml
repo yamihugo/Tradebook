@@ -34,6 +34,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A tag should never publish a bundle whose own suite is red. The four
+      # Chromium-only cases skip themselves when no browser is present, so this
+      # step fails only on a real regression.
+      - name: Test
+        run: npm test
+
+      - name: Lint
+        run: npx eslint src --max-warnings=10
+
       - name: Build
         run: npm run build
 
