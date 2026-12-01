@@ -138,3 +138,17 @@ test("both surfaces agree on a mixed journal", () => {
   assert.equal(accountNet(rows), 50);
   assert.equal(accountNet(rows), homeNet(rows));
 });
+
+test("a profit factor with nothing to divide reads a dash on every surface", () => {
+  // No trades: no ratio. A brand-new account used to read ∞ on its card — a
+  // perfect record — while its own page said —.
+  // No winning result at all is a real 0.00 (every result was a loss); the
+  // "nothing to divide" case is NaN, which is what a fresh account carries.
+  assert.equal(money.fmtProfitFactor(0), "0.00");
+  assert.equal(money.fmtProfitFactor(Number.NaN), "—");
+  // All winners: infinite is the truthful answer, not a gap.
+  assert.equal(money.fmtProfitFactor(Infinity), "∞");
+  // A real ratio keeps two decimals.
+  assert.equal(money.fmtProfitFactor(1.5), "1.50");
+  assert.equal(money.fmtProfitFactor(0.34), "0.34");
+});

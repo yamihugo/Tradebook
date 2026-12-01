@@ -22,7 +22,7 @@ import { reportedHistorySummary } from "../lib/reportedHistory";
 import { accountValueSeries, computeAccountMetrics, computeRecordedAccountMovement } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
-import { tradeCostCoverage } from "../lib/money";
+import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
 import { isTrackedTrade, trackingStartOf, historyAvailability, trackedReading, trackedNote, openingPeakOf, openingCapital, hasOpeningBalance, missingOpeningBalance, accountBoundary, OPENING_BALANCE_REQUIRED_NOTE, NO_TRACKED_DATA_NOTE } from "../lib/tracking";
 import { sessionLabel, sessionRank } from "../lib/sessions";
 import { renderTradeTable, resolveOrder, DEFAULT_ACCOUNT_ORDER } from "../lib/tradeTable";
@@ -1565,7 +1565,7 @@ export class AccountDashboardView extends ItemView {
     // The account's own Net P&L, named for its scope: this page reads one
     // account, so it can never be mistaken for the portfolio or a decision.
     perfRow("Account Net P&L", fmtMoney(M.net), M.net >= 0 ? "tj-pos" : "tj-neg", "Net result of this account's recorded trades, after recorded costs. Payouts and deposits move the balance, not this number.");
-    perfRow("Gross profit factor", Number.isFinite(M.grossProfitFactor) ? M.grossProfitFactor.toFixed(2) : M.grossProfitFactor > 0 ? "∞" : "—", "", "Gross winning results divided by gross losing results, before recorded costs.");
+    perfRow("Gross profit factor", fmtProfitFactor(M.grossProfitFactor), "", "Gross winning results divided by gross losing results, before recorded costs.");
     perfRow("Net result per trade", fmtMoney(M.expectancy), M.expectancy >= 0 ? "tj-pos" : "tj-neg", "Average Net result per recorded trade.");
     perfRow("Avg win / loss", M.avgLoss ? `${fmtMoney(M.avgWin)} / ${fmtMoney(-M.avgLoss)}` : fmtMoney(M.avgWin), "", "Average positive and negative Net trade results.");
     perfRow("Reached 1R", M.pctGE1R ? `${M.pctGE1R.toFixed(0)}%` : "—", "", "How often a trade reached at least 1R.");

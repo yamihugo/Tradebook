@@ -767,7 +767,8 @@ export class TradeDetailView extends ItemView {
       const price = parseFloat(raw);
       if (Number.isFinite(price) && price > 0) {
         this.trade!.stopLoss = price;
-        await this.saveFields({ stop_loss: String(price) });
+        // The note now holds a price the trader typed, not one the broker filed.
+        await this.saveFields({ stop_loss: String(price), stop_source: "manual" });
         this.render();
       }
     }, { numeric: true });
@@ -782,7 +783,7 @@ export class TradeDetailView extends ItemView {
       const stop = t.direction === "short" ? entry + points : entry - points;
       if (!Number.isFinite(stop) || stop <= 0) return;
       this.trade!.stopLoss = stop;
-      await this.saveFields({ stop_loss: String(stop) });
+      await this.saveFields({ stop_loss: String(stop), stop_source: "manual" });
       this.render();
     }, { numeric: true });
 

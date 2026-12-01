@@ -67,7 +67,10 @@ function screenshotsLines(t: Trade): string[] {
  * scalar, so array fields go through here instead.
  */
 export function inlineArray(values?: string[]): string {
-  return `[${(values ?? []).map((x) => `"${String(x).replace(/"/g, '\\"')}"`).join(", ")}]`;
+  // CSV-style doubling, not a backslash escape: the frontmatter reader resolves
+  // backslash escapes on the way in, so `\\"` arrived as a bare quote and the
+  // value lost its punctuation. `""` survives the round trip.
+  return `[${(values ?? []).map((x) => `"${String(x).replace(/"/g, '""')}"`).join(", ")}]`;
 }
 
 /** A `number[]` as a YAML inline array, and the reader that pairs with it. The
@@ -381,12 +384,42 @@ function bodySection(content: string, heading: string): string {
 function parseInlineArray(raw: string): string[] {
   const s = (raw ?? "").trim();
   if (!s.startsWith("[") || !s.endsWith("]")) return [];
-  const inner = s.slice(1, -1).trim();
-  if (!inner) return [];
-  return inner
-    .split(",")
-    .map((x) => x.trim().replace(/^["']|["']$/g, "").trim())
-    .filter((x) => x.length > 0);
+  const inner = s.slice(1, -1);
+  if (!inner.trim()) return [];
+  // Split on commas that are not inside quotes: a tag may itself contain one
+  // ("failed breakout, chased"), and splitting on every comma turned it into two
+  // tags on the next reload. A backslash escapes a quote inside a value.
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quoted) {
+      if (ch === '"' && inner[i + 1] === '"') {
+        cur += '"';
+        i++;
+        continue;
+      }
+      if (ch === '"') {
+        quoted = false;
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quoted = true;
+      continue;
+    }
+    if (ch === ",") {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter((x) => x.length > 0);
 }
 
 /**

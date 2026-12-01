@@ -170,7 +170,12 @@ export interface Trade {
    *
    * Absent on a hand-recorded stop, which needs no label.
    */
-  stopSource?: "broker" | "assumed";
+  /**
+   * Where the stop came from. `broker` = the platform filed it; `manual` = the
+   * trader typed it in the journal; `assumed` = the risk rule stood one in, which
+   * is not a recorded risk and therefore produces no R.
+   */
+  stopSource?: "broker" | "assumed" | "manual";
   /**
    * Every distinct stop level the platform's export holds for this trade, in
    * the order it was filed. More than one means the stop was moved (cancel and
