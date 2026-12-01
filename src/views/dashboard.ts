@@ -10,6 +10,7 @@ import { attachTip, refreshTipDescription } from "../lib/tip";
 import { netPnl } from "../lib/fees";
 import { hasSingleStrategy, hasValidRating } from "../lib/strategySelection";
 import { renderEmptyState as renderEmptyBox } from "../lib/emptyState";
+import { payoutTotals } from "../lib/payoutTotals";
 import {
   clamp as gClamp,
   collides,
@@ -3296,7 +3297,14 @@ export abstract class WidgetGridView extends ItemView {
     const payoutsOf = (list: typeof rows): number =>
       list.reduce((s, p) => s + (isFiniteNumber(p.amount) ? p.amount : 0), 0);
 
-    const total = payoutsOf(rows);
+    // A journal reports what was recorded; it does not decide when money arrived.
+    // The headline is what was actually paid, and a payout still marked
+    // "requested" is shown beside it as what it is — asked for, not received.
+    const paidRows = rows.filter((p) => p.status !== "requested");
+    const requestedRows = rows.filter((p) => p.status === "requested");
+    const split = payoutTotals(rows);
+    const total = split.paid;
+    const requested = split.requested;
     const money = (n: number): string => fmtMoneyAbs(n, 2);
 
     const summary = body.createDiv({ cls: "tj-payout-summary" });
@@ -3305,20 +3313,28 @@ export abstract class WidgetGridView extends ItemView {
     setIcon(icon, "wallet");
     const amount = head.createDiv({ cls: "tj-payout-summary-value", text: money(total) });
     attachTip(amount, {
-      title: "Total payouts",
+      title: "Paid out",
       value: money(total),
-      sub: rows.length
-        ? "Cash paid out in the selected period and account scope; not P&L."
-        : "No payouts in this period and account scope.",
+      sub: paidRows.length
+        ? "Cash actually paid out in the selected period and account scope; not P&L."
+        : "No payout has been paid yet in this period and account scope.",
     });
     let sub: HTMLElement | null = null;
-    if (rows.length) {
+    if (paidRows.length || requestedRows.length) {
       const year = dateInZone(this.plugin.settings.timeZone).slice(0, 4);
-      const yearTotal = payoutsOf(rows.filter((p) => p.date.startsWith(year)));
-      sub = summary.createDiv({
-        cls: "tj-payout-summary-sub",
-        text: `${rows.length} payout${rows.length === 1 ? "" : "s"} · ${money(yearTotal)} in ${year}`,
+      const yearTotal = payoutsOf(paidRows.filter((p) => p.date.startsWith(year)));
+      sub = summary.createDiv({ cls: "tj-payout-summary-sub" });
+      sub.createSpan({
+        text: paidRows.length
+          ? `${paidRows.length} paid · ${money(yearTotal)} in ${year}`
+          : "Nothing paid yet in this period",
       });
+      if (requestedRows.length) {
+        sub.createSpan({
+          cls: "tj-payout-summary-pending",
+          text: ` · requested ${money(requested)}, not received`,
+        });
+      }
     }
     if (!rows.length) summary.createDiv({ cls: "tj-payout-summary-empty", text: "No payouts this period" });
 
