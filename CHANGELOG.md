@@ -69,6 +69,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   replaces the first, and the older exports are pruned by count.
 - Restore: the whole backup file is validated before anything is applied. A corrupt or partial file
   can no longer replace your accounts and payouts and then report that the restore failed.
+- Add Trade keeps your place: picking an account, a contract or a strategy rebuilds the form below
+  it, and that used to drop focus to the page — naming an account meant Tabbing back in from the top.
+- Trade Log: opening a trade and coming back leaves you on the row you clicked, at the offset you
+  were reading, instead of at the top of the list.
 - Trade Log: the table is one Tab stop and the arrow keys walk it — ↑ ↓, Home and End, Enter
   opens — instead of Tab stopping on every row and every button inside it.
 - Command palette: the commands are named with the words you would search for — "Add trade",
