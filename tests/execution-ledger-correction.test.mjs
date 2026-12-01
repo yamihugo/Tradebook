@@ -270,3 +270,17 @@ test("a correction that moves the exit past midnight moves the exit date with it
   assert.equal(reopened.exitDate, "2026-11-07", "the note must carry the day the exit fell on");
   assert.equal(reopened.date, "2026-11-06", "the entry keeps its own day");
 });
+
+test("a body line that looks like a field is not touched by a field edit", async () => {
+  // writeTradeFields used to run its regexes over the whole file, so a pasted
+  // YAML line in the note body was rewritten or deleted for good.
+  const content = {
+    value: `${storage.tradeToMarkdown(original)}\nexit_reason_source: pasted from a broker note\n`,
+  };
+  await storage.updateTradeFields(appFor(content), file, { exit_reason: "target reached" });
+  assert.ok(
+    content.value.includes("exit_reason_source: pasted from a broker note"),
+    "the body line must survive untouched"
+  );
+  assert.match(content.value, /^exit_reason: "target reached"$/m, "the frontmatter field is still set");
+});

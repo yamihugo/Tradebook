@@ -407,10 +407,12 @@ function parseInlineArray(raw: string): string[] {
   for (let i = 0; i < inner.length; i++) {
     const ch = inner[i];
     if (quoted) {
-      // `\"` is YAML's own escape and what this writer emits. `""` is tolerated
-      // so a note written by the brief CSV-style build still reads correctly.
-      if (ch === "\\" && inner[i + 1] === '"') {
-        cur += '"';
+      // The writer escapes both characters YAML needs escaped: `\\` for a
+      // backslash and `\"` for a quote. Unescaping only the quote made every save
+      // double a backslash again — a tag like C:\trade\x grew on each edit.
+      // `""` is tolerated so a note written by the brief CSV-style build still reads.
+      if (ch === "\\" && (inner[i + 1] === '"' || inner[i + 1] === "\\")) {
+        cur += inner[i + 1];
         i++;
         continue;
       }
@@ -438,7 +440,16 @@ function parseInlineArray(raw: string): string[] {
     cur += ch;
   }
   out.push(cur);
-  return out.map((x) => x.trim()).filter((x) => x.length > 0);
+  return out
+    .map((x) => {
+      const token = x.trim();
+      // 1.1.2 stripped a surrounding quote of either kind. Single-quoted arrays
+      // are valid YAML that other tools write, so `['a','b']` must not come back as
+      // "'a'","'b'" and then be saved with the quotes as part of the tag.
+      const single = /^'([\s\S]*)'$/.exec(token);
+      return single ? single[1].replace(/''/g, "'") : token;
+    })
+    .filter((x) => x.length > 0);
 }
 
 /**
@@ -935,13 +946,19 @@ export async function updateTradeExecutions(
 }
 
 function writeTradeFields(content: string, fields: Record<string, string | number | boolean>): string {
-  let out = content;
+  // Every edit here is a frontmatter edit. The regexes used to run over the whole
+  // file, so a body line that happened to start with a field name was rewritten
+  // or deleted — a pasted YAML snippet in a note lost a line for good.
+  const block = /^---(\r?\n)([\s\S]*?)\r?\n---/.exec(content);
+  if (!block) return content;
+  const eol = block[1];
+  let fm = block[2];
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) continue;
     // A trader writing `exit_reason` takes ownership of the value, so a
     // file-derived provenance line must not outlive the value it described.
     if (key === "exit_reason") {
-      out = out.replace(/^exit_reason_source:[ \t]*.*(?:\r?\n|$)/m, "");
+      fm = fm.replace(/^exit_reason_source:[ \t]*.*(?:\r?\n|$)/m, "");
     }
     const plannedFields: PlannedNumberField[] = ["review_planned_entry", "review_planned_stop", "review_planned_target", "review_planned_quantity"];
     if (plannedFields.includes(key as PlannedNumberField)) {
@@ -958,16 +975,10 @@ function writeTradeFields(content: string, fields: Record<string, string | numbe
           : "false"
         : quoteYaml(String(value));
     const re = new RegExp(`^(${key}:[ \\t]*).*$`, "m");
-    if (re.test(out)) {
-      out = out.replace(re, (_line, prefix: string) => prefix + raw);
-    } else {
-      const fm = out.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-      if (fm) {
-        out = out.replace(fm[0], () => fm[0].replace(/\n---\s*$/, () => `\n${key}: ${raw}\n---`));
-      }
-    }
+    if (re.test(fm)) fm = fm.replace(re, (_line, prefix: string) => prefix + raw);
+    else fm += `${eol}${key}: ${raw}`;
   }
-  return out;
+  return `---${eol}${fm}${eol}---` + content.slice(block[0].length);
 }
 
 export async function updateTradeFields(app: App, file: TFile, fields: Record<string, string | number | boolean>): Promise<void> {
