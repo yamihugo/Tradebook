@@ -73,6 +73,8 @@ Tradebook currently supports:
 - **The TradeSea orders export**, one checked export per import batch. Its P&L is before costs: the importer does not apply the file's per-order commission.
 - **The TradingView Replay trade list.** Replay trades are labelled **TradingView Replay** and kept apart from your live and broker records. The file's commission is recorded on each trade and its Net P&L is checked against the gross, so a Replay trade arrives with the cost the report states. A trade whose commission cannot be read is left out and counted in the receipt rather than saved with a guessed cost.
 
+Only the contracts this journal prices can be imported. A trade on any other symbol is left out and named in the import receipt — nothing from it is recorded — because its money is worked out from the contract's point value, and a stand-in figure would be a number you could not trust. Ask for a contract to be added and the same file then imports cleanly.
+
 You can reimport a supported file without creating duplicate trades. Not every file or timestamp format is supported, so check [Known limitations](KNOWN-LIMITATIONS.md#import-formats) if an export is refused.
 
 For trades you want to enter yourself, choose **Manual Trade**. If you closed a position in several steps, record each actual exit with its quantity, price and time. Tradebook calculates the weighted totals from those fills. On a trade that already has recorded executions, the totals come from those fill records, and Trade Detail lets you correct them: the executions that were replaced are kept in the note as the original record.

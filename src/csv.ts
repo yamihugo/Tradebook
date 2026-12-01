@@ -833,15 +833,6 @@ export function parseTradeovateCsv(
     }
   }
 
-  // A contract the journal cannot price falls back to $1 a point, which quietly
-  // turns R and any price-derived P&L into a small wrong number. The import says
-  // so out loud instead of importing it silently.
-  const unpriced = [...new Set(executions.map((e) => e.symbol).filter((s) => knownFuturesSpec(s) === null))];
-  if (unpriced.length) {
-    warnings.push(
-      `${unpriced.length} contract(s) this journal does not price (${unpriced.slice(0, 6).join(", ")}${unpriced.length > 6 ? ", …" : ""}) — risk and any P&L worked out from prices will not be right until the symbol is recognised. Prices, cash history and times are imported as they are.`
-    );
-  }
 
   if (stops.ambiguous) {
     warnings.push(
@@ -899,8 +890,26 @@ export function parseTradeovateCsv(
 
   const totalIssues =
     timeIssues.gap + timeIssues.ambiguous + timeIssues.noZone + timeIssues.unknownZone;
+  // A contract this journal does not price is not imported at all. Its money is
+  // worked out from the contract's point value, and the $1-a-point stand-in would
+  // put a wrong figure in the vault. Saying no and being asked to add the
+  // contract is better than recording a number nobody can trust.
+  const priced = trades.filter((t) => knownFuturesSpec(t.symbol) !== null);
+  const refusedRoots = [
+    ...new Set(
+      trades
+        .filter((t) => knownFuturesSpec(t.symbol) === null)
+        .map((t) => rootSymbol(t.symbol) || t.symbol)
+    ),
+  ];
+  if (refusedRoots.length) {
+    const list = refusedRoots.slice(0, 6).join(", ") + (refusedRoots.length > 6 ? ", …" : "");
+    warnings.push(
+      `${trades.length - priced.length} trade(s) were not imported: this journal does not price ${list}. Nothing from those trades was recorded. Ask for the contract to be added and the same file imports cleanly.`
+    );
+  }
   return {
-    trades,
+    trades: priced,
     warnings,
     skipped,
     unfilled,
