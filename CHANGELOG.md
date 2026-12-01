@@ -19,6 +19,9 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   loads.
 - Home: the Payouts card follows the account selection on the page instead of showing every
   account while the rest of the page is filtered.
+- Home: the Payouts card headlines what was **paid**. A payout still marked "requested" used to be
+  counted in that figure as if the money had arrived; it is now reported beside it as requested,
+  not received.
 - Manual Trade: a contract the journal cannot price is refused with the reason. It used to be
   saved without a P&L and then disappear from Home, search and every total.
 - Streaks and tilt: a decision copied to several accounts counts once, not once per account.
