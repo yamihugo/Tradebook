@@ -11804,6 +11804,10 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   right: 0;
   top: -6px;
   bottom: -6px;
+  /* The pad exists to grow the hit area, not to be a surface: an absolutely
+     positioned box paints above a static input and swallowed every click, so the
+     field could not be clicked at all. The input below carries its own height. */
+  pointer-events: none;
 }
 .tj-pbtn,
 .tj-tl-periodbar .tj-pbtn,
@@ -11831,10 +11835,12 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 }
 .tj-tl-search input {
   width: 190px;
+  /* Real height, so the field is clickable on its own: 6px above and below the
+     text brings the target past the 24px floor without moving the row. */
+  padding: 6px 0 !important;
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
-  padding: 0 !important;
   font-size: var(--tj-fs-body);
   color: var(--text-normal);
 }
