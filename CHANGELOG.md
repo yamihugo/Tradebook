@@ -97,6 +97,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   it, and that used to drop focus to the page — naming an account meant Tabbing back in from the top.
 - Trade Log: opening a trade and coming back leaves you on the row you clicked, at the offset you
   were reading, instead of at the top of the list.
+- Copy trading: accepting a matched copier fill merges the reconstructed copy into the real note as
+  the note stands at that moment, in one write. A note edited while the merge ran — by sync, another
+  pane, the trade pop-up — used to have its sentence, tag or print replaced by the older text, with
+  no warning.
 - Trade Log: the table is one Tab stop and the arrow keys walk it — ↑ ↓, Home and End, Enter
   opens — instead of Tab stopping on every row and every button inside it.
 - Command palette: the commands are named with the words you would search for — "Add trade",
