@@ -120,7 +120,7 @@ test("Light Accounts surfaces get a readable host palette without leaking into D
   assert.ok(document.querySelector('body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-account-wizard:not([style*="--tj-bg:"])) .tj-cal'), "wizard calendar portal is covered");
 
   const wizard = document.querySelector(".tj-modal.tj-account-wizard");
-  assert.match(getComputedStyle(wizard).getPropertyValue("--tj-fg-3"), /66%/, "muted text uses the host-Light contrast ramp");
+  assert.match(getComputedStyle(wizard).getPropertyValue("--tj-fg-3"), /72%/, "muted text uses the host-Light contrast ramp");
   assert.match(css, /\.tj-wz-type:focus-visible/);
   assert.match(css, /\.tj-wz-logotile:focus-visible/);
   assert.match(css, /^\.tj-wz-type\.on\s*\{/m, "the original account-type card styling remains in control");

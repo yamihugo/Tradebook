@@ -6824,7 +6824,7 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   border: none !important; background: transparent !important; box-shadow: none !important;
   color: var(--tj-fg-3); cursor: pointer; flex: 0 0 auto;
   display: flex; align-items: center; justify-content: center; font-size: var(--tj-fs-display); line-height: 1;
-  opacity: 0.6; transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+  opacity: 0.85; transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
 }
 .tj-pcal-nav:hover {
   background: color-mix(in srgb, var(--text-normal) 8%, transparent) !important;
@@ -13919,8 +13919,8 @@ justify-content: space-between;
 body.theme-light .tj-app:not([style*="--tj-bg:"]) {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
-  --tj-fg-4: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
+  --tj-fg-4: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #805000;
   --tj-tone-bad: #B3261E;
@@ -13949,8 +13949,8 @@ body.theme-light .tj-import-modal,
 body.theme-light:has(.tj-import-modal) .tj-mg-dd-list.is-portal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
-  --tj-fg-4: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
+  --tj-fg-4: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #805000;
   --tj-tone-bad: #B3261E;
@@ -14060,11 +14060,11 @@ body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-focus-ring-ar
     var(--tj-tone-good) var(--tj-focus-hi, 0%)
   );
 }
-body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-bd-treemap .tj-treemap-v.tj-pos {
-  color: var(--tj-tone-good);
-}
+/* The tile's fill already carries the sign; painting the value in the same
+   green/red inside the tint put it at 3.49:1. Ink, not tone, for the label. */
+body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-bd-treemap .tj-treemap-v.tj-pos,
 body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-bd-treemap .tj-treemap-v.tj-neg {
-  color: var(--tj-tone-bad);
+  color: var(--text-normal);
 }
 /* Give headline metric labels more ink with less tracking. */
 body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-metric.is-fixed-text .tj-metric-label {
@@ -14124,7 +14124,7 @@ body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acc-eqchart:hover) .tj
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acct-chart:hover) .tj-eq-card {
   --tj-tone-good: #187A43;
   --tj-tone-bad: #B3261E;
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
 }
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-eq-chart:hover) .tj-eq-chart-tip,
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acc-eqchart:hover) .tj-eq-chart-tip,
@@ -14132,14 +14132,14 @@ body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acct-chart:hover) .tj-
   --tj-tone-good: #187A43;
   --tj-tone-bad: #B3261E;
   --color-red-bright: var(--tj-tone-bad);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
 }
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip {
   --tj-tone-good: #187A43;
   --tj-tone-bad: #B3261E;
   --tj-home-good: var(--tj-tone-good);
   --tj-home-bad: var(--tj-tone-bad);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
 }
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip-val.tj-pos { color: var(--tj-tone-good); }
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip-val.tj-neg { color: var(--tj-tone-bad); }
@@ -14330,7 +14330,7 @@ body.theme-light:has(.tj-app.tj-trade-detail:not([style*="--tj-bg:"])) .tj-td-ta
 body.theme-light .tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([style*="--tj-bg:"]) {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #A36800;
   --tj-tone-bad: #B3261E;
@@ -14402,7 +14402,7 @@ body.theme-light .tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([s
 body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([style*="--tj-bg:"]) .tj-add-ctl .tj-mg-dd-btn[aria-expanded="true"]) .tj-mg-dd-list.is-portal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #A36800;
   --tj-tone-bad: #B3261E;
@@ -14429,7 +14429,7 @@ body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:no
 body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([style*="--tj-bg:"]) .tj-tip-anchor:focus) .tj-tip {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --color-green-bright: #187A43;
   --color-red-bright: #B3261E;
   color: var(--text-normal);
@@ -14456,7 +14456,7 @@ body.theme-light .tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([s
 body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([style*="--tj-bg:"]) .tj-datefield) .tj-cal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   color: var(--text-normal);
   border-color: color-mix(in srgb, var(--text-normal) 50%, var(--background-secondary)) !important;
   box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
@@ -14708,7 +14708,7 @@ body.theme-light > .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*="--
 body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]) {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #A36800;
   --tj-tone-bad: #B3261E;
@@ -14833,7 +14833,7 @@ body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]) .tj-mg-dd-item.is-act
 body.theme-light:has(.tj-manage-modal:not([style*="--tj-bg:"])) .tj-mg-dd-list.is-portal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   color: var(--text-normal);
   background: var(--background-secondary);
   border-color: color-mix(in srgb, var(--text-normal) 48%, var(--background-secondary));
@@ -14843,7 +14843,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-account-wizard:not([styl
 body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*="--tj-bg:"])) .tj-cal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   color: var(--text-normal);
   border-color: color-mix(in srgb, var(--text-normal) 48%, var(--background-secondary));
   box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
