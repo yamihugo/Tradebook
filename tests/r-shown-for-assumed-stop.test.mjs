@@ -61,7 +61,9 @@ test("the detail page and the ledger both read the shown risk, and only they", a
   const detail = readFileSync(new URL("../src/views/tradeDetailView.ts", import.meta.url), "utf8");
   const table = readFileSync(new URL("../src/lib/tradeTable.ts", import.meta.url), "utf8");
   assert.ok(detail.includes("const riskBasis = riskDollar;"));
-  assert.ok(detail.includes("measured against the risk the rule supplied"));
+  assert.ok(!detail.includes("tj-td-r-assumed"), "no marker: the row looks the same on every trade");
+  assert.ok(!detail.includes("the risk your rule supplied"), "no hint line: no per-trade explanations");
+  assert.ok(detail.includes('editableRow(execRisk, "Risk"'), "the risk row reads the same on every trade");
   assert.ok(table.includes("tradeRShown(t)"));
   assert.ok(table.includes("recordedRisk(t)"), "tradeR itself still needs a recorded stop");
 });

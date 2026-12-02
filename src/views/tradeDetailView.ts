@@ -744,7 +744,6 @@ export class TradeDetailView extends ItemView {
     // column and every average still read only recorded stops — a rule is not a
     // measurement, but it is not a reason to hide the number either.
     const riskBasis = riskDollar;
-    const riskAssumed = String(t.stopSource ?? "").trim() === "assumed";
 
     // ---- Entry → Exit (derived from authoritative executions) ----
     const eeRow = execFacts.createDiv({ cls: "tj-td-flip-row tj-td-exec-wide" });
@@ -782,21 +781,8 @@ export class TradeDetailView extends ItemView {
       attr: { "data-r-kind": "max" },
       text: maxR !== null ? `${maxR >= 0 ? "+" : ""}${maxR.toFixed(2)}R` : "—",
     });
-    attachTip(rRow, {
-      title: "R (AVG) | R (MAX)",
-      sub: riskAssumed
-        ? "AVG: realized gross result / the risk your rule supplied to this trade. MAX: furthest executed exit / the same risk distance. Marked because the stop came from the rule, not from this trade."
-        : "AVG: realized gross result / initial risk. MAX: furthest executed exit / initial risk distance.",
-    });
-    if (riskAssumed && (rMultiple !== null || maxR !== null)) {
-      // The number is real, but its denominator is a rule, not a decision on this
-      // trade. Say so once, and say how to make it the trade's own.
-      rValues.createSpan({ cls: "tj-td-r-assumed", text: "*", attr: { "aria-label": "measured against the risk the rule supplied" } });
-      execRisk.createDiv({
-        cls: "tj-td-exec-hint tj-hint",
-        text: "R uses the risk your rule supplied. Set the Stop on this trade to make it yours — the ledger and every average only count stops a trade records.",
-      });
-    }
+    attachTip(rRow, { title: "R (AVG) | R (MAX)", sub: "AVG: realized gross result / initial risk. MAX: furthest executed exit / initial risk distance." });
+
     execRisk.createDiv({ cls: "tj-td-exec-subseparator" });
 
     // ---- Contracts (derived) ----
@@ -817,8 +803,7 @@ export class TradeDetailView extends ItemView {
         this.render();
       }
     }, { numeric: true });
-    const riskIsAssumed = String(t.stopSource ?? "").trim() === "assumed";
-    editableRow(execRisk, riskIsAssumed ? "Risk (assumed)" : "Risk", riskDollar !== null && riskDollar > 0 ? `$${riskDollar.toFixed(2)}` : "—", async (raw) => {
+    editableRow(execRisk, "Risk", riskDollar !== null && riskDollar > 0 ? `$${riskDollar.toFixed(2)}` : "—", async (raw) => {
       const dollars = parseFloat(raw.replace(/[$,]/g, ""));
       const spec = knownFuturesSpec(t.symbol || "");
       const quantity = Number(t.quantity);

@@ -36,11 +36,9 @@ mistaken for a missing feature.
   same initial risk distance. Both need a recorded stop that defines the risk and a contract
   the journal can price. Without them the values read as a dash. A later recorded stop is shown
   separately and never rewrites the initial risk the ratios were measured against.
-- **A stop supplied by the risk rule is not the trade's stop.** It fills the Risk row, labelled
-  "Risk (assumed)", and the trade shows its R measured against it, marked with `*` — a trader who
-  can read "$400 at risk" on the row is owed the ratio beside it. What it never does is enter an
-  average or a score: those read only stops a trade records, because a mean of two different
-  denominators is not a mean of anything.
+- **R is measured against the dollars the trade shows at risk.** Where the stop came from the risk
+  rule rather than from the note, the ratio is still shown — the row looks the same on every trade,
+  with no marker and no per-trade explanation. Averages and scores read only stops a trade records.
 
 ## Import formats
 

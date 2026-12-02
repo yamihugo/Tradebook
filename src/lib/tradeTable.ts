@@ -426,9 +426,7 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         return;
       }
       td.addClass(shown.value >= 0 ? "tj-pos" : "tj-neg");
-      td.setText(`${shown.value >= 0 ? "+" : ""}${shown.value.toFixed(2)}R*`);
-      td.setAttr("aria-label", "measured against the risk the rule supplied");
-      attachTip(td, { title: "R (rule)", sub: "The stop came from your risk rule, not from this trade. Set a stop on the trade to make the ratio your own." });
+      td.setText(`${shown.value >= 0 ? "+" : ""}${shown.value.toFixed(2)}R`);
     },
   },
   {
