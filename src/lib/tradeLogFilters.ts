@@ -1,6 +1,30 @@
 import type { Trade } from "../types";
 
 /** Search one logical decision across visible legs and its canonical trade record. */
+/**
+ * The rule for a short single word against an identifier surface: the contract by
+ * substring ("ES" finds MES and ES), and the account or strategy by word start
+ * ("apex" finds Apex Trader Funding, "brk" finds Breakout).
+ *
+ * Shared by the ledger and the sidebar search so the two cannot answer the same
+ * query differently.
+ */
+export function matchesIdentifierSearch(symbol: string, names: readonly string[], term: string): boolean {
+  const t = term.toLowerCase();
+  if (String(symbol ?? "").toLowerCase().includes(t)) return true;
+  return names
+    .join(" ")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .some((word) => word.startsWith(t));
+}
+
+/** Is this query a short identifier word rather than a phrase? */
+export function isShortIdentifierQuery(terms: readonly string[]): boolean {
+  return terms.length === 1 && terms[0].length <= 5 && /^[a-z0-9]+$/.test(terms[0]);
+}
+
 export function matchesTradeLogSearch(trades: Trade[], query: string): boolean {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
@@ -11,17 +35,15 @@ export function matchesTradeLogSearch(trades: Trade[], query: string): boolean {
   // The same word is also how you find an account or a strategy: "apex" must
   // still reach "Apex Trader Funding". What it must NOT do is scan the prose of
   // every note, which is what returned the wrong trades.
-  if (terms.length === 1 && terms[0].length <= 5 && /^[a-z0-9]+$/.test(terms[0])) {
+  if (isShortIdentifierQuery(terms)) {
     const term = terms[0];
-    return trades.some((t) => {
-      if (String(t.symbol ?? "").toLowerCase().includes(term)) return true;
-      const names = [t.account ?? "", t.setup ?? "", ...(Array.isArray(t.setups) ? t.setups : [])]
-        .join(" ")
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter(Boolean);
-      return names.some((word) => word.startsWith(term));
-    });
+    return trades.some((t) =>
+      matchesIdentifierSearch(
+        String(t.symbol ?? ""),
+        [t.account ?? "", t.setup ?? "", ...(Array.isArray(t.setups) ? t.setups : [])],
+        term,
+      ),
+    );
   }
   const hay = trades
     .flatMap((t) => [
