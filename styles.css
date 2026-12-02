@@ -3279,7 +3279,10 @@
 }
 .tj-dashboard .tj-app-main {
   padding-top: 0;
-  overflow-x: hidden;
+  /* The cards are placed in absolute pixels; if a saved arrangement is wider
+     than the pane, the page must be able to reach it. Hiding the overflow cut
+     the right edge off with no scrollbar and no way to see it. */
+  overflow-x: auto;
   overflow-y: auto;
 }
 .tj-header {

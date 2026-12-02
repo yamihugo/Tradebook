@@ -661,17 +661,22 @@ export abstract class WidgetGridView extends ItemView {
 
   /**
    * A leaf coming back from a hidden tab (or a layout change) reports a real
-   * width that the last render may not have seen. Re-render only when the column
-   * count actually differs — a plain reveal with the same width costs nothing,
-   * and the saved positions are re-applied from the stored layout.
+   * width that the last render may not have seen. Re-render when the width the
+   * cards were painted at no longer matches the box — a plain reveal at the same
+   * width costs nothing, and the saved positions are re-applied from the stored
+   * layout. Comparing only the column count missed every resize inside one
+   * column bucket (up to ~53px), which is how a narrowed pane kept its wide
+   * cards with the right edge cut off and no scrollbar.
    */
   onResize(): void {
     if (this._interacting || !this.gridEl) return;
     const grid = this.gridEl;
     const measured = Math.max(grid.clientWidth, this.contentEl.clientWidth);
     if (measured <= 0) return;
-    const gridW = grid.clientWidth || Math.max(240, measured - 40);
-    if (columnCount(gridW) === this.activeCols) return;
+    const gridW = grid.clientWidth || Math.max(240, measured - 80);
+    const p = this._lastPainted;
+    const paintedW = p ? p.colW * p.cols + GAP * (p.cols - 1) : 0;
+    if (columnCount(gridW) === this.activeCols && Math.abs(gridW - paintedW) < 2) return;
     this.renderPreservingScroll();
   }
 
