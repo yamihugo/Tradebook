@@ -10902,6 +10902,10 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-payout-summary-icon { display: inline-flex; flex: 0 0 auto; color: var(--tj-fg-3); }
 .tj-payout-summary-icon svg { width: 18px; height: 18px; }
 .tj-payout-summary-value { color: var(--tj-fg-1); font-size: var(--tj-fs-hero); font-weight: var(--tj-w-bold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The ratio is real but its denominator came from the risk rule, not from this
+   trade: marked in place, never silently mixed into an average. */
+.tj-td-r-assumed { margin-left: 2px; font-size: var(--tj-fs-small); color: var(--tj-fg-3); }
+
 /* A payout still marked "requested" is money asked for, not received: it sits in
    the sub-line, in the muted voice, never in the headline figure. */
 .tj-payout-summary-pending { color: var(--tj-fg-3); }
