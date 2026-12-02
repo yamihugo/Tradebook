@@ -108,6 +108,11 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   it, and that used to drop focus to the page — naming an account meant Tabbing back in from the top.
 - Trade Log: opening a trade and coming back leaves you on the row you clicked, at the offset you
   were reading, instead of at the top of the list.
+- Copy trading: "delete copies" keeps a reconstructed leg that was already merged into the broker's
+  fill. It is the only record of what the journal modelled before the fill arrived.
+- Copy trading: a reconstructed leg carrying "not reviewed" no longer adds a line claiming the review
+  came from it, and accepting a corrected match now updates the copy ratio instead of keeping the
+  first one.
 - Copy trading: accepting a matched copier fill merges the reconstructed copy into the real note as
   the note stands at that moment, in one write. A note edited while the merge ran — by sync, another
   pane, the trade pop-up — used to have its sentence, tag or print replaced by the older text, with
