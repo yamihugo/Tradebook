@@ -166,7 +166,8 @@ test("the five cancelled tickets are unfilled orders, never trades", () => {
 
 test("the last sell is an unpaired open fill, not a third trade", () => {
   const out = parse(TRADESEA);
-  assert.equal(out.unpaired, 1);
+  // Two contracts, not one row: the unit is contracts (see unpaired-contracts).
+  assert.equal(out.unpaired, 2);
   assert.equal(out.trades.length, 2, "an unpaired fill is never rounded up into a round trip");
   assert.deepEqual(out.warnings, [], "a file that reads cleanly says nothing");
 });

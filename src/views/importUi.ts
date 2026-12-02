@@ -800,7 +800,7 @@ class ImportCsvModal extends Modal {
       const details = [
         combined.skipped ? `${combined.skipped} row(s) could not be read` : "",
         combined.unfilled ? `${combined.unfilled} order(s) never filled` : "",
-        combined.unpaired ? `${combined.unpaired} fill(s) still open` : "",
+        combined.unpaired ? `${combined.unpaired} contract(s) still open` : "",
         combined.heldForReview ? `${combined.heldForReview} Replay trade(s) held for review` : "",
         combined.unsupportedPatterns ? `${combined.unsupportedPatterns} unsupported Replay trade group(s)` : "",
       ].filter(Boolean).join(" · ");
@@ -1408,7 +1408,7 @@ class ImportCsvModal extends Modal {
     if (this.parsed.unpaired) {
       const pill = top.createSpan({
         cls: "tj-import-pill is-warn",
-        text: `${this.parsed.unpaired} fill${this.parsed.unpaired === 1 ? "" : "s"} not paired`,
+        text: `${this.parsed.unpaired} contract${this.parsed.unpaired === 1 ? "" : "s"} still open`,
       });
       attachTip(pill, {
         title: "Fills not paired",

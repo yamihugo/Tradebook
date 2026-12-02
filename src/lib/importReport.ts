@@ -77,7 +77,7 @@ export function importSummary(input: ImportSummaryInput): ImportSummary {
   if (input.conflicts) skipped.push(`${input.conflicts} conflict${input.conflicts === 1 ? "" : "s"} held`);
   if (unassigned) skipped.push(`${unassigned} without an account`);
   if (input.unfilled) skipped.push(`${input.unfilled} order(s) never filled`);
-  if (input.unpaired) skipped.push(`${input.unpaired} fill(s) not paired`);
+  if (input.unpaired) skipped.push(`${input.unpaired} contract(s) still open`);
   if (input.unreadable) skipped.push(`${input.unreadable} row(s) unreadable`);
   if (input.unpinned) skipped.push(`${input.unpinned} timestamp(s) not pinned`);
   return {

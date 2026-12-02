@@ -1300,8 +1300,10 @@ function pairRoundTrips(
     }
 
     // Whatever is still open at the end of this account+symbol group never
-    // closed, so it is a fill the journal cannot pair into a trade.
-    openFills += lots.length;
+    // closed, so it is a fill the journal cannot pair into a trade. Counted in
+    // CONTRACTS, not in rows: one unmatched 3-lot fill is a position of three,
+    // and a trader reading "1" would think they were flat.
+    openFills += lots.reduce((sum, lot) => sum + lot.qty, 0);
   }
 
   return { trades, openFills, windows };
