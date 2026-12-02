@@ -539,7 +539,7 @@ test("deleteLegs is the only bulk undo: it removes the superseded model and keep
   assert.equal(files.has(base.id), true);
 });
 
-test("KNOWN GAP: a note that gains a sentence, a tag and a print between snapshot and write loses all three", async () => {
+test("a note edited mid-merge keeps the trader's sentence, tag and print", async () => {
   const base = leaderTrade({ copyBaseKey: "ck_existing" });
   const model = generatedLeg("model", {
     tags: ["model"],
@@ -553,17 +553,16 @@ test("KNOWN GAP: a note that gains a sentence, a tag and a print between snapsho
   });
   const { plugin, files, proposal } = await openJournal([base, model, follower]);
 
-  // Simulate a concurrent writer: applyCopierMatch has already reloaded the
-  // actual (line 1889), computed the merge, and now performs the merged-fields
-  // write. Immediately before that write lands, another writer appends one
-  // sentence to `notes`, one tag and one print to the same note. The write is
-  // computed from the pre-edit snapshot, so today it replaces all three.
+  // A concurrent writer — Obsidian Sync, a second pane, the trade pop-up — edits
+  // the same note in the moment between the journal reading it and writing the
+  // merge. Before the atomic rewrite, the merge was computed from the earlier
+  // copy and replaced all three: the sentence, the tag and the print.
   let injected = false;
   const originalProcess = plugin.app.vault.process;
   plugin.app.vault.process = async (file, fn) => {
     if (file.path === follower.id && !injected) {
       const current = files.get(file.path).content;
-      const preview = await fn(current); // pure string transform: what the write intends to persist
+      const preview = await fn(current);
       if (preview.includes("Review content reconciled")) {
         injected = true;
         let edited = current.replace(
@@ -583,22 +582,19 @@ test("KNOWN GAP: a note that gains a sentence, a tag and a print between snapsho
 
   const outcome = await plugin.applyCopierMatch(proposal);
   assert.equal(injected, true, "the mid-merge edit must actually have been injected");
-  assert.equal(outcome, "applied", "the loss is silent: apply and its write-back verification both pass");
+  assert.equal(outcome, "applied");
 
   const actual = readTrade(files, follower.id);
-  assert.equal(actual.notes, ["Actual own note", provenance(model.id)].join("\n\n"));
-  assert.ok(!actual.notes.includes("sentence added by another writer"), "GAP: the added sentence is overwritten");
-  assert.deepEqual(actual.tags, ["real", "model"], "GAP: the added EXT tag is overwritten");
+  assert.equal(
+    actual.notes,
+    ["Actual own note — sentence added by another writer", provenance(model.id)].join("\n\n"),
+    "the sentence written mid-merge survives, and the model still says where its content came from"
+  );
+  assert.ok(actual.notes.includes("sentence added by another writer"));
+  assert.deepEqual(actual.tags, ["real", "EXT", "model"], "the tag added mid-merge is unioned, not dropped");
   assert.deepEqual(
     actual.screenshots.map((shot) => shot.file),
-    ["real.png", "model.png"],
-    "GAP: the added external.png print is overwritten"
+    ["real.png", "external.png", "model.png"],
+    "the print added mid-merge is unioned, not dropped"
   );
-
-  // To flip after a refactor that re-reads and unions the note inside the write:
-  //  - expect apply to keep the concurrent note content;
-  //  - assert notes.includes("sentence added by another writer");
-  //  - assert tags deepEqual ["real", "EXT", "model"];
-  //  - assert prints deepEqual ["real.png", "external.png", "model.png"].
-  // Keep this test either way: it is the regression guard for mid-merge edits.
 });

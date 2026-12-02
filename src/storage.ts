@@ -1026,9 +1026,10 @@ export async function renameTradeStrategy(app: App, file: TFile, from: string, t
  * `updateTradeFields` quotes every string, which would turn a list into one tag
  * named "[a, b]" — this keeps the YAML shape the parser expects.
  */
-export async function updateTradeArrayFields(app: App, file: TFile, fields: Record<string, string[]>): Promise<void> {
+/** The array-line rule, as text → text, so it can share one write with other edits. */
+function writeArrayLines(content: string, fields: Record<string, string[]>): string {
   const entries = Object.entries(fields).map(([key, values]) => [key, inlineArray(values)] as const);
-  await app.vault.process(file, (content) => {
+  {
     let out = content;
     for (const [key, raw] of entries) {
       const re = new RegExp(`^(${key}:[ \\t]*).*$`, "m");
@@ -1040,7 +1041,43 @@ export async function updateTradeArrayFields(app: App, file: TFile, fields: Reco
       }
     }
     return out;
+  }
+}
+
+/** Rewrite `string[]` frontmatter fields as inline YAML arrays, in one write. */
+export async function updateTradeArrayFields(app: App, file: TFile, fields: Record<string, string[]>): Promise<void> {
+  await app.vault.process(file, (content) => writeArrayLines(content, fields));
+}
+
+/**
+ * One read-modify-write of an existing note.
+ *
+ * The reconciliation merge used to decide what to write from a copy read before
+ * the write. A note edited in between — by sync, a second pane, the trade pop-up —
+ * was replaced by the older text, and the merge reported success because it
+ * verified against its own stale expectation. Here the plan is applied to the
+ * content as it is at the moment of the write, and every edit lands in one
+ * adapter operation.
+ */
+export async function rewriteTradeNote(
+  app: App,
+  file: TFile,
+  plan: (live: Partial<Trade>) => {
+    fields?: Record<string, string | number | boolean>;
+    arrays?: Record<string, string[]>;
+    shots?: PrintEntry[] | null;
+  },
+): Promise<Trade> {
+  await app.vault.process(file, (content) => {
+    const live = parseTradeFromMarkdown(content);
+    const step = plan(live);
+    let out = content;
+    if (step.fields && Object.keys(step.fields).length) out = writeTradeFields(out, step.fields);
+    if (step.arrays && Object.keys(step.arrays).length) out = writeArrayLines(out, step.arrays);
+    if (step.shots) out = writeScreenshotFrontmatter(out, validScreenshotEntries(step.shots), file.path);
+    return out;
   });
+  return parseTradeFromMarkdown(await app.vault.read(file)) as Trade;
 }
 
 /**

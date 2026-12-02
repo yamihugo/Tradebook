@@ -1,7 +1,7 @@
 import { App, Notice, Plugin, PluginManifest, type TAbstractFile, TFile, addIcon, normalizePath, type WorkspaceLeaf } from "obsidian";
 import { AccountRule, DEFAULT_ACCOUNT_RULES, classifyAccount, futuresSpec, knownFuturesSpec } from "./futures";
 import { PropAccount, Trade, Payout, Deposit, FeeAdjustment, AccountType, StrategyRecord } from "./types";
-import { saveTrade, parseTradeFromMarkdown, deleteTradeFile, tradeFilename, tradeMonthPath, setTradeAccount, setTradeFields, updateTradeFields, renameTradeStrategy, updateTradeArrayFields, updateTradeScreenshots } from "./storage";
+import { saveTrade, parseTradeFromMarkdown, deleteTradeFile, tradeFilename, tradeMonthPath, setTradeAccount, setTradeFields, updateTradeFields, renameTradeStrategy, updateTradeArrayFields, updateTradeScreenshots, rewriteTradeNote } from "./storage";
 import { remapPrintReference, remapTradePrintFields } from "./lib/renamePrintReferences";
 function normalizePrintPath(path: string): string {
   const parts: string[] = [];
@@ -1915,95 +1915,123 @@ export default class TradebookPlugin extends Plugin {
    */
   private async supersedeGeneratedLeg(actual: Trade, generated: Trade): Promise<Trade> {
     if (String(generated.supersededBy ?? "") === String(actual.id)) return actual;
-    const merged = mergeGeneratedIntoActual(actual, generated);
-
-    const fields: Record<string, string | number | boolean> = {};
-    const scalars: Array<[keyof Trade, string]> = [
-      ["notes", "notes"],
-      ["thesis", "thesis"],
-      ["review", "review"],
-      ["setup", "setup"],
-      ["mistake", "mistake"],
-      ["sessionOverride", "session_override"],
-      ["review_plan", "review_plan"],
-      ["review_evidence_source", "review_evidence_source"],
-      ["review_plan_timing", "review_plan_timing"],
-      ["review_plan_provenance", "review_plan_provenance"],
-      ["review_plan_adherence", "review_plan_adherence"],
-      ["review_what_happened", "review_what_happened"],
-      ["review_repeat_change", "review_repeat_change"],
-      ["review_post_exit_observation", "review_post_exit_observation"],
-      ["review_post_exit_source", "review_post_exit_source"],
-      ["exit_reason", "exit_reason"],
-    ];
-    const mergedRec = merged as unknown as Record<string, string | undefined>;
-    const actualRec = actual as unknown as Record<string, string | undefined>;
-    for (const [prop, key] of scalars) {
-      const value = mergedRec[prop];
-      if (typeof value === "string" && value.trim() && !(actualRec[prop] ?? "").trim()) fields[key] = value;
-    }
-    if (typeof merged.review_post_exit_points === "number" && typeof actual.review_post_exit_points !== "number") {
-      fields.review_post_exit_points = merged.review_post_exit_points;
-    }
-    for (const [prop, key] of [["review_planned_entry", "review_planned_entry"], ["review_planned_stop", "review_planned_stop"], ["review_planned_target", "review_planned_target"], ["review_planned_quantity", "review_planned_quantity"]] as const) {
-      const value = merged[prop];
-      if (typeof value === "number" && typeof actual[prop] !== "number") fields[key] = value;
-    }
-    if (typeof merged.reviewed === "boolean" && actual.reviewed === undefined) fields.reviewed = merged.reviewed;
-    if (typeof merged.review_context_unavailable === "boolean" && actual.review_context_unavailable === undefined) {
-      fields.review_context_unavailable = merged.review_context_unavailable;
-    }
-    if (typeof merged.psychologyAcknowledged === "boolean" && actual.psychologyAcknowledged === undefined) {
-      fields.psychology_acknowledged = merged.psychologyAcknowledged;
-    }
-    if (typeof merged.mistakesAcknowledged === "boolean" && actual.mistakesAcknowledged === undefined) {
-      fields.mistakes_acknowledged = merged.mistakesAcknowledged;
-    }
-    if (merged.rating && merged.rating > 0 && !(actual.rating && actual.rating > 0)) fields.rating = merged.rating;
-    const arrays: Record<string, string[]> = {};
-    for (const key of ["tags", "psychology_tags", "mistake_tags"] as const) {
-      const before = actual[key] ?? [];
-      const after = merged[key] ?? [];
-      if (after.length !== before.length) arrays[key] = after;
-    }
-    const screenshotsChanged = (merged.screenshots?.length ?? 0) !== (actual.screenshots?.length ?? 0);
-    const generatedHasReviewContent = [
-      generated.notes, generated.thesis, generated.review, generated.setup, generated.mistake, generated.sessionOverride,
-      generated.review_plan, generated.review_evidence_source, generated.review_plan_timing, generated.review_plan_provenance,
-      generated.review_plan_adherence, generated.review_what_happened, generated.review_repeat_change,
-      generated.review_post_exit_observation, generated.review_post_exit_source, generated.exit_reason,
-    ].some((value) => typeof value === "string" && value.trim().length > 0)
-      || [generated.tags, generated.psychology_tags, generated.mistake_tags].some((values) => (values?.length ?? 0) > 0)
-      || (generated.screenshots ?? []).some((shot) => !!shot && typeof shot.file === "string" && shot.file.trim().length > 0)
-      || [generated.review_planned_entry, generated.review_planned_stop, generated.review_planned_target,
-        generated.review_planned_quantity, generated.review_post_exit_points].some((value) => typeof value === "number" && Number.isFinite(value))
-      || (typeof generated.rating === "number" && generated.rating > 0)
-      || typeof generated.reviewed === "boolean"
-      || typeof generated.review_context_unavailable === "boolean"
-      || typeof generated.psychologyAcknowledged === "boolean"
-      || typeof generated.mistakesAcknowledged === "boolean";
-    if (generatedHasReviewContent) {
-      const provenance = `Review content reconciled from reconstructed copy: ${generated.id}. Actual trade facts take precedence.`;
-      const notes = typeof fields.notes === "string" ? fields.notes : actual.notes ?? "";
-      fields.notes = notes.includes(provenance) ? notes : [notes, provenance].filter(Boolean).join("\n\n");
-    }
     const actualFile = this.app.vault.getAbstractFileByPath(actual.id);
     const generatedFile = this.app.vault.getAbstractFileByPath(generated.id);
     if (!(actualFile instanceof TFile)) throw new Error(`Actual trade file is unavailable: ${actual.id}`);
     if (!(generatedFile instanceof TFile)) throw new Error(`Generated trade file is unavailable: ${generated.id}`);
-    const persistedScreenshots = screenshotsChanged
-      ? (merged.screenshots ?? []).filter((shot) => !!shot && typeof shot.file === "string" && shot.file.trim().length > 0)
-      : undefined;
-    if (Object.keys(fields).length && !(await setTradeFields(this.app, actual.id, fields))) {
-      throw new Error(`Could not persist merged review fields to ${actual.id}`);
-    }
-    if (Object.keys(arrays).length) await updateTradeArrayFields(this.app, actualFile, arrays);
-    if (persistedScreenshots) await updateTradeScreenshots(this.app, actualFile, persistedScreenshots);
 
-    // These helpers can resolve even when a malformed note has no writable
-    // frontmatter. Read the actual back before stamping the model as superseded;
-    // the linked actual + any still-unsuperseded model is the durable retry cue.
-    const persistedActual = parseTradeFromMarkdown(await this.app.vault.read(actualFile));
+    // Every decision below is taken from the note as it is at the moment of the
+    // write, and lands in one read-modify-write. The note is edited by other
+    // surfaces — Obsidian Sync, a second pane, the trade pop-up — and a decision
+    // made from a copy read earlier replaced what the trader had just written: a
+    // sentence, a tag, a print, gone, while the merge reported success because it
+    // verified against its own stale expectation.
+    const state: {
+      merged: Trade | null;
+      fields: Record<string, string | number | boolean>;
+      arrays: Record<string, string[]>;
+      shots?: Trade["screenshots"];
+    } = { merged: null, fields: {}, arrays: {} };
+
+    const persistedActual = await rewriteTradeNote(this.app, actualFile, (live) => {
+      // The parsed note carries no path of its own: the identity comes from the
+      // file being written, and every later step (the next model, the stamp, the
+      // caller's accumulation) needs it.
+      const base = Object.assign({}, live as Trade, { id: actual.id }) as Trade;
+      const merged = mergeGeneratedIntoActual(base, generated);
+
+      const fields: Record<string, string | number | boolean> = {};
+      const scalars: Array<[keyof Trade, string]> = [
+        ["notes", "notes"],
+        ["thesis", "thesis"],
+        ["review", "review"],
+        ["setup", "setup"],
+        ["mistake", "mistake"],
+        ["sessionOverride", "session_override"],
+        ["review_plan", "review_plan"],
+        ["review_evidence_source", "review_evidence_source"],
+        ["review_plan_timing", "review_plan_timing"],
+        ["review_plan_provenance", "review_plan_provenance"],
+        ["review_plan_adherence", "review_plan_adherence"],
+        ["review_what_happened", "review_what_happened"],
+        ["review_repeat_change", "review_repeat_change"],
+        ["review_post_exit_observation", "review_post_exit_observation"],
+        ["review_post_exit_source", "review_post_exit_source"],
+        ["exit_reason", "exit_reason"],
+      ];
+      const mergedRec = merged as unknown as Record<string, string | undefined>;
+      const liveRec = base as unknown as Record<string, string | undefined>;
+      for (const [prop, key] of scalars) {
+        const value = mergedRec[prop];
+        if (typeof value === "string" && value.trim() && !(liveRec[prop] ?? "").trim()) fields[key] = value;
+      }
+      if (typeof merged.review_post_exit_points === "number" && typeof base.review_post_exit_points !== "number") {
+        fields.review_post_exit_points = merged.review_post_exit_points;
+      }
+      for (const [prop, key] of [["review_planned_entry", "review_planned_entry"], ["review_planned_stop", "review_planned_stop"], ["review_planned_target", "review_planned_target"], ["review_planned_quantity", "review_planned_quantity"]] as const) {
+        const value = merged[prop];
+        if (typeof value === "number" && typeof base[prop] !== "number") fields[key] = value;
+      }
+      if (typeof merged.reviewed === "boolean" && base.reviewed === undefined) fields.reviewed = merged.reviewed;
+      if (typeof merged.review_context_unavailable === "boolean" && base.review_context_unavailable === undefined) {
+        fields.review_context_unavailable = merged.review_context_unavailable;
+      }
+      if (typeof merged.psychologyAcknowledged === "boolean" && base.psychologyAcknowledged === undefined) {
+        fields.psychology_acknowledged = merged.psychologyAcknowledged;
+      }
+      if (typeof merged.mistakesAcknowledged === "boolean" && base.mistakesAcknowledged === undefined) {
+        fields.mistakes_acknowledged = merged.mistakesAcknowledged;
+      }
+      if (merged.rating && merged.rating > 0 && !(base.rating && base.rating > 0)) fields.rating = merged.rating;
+
+      const arrays: Record<string, string[]> = {};
+      for (const key of ["tags", "psychology_tags", "mistake_tags"] as const) {
+        const before = base[key] ?? [];
+        const after = merged[key] ?? [];
+        if (after.length !== before.length) arrays[key] = after;
+      }
+
+      const screenshotsChanged = (merged.screenshots?.length ?? 0) !== (base.screenshots?.length ?? 0);
+      const generatedHasReviewContent = [
+        generated.notes, generated.thesis, generated.review, generated.setup, generated.mistake, generated.sessionOverride,
+        generated.review_plan, generated.review_evidence_source, generated.review_plan_timing, generated.review_plan_provenance,
+        generated.review_plan_adherence, generated.review_what_happened, generated.review_repeat_change,
+        generated.review_post_exit_observation, generated.review_post_exit_source, generated.exit_reason,
+      ].some((value) => typeof value === "string" && value.trim().length > 0)
+        || [generated.tags, generated.psychology_tags, generated.mistake_tags].some((values) => (values?.length ?? 0) > 0)
+        || (generated.screenshots ?? []).some((shot) => !!shot && typeof shot.file === "string" && shot.file.trim().length > 0)
+        || [generated.review_planned_entry, generated.review_planned_stop, generated.review_planned_target,
+          generated.review_planned_quantity, generated.review_post_exit_points].some((value) => typeof value === "number" && Number.isFinite(value))
+        || (typeof generated.rating === "number" && generated.rating > 0)
+        || typeof generated.reviewed === "boolean"
+        || typeof generated.review_context_unavailable === "boolean"
+        || typeof generated.psychologyAcknowledged === "boolean"
+        || typeof generated.mistakesAcknowledged === "boolean";
+      if (generatedHasReviewContent) {
+        const provenance = `Review content reconciled from reconstructed copy: ${generated.id}. Actual trade facts take precedence.`;
+        const notes = typeof fields.notes === "string" ? fields.notes : base.notes ?? "";
+        fields.notes = notes.includes(provenance) ? notes : [notes, provenance].filter(Boolean).join("\n\n");
+      }
+
+      const shots = screenshotsChanged
+        ? (merged.screenshots ?? []).filter((shot) => !!shot && typeof shot.file === "string" && shot.file.trim().length > 0)
+        : undefined;
+
+      state.merged = merged;
+      state.fields = fields;
+      state.arrays = arrays;
+      state.shots = shots;
+      return { fields, arrays, shots: shots ?? null };
+    });
+
+    const { fields, arrays, shots: persistedScreenshots } = state;
+    const merged = state.merged;
+    if (!merged) throw new Error(`Could not plan the merge into ${actual.id}`);
+
+    // Rewriting through one operation is still verified: these helpers can resolve
+    // even when a malformed note has no writable frontmatter, so the note is read
+    // back and compared. A concurrent edit is now a loud failure, not a silent
+    // overwrite — and the linked actual + unsuperseded model remains the retry cue.
     const persistedRecord = persistedActual as unknown as Record<string, unknown>;
     const propertyByYamlKey: Record<string, string> = {
       session_override: "sessionOverride",
