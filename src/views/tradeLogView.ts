@@ -7,7 +7,7 @@ import { dateInZone, periodBounds, type PeriodId } from "../lib/periods";
 import { renderAppShell, accountFilters } from "../ui";
 import { reviewStatus, matchesReviewFilter, hasPrint, type ReviewFilter } from "../lib/review";
 import { setTradeMistakeTags, updateTradeArrayFields, updateTradeFields, setTradeStrategy } from "../storage";
-import { bindPopover, isTypingTarget } from "../lib/a11y";
+import { bindPopover } from "../lib/a11y";
 import { attachTip } from "../lib/tip";
 import { renderEmptyState as renderEmptyBox } from "../lib/emptyState";
 import { analyticsTrades, journalDayKey } from "../lib/scope";
@@ -276,18 +276,6 @@ export class TradeLogView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    // `/` jumps to the search field, the way other journals do, and Escape leaves
-    // it. Registered on the view element once, so re-rendering never stacks a
-    // second handler; it stands down while the trader is already typing.
-    this.registerDomEvent(this.contentEl, "keydown", (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      if (isTypingTarget(e.target)) return;
-      const input = this.contentEl.querySelector<HTMLInputElement>(".tj-tl-search input");
-      if (!input) return;
-      e.preventDefault();
-      input.focus();
-      input.select();
-    });
     const prefs = this.plugin.settings.tradeLog;
     if (prefs) {
       if (prefs.sort) this.sort = { id: String(prefs.sort.id), dir: prefs.sort.dir === "asc" ? "asc" : "desc" };
@@ -887,14 +875,6 @@ export class TradeLogView extends ItemView {
       attr: { type: "search", placeholder: "Search symbol, strategy, account, tags\u2026" },
     });
     searchInput.value = this.search;
-    searchInput.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      // Leave the field, keeping what was typed: the ledger is still filtered by
-      // it, and the trader asked to get back to the table, not to lose the query.
-      e.preventDefault();
-      searchInput.blur();
-      this.contentEl.querySelector<HTMLElement>(".tj-tl-shell")?.focus?.();
-    });
     // Typing only re-renders once the keystrokes settle: re-reading and rebuilding
     // the whole page on every character is what made a long journal feel stuck.
     searchInput.addEventListener("input", () => {
