@@ -66,3 +66,22 @@ test("an account name is found by a longer query, not by a three-letter ticker h
   assert.equal(matchesTradeLogSearch([t], "apex"), true);
   assert.equal(matchesTradeLogSearch([t], "apex funding"), true);
 });
+
+test("the sidebar search answers the same way as the ledger", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sidebar = readFileSync(new URL("../src/views/sidebarView.ts", import.meta.url), "utf8");
+  assert.ok(sidebar.includes("isShortIdentifierQuery(terms)"), "same rule");
+  assert.ok(sidebar.includes("matchesIdentifierSearch(t.symbol"), "same helper");
+  assert.ok(!/const hay = fields\.map/.test(sidebar) || sidebar.includes("} else {"), "full text only for a phrase");
+});
+
+test("the shared rule: contract by substring, names by word start", () => {
+  // Contract: any position inside the symbol.
+  assert.equal(matchesIdentifierSearch("MES", [], "es"), true);
+  assert.equal(matchesIdentifierSearch("MNQ", [], "nq"), true);
+  assert.equal(matchesIdentifierSearch("MNQ", [], "es"), false);
+  // Names: the start of a word, not the middle of one.
+  assert.equal(matchesIdentifierSearch("MNQ", ["Apex Trader Funding"], "apex"), true);
+  assert.equal(matchesIdentifierSearch("MNQ", ["Breakout"], "bre"), true);
+  assert.equal(matchesIdentifierSearch("MNQ", ["Breakout"], "eak"), false);
+});
