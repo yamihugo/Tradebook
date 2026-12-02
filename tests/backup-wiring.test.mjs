@@ -87,6 +87,7 @@ const settingsStubModules = {
   "./lib/diagnostics": "export const buildDiagnostics = async () => '';",
   "./views/backupRestore": "export const openBackupSummary = () => {};",
   "./views/settingsRestore": "export const openSettingsRestore = () => {};",
+  "./views/snapshotRestore": "export const openSnapshots = () => {};",
   "./lib/backup": "export const summariseBackup = () => ({});",
   "./lib/numeric": "export const freeNumeric = () => {};",
   "./lib/dropdown": "export const mountDropdown = () => {};",
@@ -108,7 +109,7 @@ async function bundleSettings() {
       setup(build) {
         build.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "wiring" }));
         build.onResolve(
-          { filter: /^\.\/(?:tz|lib\/(?:brandIcons|diagnostics|backup|numeric|dropdown|tags|accountTypes)|views\/(?:renamePreview|backupRestore|settingsRestore)|futures)$/ },
+          { filter: /^\.\/(?:tz|lib\/(?:brandIcons|diagnostics|backup|numeric|dropdown|tags|accountTypes)|views\/(?:renamePreview|backupRestore|settingsRestore|snapshotRestore)|futures)$/ },
           (args) => ({ path: args.path, namespace: "wiring" })
         );
         build.onLoad({ filter: /^obsidian$/, namespace: "wiring" }, () => ({

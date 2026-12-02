@@ -10240,6 +10240,172 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   margin-top: 14px;
 }
 
+/* Snapshots — the in-vault copies. The warning line is deliberately quiet but
+   bordered: it is the one sentence on the page that a trader must not skim,
+   because it is the difference between a snapshot and a backup. */
+.tj-set-warnnote {
+  border-left: 2px solid color-mix(in srgb, var(--color-orange, #f2a03d) 60%, transparent);
+  padding-left: 10px;
+  color: var(--tj-fg-2);
+}
+.tj-snap-modal {
+  width: min(720px, 92vw);
+}
+.tj-snap-listlabel {
+  font-size: var(--tj-fs-small);
+  font-weight: var(--tj-w-medium);
+  color: var(--tj-fg-3);
+  margin: 6px 0;
+}
+.tj-snap-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 168px;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.tj-snap-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
+  box-shadow: none;
+  cursor: pointer;
+}
+.tj-snap-item:last-child {
+  border-bottom: none;
+}
+.tj-snap-item:hover {
+  background: var(--background-modifier-hover);
+}
+.tj-snap-item.is-selected {
+  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+}
+.tj-snap-when {
+  display: flex;
+  gap: 10px;
+  font-size: var(--tj-fs-body);
+  color: var(--text-normal);
+}
+.tj-snap-size {
+  color: var(--tj-fg-3);
+}
+.tj-snap-previewhead {
+  margin: 4px 0 8px;
+}
+.tj-snap-previewtitle {
+  font-weight: var(--tj-w-medium);
+}
+.tj-snap-previewmeta {
+  font-size: var(--tj-fs-small);
+  color: var(--tj-fg-3);
+  margin-top: 2px;
+}
+.tj-snap-wording {
+  font-size: var(--tj-fs-small);
+  color: var(--tj-fg-3);
+  line-height: 1.45;
+  margin: 4px 0;
+}
+.tj-snap-nothing {
+  font-size: var(--tj-fs-body);
+  color: var(--tj-fg-2);
+  margin: 8px 0;
+}
+.tj-snap-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0 6px 12px;
+  border-left: 2px solid var(--background-modifier-border);
+}
+.tj-snap-line.is-create {
+  border-left-color: color-mix(in srgb, var(--interactive-accent) 70%, transparent);
+}
+.tj-snap-line.is-differ {
+  border-left-color: color-mix(in srgb, var(--color-orange, #f2a03d) 70%, transparent);
+}
+.tj-snap-line.is-print,
+.tj-snap-line.is-conflict {
+  border-left-color: color-mix(in srgb, var(--color-yellow, #e0c34a) 60%, transparent);
+}
+.tj-snap-linetext {
+  font-size: var(--tj-fs-body);
+  color: var(--text-normal);
+}
+.tj-snap-paths summary {
+  cursor: pointer;
+  font-size: var(--tj-fs-small);
+  color: var(--tj-fg-3);
+}
+.tj-snap-pathlist {
+  max-height: 140px;
+  overflow-y: auto;
+  padding: 4px 0 2px 6px;
+}
+.tj-snap-path {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--tj-fg-3);
+  line-height: 1.5;
+  word-break: break-all;
+}
+.tj-snap-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 2px;
+}
+.tj-snap-opt {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.tj-snap-optbox {
+  margin-top: 3px;
+}
+.tj-snap-opttext {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tj-snap-opttitle {
+  font-size: var(--tj-fs-body);
+}
+.tj-snap-optdesc {
+  font-size: var(--tj-fs-small);
+  color: var(--tj-fg-3);
+  line-height: 1.4;
+}
+.tj-snap-resulthead {
+  font-weight: var(--tj-w-medium);
+  margin: 12px 0 4px;
+}
+.tj-snap-resulthead.is-ok {
+  color: var(--text-success, #4caf7d);
+}
+.tj-snap-resulthead.is-part {
+  color: var(--color-orange, #f2a03d);
+}
+.tj-snap-details {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--tj-fg-3);
+  max-height: 160px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
 /* Multi-value filters (Trade Log → Filters): a filter can hold several accounts,
    setups, mistakes or tags at once, because "these two accounts" is one question,
    not two passes through the same list. Chips wrap and scroll rather than push
