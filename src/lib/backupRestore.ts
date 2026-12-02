@@ -138,7 +138,10 @@ const DEFAULT_ROOT = "Tradebook";
 
 /** Forward slashes, no leading or trailing one. Same normalisation as the collector. */
 export function normaliseRoot(value: unknown): string {
-  const root = String(value ?? DEFAULT_ROOT)
+  // Only a string is a root. Anything else (an old settings object, a number) is
+  // not coerced — `String({})` would silently become "[object Object]" and every
+  // note path would be built under a folder nobody has.
+  const root = (typeof value === "string" && value.trim() ? value : DEFAULT_ROOT)
     .trim()
     .replace(/\\/g, "/")
     .replace(/^\/+/, "")
@@ -903,7 +906,7 @@ export interface UndoResult {
   /** Notes the manifest names that are no longer there. */
   missing: string[];
   /** The settings the manifest carried, for the caller to write back. */
-  settings: unknown | null;
+  settings: Record<string, unknown> | null;
   manifestPath: string;
 }
 
@@ -943,7 +946,9 @@ export async function undoRestore(adapter: RestoreStorage, manifest: unknown): P
 
   const root = normaliseRoot((data.snapshot as PreRestoreManifest["snapshot"] | undefined)?.root);
   result.manifestPath = typeof data.path === "string" ? data.path : "";
-  result.settings = data.settings ?? null;
+  // Only a plain object is settings; anything else is left out rather than handed
+  // back to the caller as a number or a string it would then try to save.
+  result.settings = plainObject(data.settings) ? data.settings : null;
 
   const records: ManifestNote[] = [];
   for (let i = 0; i < data.willCreate.length; i++) {
