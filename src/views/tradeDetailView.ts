@@ -738,7 +738,13 @@ export class TradeDetailView extends ItemView {
     // (opt in, labelled), while R is only ever measured against a risk the
     // trade actually recorded.
     const riskDollar = recordedRisk(t, { includeAssumed: true });
-    const riskBasis = recordedRisk(t);
+    // R is shown against the dollars actually at risk, whoever supplied them: a
+    // trader who can see "$400 at risk" on the row expects the ratio beside it.
+    // When the rule supplied the stop the value is marked, and the ledger's R
+    // column and every average still read only recorded stops — a rule is not a
+    // measurement, but it is not a reason to hide the number either.
+    const riskBasis = riskDollar;
+    const riskAssumed = String(t.stopSource ?? "").trim() === "assumed";
 
     // ---- Entry → Exit (derived from authoritative executions) ----
     const eeRow = execFacts.createDiv({ cls: "tj-td-flip-row tj-td-exec-wide" });
@@ -760,7 +766,7 @@ export class TradeDetailView extends ItemView {
     const rMultiple = Number.isFinite(t.pnl) && riskBasis !== null && riskBasis > 0 ? t.pnl / riskBasis : null;
     const rTone = rMultiple !== null ? (rMultiple >= 0 ? "pos" : "neg") : "";
     row(execRisk, "Gross P&L", Number.isFinite(t.pnl) ? fmtMoney2(t.pnl) : "—", Number.isFinite(t.pnl) ? (t.pnl >= 0 ? "pos" : "neg") : "");
-    const maxR = maxExitR(t);
+    const maxR = maxExitR(t, riskBasis);
     const rRow = execRisk.createDiv({ cls: "tj-td-flip-row tj-td-r-pair" });
     rRow.dataset.execLabel = "R";
     rRow.createSpan({ cls: "tj-td-flip-key", text: "R (AVG) | R (MAX)" });
@@ -776,7 +782,21 @@ export class TradeDetailView extends ItemView {
       attr: { "data-r-kind": "max" },
       text: maxR !== null ? `${maxR >= 0 ? "+" : ""}${maxR.toFixed(2)}R` : "—",
     });
-    attachTip(rRow, { title: "R (AVG) | R (MAX)", sub: "AVG: realized gross result / initial risk. MAX: furthest executed exit / initial risk distance." });
+    attachTip(rRow, {
+      title: "R (AVG) | R (MAX)",
+      sub: riskAssumed
+        ? "AVG: realized gross result / the risk your rule supplied to this trade. MAX: furthest executed exit / the same risk distance. Marked because the stop came from the rule, not from this trade."
+        : "AVG: realized gross result / initial risk. MAX: furthest executed exit / initial risk distance.",
+    });
+    if (riskAssumed && (rMultiple !== null || maxR !== null)) {
+      // The number is real, but its denominator is a rule, not a decision on this
+      // trade. Say so once, and say how to make it the trade's own.
+      rValues.createSpan({ cls: "tj-td-r-assumed", text: "*", attr: { "aria-label": "measured against the risk the rule supplied" } });
+      execRisk.createDiv({
+        cls: "tj-td-exec-hint tj-hint",
+        text: "R uses the risk your rule supplied. Set the Stop on this trade to make it yours — the ledger and every average only count stops a trade records.",
+      });
+    }
     execRisk.createDiv({ cls: "tj-td-exec-subseparator" });
 
     // ---- Contracts (derived) ----

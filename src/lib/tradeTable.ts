@@ -24,7 +24,7 @@ function navRows(body: HTMLElement): HTMLElement[] {
 function setRovingTabStop(body: HTMLElement, target?: HTMLElement): void {
   for (const el of navRows(body)) el.tabIndex = el === target ? 0 : -1;
 }
-import { recordedRisk } from "./risk";
+import { displayRisk, recordedRisk } from "./risk";
 import { fillIndex, fillLabel, fillSet, FillSet, isBreakEven, toneClass } from "./fills";
 import { legBaseKey } from "./copy";
 import { netPnl } from "./fees";
@@ -125,6 +125,17 @@ export function tradeR(t: Trade): number | null {
   if (!Number.isFinite(t.pnl)) return null;
   const risk = recordedRisk(t);
   return risk ? t.pnl / risk : null;
+}
+
+/**
+ * The same ratio measured against the risk the row actually shows, used only when
+ * the trade has no recorded stop (the rule supplied one). Display only: every
+ * average and score keeps reading `tradeR`, which needs a recorded stop.
+ */
+function tradeRShown(t: Trade): { value: number } | null {
+  if (!Number.isFinite(t.pnl)) return null;
+  const { dollars } = displayRisk(t);
+  return dollars && dollars > 0 ? { value: t.pnl / dollars } : null;
 }
 
 /** The first print attached to a trade, as a resource URL (null when there is none). */
@@ -397,16 +408,27 @@ export const TRADE_COLUMNS: TradeColumn[] = [
     id: "r",
     label: "R",
     align: "right",
-    sortValue: (t) => tradeR(t),
+    sortValue: (t) => tradeR(t) ?? tradeRShown(t)?.value ?? null,
     firstDir: "desc",
     render: (td, t) => {
       const r = tradeR(t);
-      if (r === null) {
+      if (r !== null) {
+        td.addClass(r >= 0 ? "tj-pos" : "tj-neg");
+        td.setText(`${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
+        return;
+      }
+      // The stop came from the risk rule: the ratio is real, its denominator is a
+      // rule rather than a decision on this trade. Show it, marked — the averages
+      // still count only recorded stops.
+      const shown = tradeRShown(t);
+      if (!shown) {
         td.setText("—");
         return;
       }
-      td.addClass(r >= 0 ? "tj-pos" : "tj-neg");
-      td.setText(`${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
+      td.addClass(shown.value >= 0 ? "tj-pos" : "tj-neg");
+      td.setText(`${shown.value >= 0 ? "+" : ""}${shown.value.toFixed(2)}R*`);
+      td.setAttr("aria-label", "measured against the risk the rule supplied");
+      attachTip(td, { title: "R (rule)", sub: "The stop came from your risk rule, not from this trade. Set a stop on the trade to make the ratio your own." });
     },
   },
   {
