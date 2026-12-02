@@ -1101,6 +1101,20 @@ export class AddTradePanel {
         delete t.instantSource;
         delete t.sourceZone;
       }
+      // A contract the journal cannot price has no point value, so neither branch
+      // can compute money for it. This guard has to sit above the branch: it used
+      // to live in the single-exit arm only, so a trade with two exits on an
+      // unpriced symbol was saved with no pnl line at all — still in the ledger,
+      // gone from Home, search and every total. The hint on this screen already
+      // promises the refusal.
+      const pricedSpec = knownFuturesSpec(t.symbol);
+      if (!pricedSpec) {
+        new Notice(
+          `This journal cannot price "${t.symbol}", so it cannot work out the P&L. ` +
+            "Enter a contract it prices and the trade is saved with its money."
+        );
+        return;
+      }
       if (multiple) {
         const built = buildManualExitFills(t, exits, !multiple);
         if (!built.ok) {
@@ -1120,20 +1134,9 @@ export class AddTradePanel {
           if (day && day !== t.date) t.exitDate = day;
           else delete t.exitDate;
         } else delete t.exitInstant;
-        // A trade whose money cannot be computed must not be saved: a NaN pnl is
-        // filtered out of every population, so the trade would sit in the ledger
-        // and be missing from Home, search and every total — a silent loss.
-        const spec = knownFuturesSpec(t.symbol);
-        if (!spec) {
-          new Notice(
-            `This journal cannot price "${t.symbol}", so it cannot work out the P&L. ` +
-              "Enter a contract it prices and the trade is saved with its money."
-          );
-          return;
-        }
         const points = t.direction === "long" ? t.exitPrice - t.entryPrice : t.entryPrice - t.exitPrice;
         // pnl is the GROSS; commission and fees are recorded in their own fields.
-        t.pnl = Math.round(points * spec.pointValue * t.quantity * 100) / 100;
+        t.pnl = Math.round(points * pricedSpec.pointValue * t.quantity * 100) / 100;
         // Points are price distance — the quantity never multiplies them.
         t.pnlPoints = Math.round(points * 100) / 100;
       }
