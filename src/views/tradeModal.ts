@@ -7,7 +7,7 @@ import { attachTip } from "../lib/tip";
 import { hasPrint } from "../lib/review";
 import { hasRecordedCosts } from "../lib/costs";
 import { netPnl } from "../lib/fees";
-import { resolveFirstTradeScreenshot, tradeScreenshotEntries } from "../lib/tradeScreenshotResolver";
+import { resolveFirstTradeScreenshot, resolveTradeScreenshotFile, tradeScreenshotEntries } from "../lib/tradeScreenshotResolver";
 
 /**
  * The one wording for a print reference that cannot be resolved. Trade Detail
@@ -71,7 +71,14 @@ export function openTradeModal(plugin: TradebookPlugin, trade: Trade): void {
   } else if (!shots.length) {
     left.createDiv({ cls: "tj-hint", text: "Print marked as added (no image file linked)." });
   } else {
-    const resolvedFile = resolveFirstTradeScreenshot(plugin, trade);
+    // The first *resolvable* print, not the first reference. With two prints where
+    // the first is missing and the second exists, this used to say "Print not found"
+    // while Trade Detail showed an image for the same trade — two answers to one
+    // question. Only when nothing resolves is the missing reference named.
+    const resolvedFile =
+      shots
+        .map((shot) => resolveTradeScreenshotFile(plugin, trade, shot.entry.file))
+        .find((file) => file !== null) ?? null;
     let resolved: string | null = null;
     if (resolvedFile) {
       try { resolved = plugin.app.vault.getResourcePath(resolvedFile); } catch { /* stale during vault shutdown */ }

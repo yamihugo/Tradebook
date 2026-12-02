@@ -164,3 +164,38 @@ test("an unresolved print shows the same message on both surfaces and never borr
   assert.equal(document.querySelector(".tj-trade-modal-img"), null);
   assert.equal(detailHost(plugin, current).resolveImage(reference), null);
 });
+
+test("two prints, the first missing: the pop-up shows the one that resolves, not \"not found\"", () => {
+  const missing = "19-10-2026 NQ LONG 1005 print.png";
+  const present = "19-10-2026 NQ LONG 1005 print 2.png";
+  const plugin = host([`Tradebook/2026/attachments/${present}`]);
+  const current = trade({
+    screenshot: missing,
+    screenshots: [{ file: missing }, { file: present }],
+  });
+
+  document.body.innerHTML = "";
+  ui.openTradeModal(plugin, current);
+  const img = document.querySelector(".tj-trade-modal-img");
+  assert.equal(
+    img?.getAttribute("src"),
+    `resource:Tradebook/2026/attachments/${present}`,
+    "the pop-up renders the print that exists",
+  );
+  assert.equal(document.querySelector(".tj-trade-modal-left .tj-hint"), null, "and says nothing about a missing one");
+});
+
+test("two prints, neither resolves: the message names the first reference", () => {
+  const one = "19-10-2026 NQ LONG 1005 print.png";
+  const two = "19-10-2026 NQ LONG 1005 print 2.png";
+  const plugin = host([]);
+  const current = trade({ screenshot: one, screenshots: [{ file: one }, { file: two }] });
+
+  document.body.innerHTML = "";
+  ui.openTradeModal(plugin, current);
+  assert.equal(
+    document.querySelector(".tj-trade-modal-left .tj-hint")?.textContent,
+    ui.printNotFoundMessage(one),
+    "a trade with nothing to show names the first print, the same one Trade Detail opens on",
+  );
+});
