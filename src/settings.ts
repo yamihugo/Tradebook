@@ -7,6 +7,9 @@ import { openRenamePreview } from "./views/renamePreview";
 import { buildDiagnostics } from "./lib/diagnostics";
 import { openBackupSummary } from "./views/backupRestore";
 import { openSettingsRestore } from "./views/settingsRestore";
+import { openSnapshots } from "./views/snapshotRestore";
+import { humanBytes, listSnapshotFiles, snapshotWhenSentence, storedRunSentence } from "./lib/snapshotLibrary";
+import type { SnapshotListStorage } from "./lib/snapshotLibrary";
 import { summariseBackup } from "./lib/backup";
 import { freeNumeric } from "./lib/numeric";
 import { mountDropdown, type DropdownItem } from "./lib/dropdown";
@@ -36,7 +39,7 @@ const SECTIONS: { id: SettingsTabId; title: string; desc: string; icon: string }
   { id: "newtrades", title: "New trades", desc: "What the Add Trade form starts with.", icon: "plus-circle" },
   { id: "review", title: "Review", desc: "The re-entry window and which tags the review suggests.", icon: "check-circle-2" },
   { id: "imports", title: "Imports", desc: "How imported trades are interpreted and matched.", icon: "import" },
-  { id: "advanced", title: "Advanced", desc: "Maintenance, diagnostics and backup.", icon: "wrench" },
+  { id: "advanced", title: "Advanced", desc: "Maintenance, diagnostics, snapshots and backup.", icon: "wrench" },
 ];
 
 export class SettingsTab extends PluginSettingTab {
@@ -968,10 +971,39 @@ export class SettingsTab extends PluginSettingTab {
    * The Backup row's one line: the last run as `describeLastRun` wrote it, or
    * that no snapshot has been taken yet — plus the folder it lands in. Built on
    * demand so a manual run can refresh the row without re-rendering the tab.
+   *
+   * `storedRunSentence` puts the sentence in the product's words: an in-vault
+   * copy is a snapshot, never a backup, because "backup" is reserved for the
+   * file a person keeps somewhere else.
    */
   private snapshotRowText(): string {
-    const said = (this.plugin.settings.lastSnapshotSummary || "").trim();
-    return `${said || "No snapshot yet."} Written to ${this.plugin.getBackupFolder()}.`;
+    return `${storedRunSentence(this.plugin.settings.lastSnapshotSummary)} Written to ${this.plugin.getBackupFolder()}.`;
+  }
+
+  /**
+   * The "Put notes back" row starts with the newest copy's time, then explains
+   * itself. A folder that cannot be listed is not an error on this page: the
+   * row keeps the sentence it was built with, and the screen behind the button
+   * says what it found.
+   */
+  private async paintSnapshotLibrary(row: Setting): Promise<void> {
+    const app = this.plugin.app;
+    const adapter = app?.vault?.adapter;
+    if (!adapter || typeof adapter.list !== "function") return;
+    try {
+      const files = await listSnapshotFiles(adapter as unknown as SnapshotListStorage, this.plugin.getBackupFolder());
+      if (!files.length) {
+        row.setDesc("None yet — Tradebook takes the first one the next time it opens, or press Snapshot now above.");
+        return;
+      }
+      const latest = files[0];
+      const size = latest.bytes ? ` · ${humanBytes(latest.bytes)}` : "";
+      row.setDesc(
+        `Latest: ${snapshotWhenSentence(latest.takenAt)}${size}. You see every note that changes before anything is written, and one press undoes the restore while the window is open.`
+      );
+    } catch {
+      /* the default sentence stands; the button still opens the screen */
+    }
   }
 
   renderAdvanced(containerEl: HTMLElement): void {
@@ -1003,10 +1035,14 @@ export class SettingsTab extends PluginSettingTab {
       })
     );
 
-    this.groupLabel(containerEl, "Backup");
+    this.groupLabel(containerEl, "Snapshots");
     containerEl.createEl("p", {
-      text: `One file with your settings, your accounts, your payouts and your journal notes (trades, strategies…), written to ${this.plugin.getBackupFolder()}. Prints are images in the vault — copy the vault folder as well to carry those.`,
       cls: "tj-set-note",
+      text: "Copies Tradebook takes of your journal inside this vault — once a day, and whenever you press Snapshot now. They bring back a note you deleted or changed by mistake.",
+    });
+    containerEl.createEl("p", {
+      cls: "tj-set-note tj-set-warnnote",
+      text: "A snapshot sits in the same vault as your notes, so it cannot survive a lost disk, a deleted vault, or a wiped phone. Only a backup file kept somewhere else can.",
     });
     // The scheduled copy: one sentence about the last run, in the words
     // `describeLastRun` wrote, and the button a person presses when they do not
@@ -1022,33 +1058,48 @@ export class SettingsTab extends PluginSettingTab {
           console.error("[tradebook] manual snapshot failed:", err);
         } finally {
           snapshotRow.setDesc(this.snapshotRowText());
+          void this.paintSnapshotLibrary(restoreRow);
           b.setButtonText("Snapshot now");
           b.setDisabled(false);
         }
       })
     );
-    this.settingRow(containerEl, "download", "Export everything", "Writes a backup and tells you where it landed.").addButton((b) =>
-      b.setButtonText("Export").onClick(async () => {
+    const restoreRow = this.settingRow(
+      containerEl,
+      "history",
+      "Put notes back from a snapshot",
+      "You see every note that changes before anything is written, and one press undoes the restore while the window is open."
+    );
+    restoreRow.addButton((b) => b.setButtonText("Restore…").onClick(() => openSnapshots(this.plugin)));
+    void this.paintSnapshotLibrary(restoreRow);
+
+    this.groupLabel(containerEl, "Backup");
+    containerEl.createEl("p", {
+      cls: "tj-set-note",
+      text: "One file you save wherever you like — another drive, a cloud folder, a USB stick. It is the copy that survives losing this vault.",
+    });
+    this.settingRow(containerEl, "download", "Save a backup file", "One file with your settings, accounts, payouts and journal notes, written to the backup folder so you can copy it anywhere else.").addButton((b) =>
+      b.setButtonText("Save…").onClick(async () => {
         b.setDisabled(true);
         b.setButtonText("Writing…");
         try {
           const res = await this.plugin.exportEverything();
           const kb = Math.max(1, Math.round(res.bytes / 1024));
-          new Notice(`Backup written: ${res.path} (${kb} KB · ${res.counts.trades} notes)`);
+          new Notice(`Backup saved: ${res.path} (${kb} KB · ${res.counts.trades} notes)`);
         } catch (err) {
           console.error("[tradebook] backup failed", err);
           new Notice("Could not write the backup — check the console.");
         }
-        b.setButtonText("Export");
+        b.setButtonText("Save…");
         b.setDisabled(false);
       })
     );
-    this.settingRow(containerEl, "upload", "Import a backup", "Shows what is inside the file before anything changes. Your current settings are saved as a safety copy first.").addButton((b) =>
+    this.settingRow(containerEl, "upload", "Restore from a backup file", "Shows what is inside the file before anything changes. Your current settings are saved as a safety copy first.").addButton((b) =>
       b.setButtonText("Choose file…").onClick(() => this.pickBackupFile())
     );
     this.settingRow(
       containerEl,
-      "history",
+      "rotate-ccw",
       "Restore previous settings",
       "Puts back the settings (accounts, payouts, layouts, preferences) saved just before an import. Trade notes are left in the vault."
     ).addButton((b) => b.setButtonText("Restore…").onClick(() => void openSettingsRestore(this.plugin)));
