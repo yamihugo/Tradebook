@@ -703,12 +703,11 @@ export class AddTradePanel {
 
     // ---- Risk $ (editable: it and the Stop price derive from each other) ----
     const fRisk = mField("Risk $");
-    // Risk and stop are the same number in two directions. Typing here moves
-    // the stop, and the stop it writes is ASSUMED, not recorded \u2014 which is
-    // what the trade page later has to say out loud.
+    // Risk and stop are the same number in two directions. Typing here moves the
+    // stop to match, and the trade reads the same as any other afterwards.
     attachTip(fRisk.querySelector(".tj-add-f-lbl") as HTMLElement, {
       title: "Risk",
-      sub: "Type it and the stop moves to match. A stop written this way is marked assumed, not recorded \u2014 the journal says so wherever it shows.",
+      sub: "Type it and the stop moves to match.",
     });
     const riskInput = freeNumeric(
       fRisk.createEl("input", {

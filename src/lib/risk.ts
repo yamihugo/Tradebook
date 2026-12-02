@@ -32,9 +32,9 @@ export type RiskRules = Record<string, RiskRule>;
  */
 export function recordedRisk(trade: Trade, options: { includeAssumed?: boolean } = {}): number | null {
   // A stop this journal's risk rule supplied is a stand-in, not something the
-  // trade recorded. Every R is measured against a **recorded** risk: with an
-  // assumed stop the ratio reads a dash, which is what the changelog promises.
-  // Surfaces that show the money at risk (Trade Detail's Risk row) opt in.
+  // trade recorded. Per-trade surfaces show the ratio against it (displayRisk),
+  // because the dollars are real on that row; averages and scores read only
+  // recorded stops, because a mean of two different denominators is not a mean.
   if (!options.includeAssumed && String(trade.stopSource ?? "").trim() === "assumed") return null;
   if (trade.direction !== "long" && trade.direction !== "short") return null;
   const spec = knownFuturesSpec(trade.symbol || "");
