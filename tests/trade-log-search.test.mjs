@@ -17,7 +17,7 @@ const bundle = await build({
   platform: "neutral",
   write: false,
 });
-const { matchesTradeLogSearch } = await import(
+const { matchesTradeLogSearch, matchesIdentifierSearch } = await import(
   `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
 );
 
