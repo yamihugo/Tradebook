@@ -1235,7 +1235,7 @@ export class AccountDashboardView extends ItemView {
       };
       habits.createDiv({ cls: "tj-acc-mgroup", text: "Habits" });
       dRow(habits, "Review evidence", `${M.reviewedPct.toFixed(0)}%`, M.reviewedPct >= 80 ? "tj-pos" : "tj-warn", "Trades with explicit review evidence. Field coverage remains descriptive and does not decide this state.");
-      dRow(habits, "Stop defined", `${M.stopDefinedPct.toFixed(0)}%`, M.stopDefinedPct >= 90 ? "tj-pos" : "tj-warn", "Trades where a risk is defined: the platform's own stop, or a default-risk rule you set (marked assumed).");
+      dRow(habits, "Stop defined", `${M.stopDefinedPct.toFixed(0)}%`, M.stopDefinedPct >= 90 ? "tj-pos" : "tj-warn", "Trades where a risk is defined: the platform's own stop, or a default-risk rule you set.");
       dRow(habits, "Strategy tagged", `${(100 - M.untaggedPct).toFixed(0)}%`, M.untaggedPct > 30 ? "tj-warn" : "tj-pos", "Trades with a strategy tag.");
       dRow(habits, "Rating avg", M.avgRating ? M.avgRating.toFixed(1) : "—", M.avgRating >= 4 ? "tj-pos" : "", "Average execution/quality rating you gave yourself.");
 
