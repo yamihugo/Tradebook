@@ -5283,6 +5283,10 @@
   font-size: var(--tj-fs-body);
   color: var(--tj-fg-2);
 }
+/* The contract picker for a Replay ledger whose filename lost the market. */
+.tj-import-symbolrow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.tj-import-symbolrow .tj-select { min-width: 120px; }
+
 /* A trade the journal refused to import says why, next to the count it changed. */
 .tj-import-refused {
   margin: 6px 0 10px;

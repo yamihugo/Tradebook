@@ -21,6 +21,7 @@ import { tradeDayInZone } from "../lib/instant";
 import { trackingStartOf } from "../lib/tracking";
 import { activatable } from "../lib/a11y";
 import { mountDropdown } from "../lib/dropdown";
+import { CORE_SYMBOLS } from "../futures";
 import { attachTip } from "../lib/tip";
 import { netPnl } from "../lib/fees";
 import { confirmReplayWrites, importSummary, writeOutcome } from "../lib/importReport";
@@ -124,6 +125,12 @@ class ImportCsvModal extends Modal {
   // cash history for the same period.
   private tradeFiles: TradeImportFile[] = [];
   private replayMode = false;
+  /**
+   * The contract the trader chose for a Replay file whose name no longer says it.
+   * TradingView writes the market only into the generated filename, so a renamed
+   * ledger is valid but anonymous — this is the answer, not a guess.
+   */
+  private replaySymbolChoice = "";
   private replaySourceZone = "";
   private wantCosts = false;
   private cashName = "";
@@ -628,6 +635,9 @@ class ImportCsvModal extends Modal {
         this.markAllReviewed = false;
       }
       this.tradeFiles = this.replayMode ? replayFiles : csvFiles;
+      // A contract chosen for one anonymous Replay file must not leak into the
+      // next selection; the question is per batch, not a setting.
+      this.replaySymbolChoice = "";
       if (this.headSubEl) {
         this.headSubEl.setText(this.replayMode
           ? "TradingView Replay data is simulated. Choose the account you intend."
@@ -657,6 +667,37 @@ class ImportCsvModal extends Modal {
     this.cashCosts = parseCashHistoryCsv(text);
     this.renderCostsBlock();
     if (this.tradeFiles.length) await this.parseTrades();
+  }
+
+  /**
+   * TradingView writes the market into the filename only — nothing in the Replay
+   * ledger says ES or NQ. A renamed file is therefore valid but anonymous, so the
+   * trader names the contract here instead of the journal guessing one from the
+   * prices (ES, RTY, ZC, ZW, ZS and PL are all $50 a point, so a guess would
+   * misprice every trade in the file).
+   */
+  private renderReplaySymbolPicker(body: HTMLElement): void {
+    const box = body.createDiv({ cls: "tj-import-refused" });
+    box.createEl("h3", { text: "Which contract is this Replay file?" });
+    box.createDiv({
+      cls: "tj-error-detail",
+      text:
+        "This is a valid TradingView Replay ledger, but its filename no longer names the market. " +
+        "Choose the contract and the file imports as usual.",
+    });
+    const row = box.createDiv({ cls: "tj-import-symbolrow" });
+    const select = row.createEl("select", { cls: "tj-select", attr: { "aria-label": "Contract" } });
+    for (const symbol of CORE_SYMBOLS) select.createEl("option", { value: symbol, text: symbol });
+    select.value = this.replaySymbolChoice || CORE_SYMBOLS[0];
+    const use = row.createEl("button", {
+      cls: "tj-btn",
+      text: "Use this contract",
+      attr: { type: "button" },
+    });
+    use.addEventListener("click", () => {
+      this.replaySymbolChoice = select.value;
+      void this.parseTrades();
+    });
   }
 
   /** Fold the parsed results of every file into one batch view. */
@@ -770,9 +811,10 @@ class ImportCsvModal extends Modal {
     for (const file of this.tradeFiles) {
       let result: ParsedResult & Partial<Pick<TradingViewReplayParseResult, "heldForReview" | "unsupportedPatterns">>;
       if (file.kind === "tradingview-replay") {
+        const chosen = this.replaySymbolChoice || undefined;
         result = file.format === "xlsx"
-          ? parseTradingViewReplayWorkbook(file.bytes ?? new Uint8Array(), file.name, zones)
-          : parseTradingViewReplayCsv(file.text ?? "", file.name, zones);
+          ? parseTradingViewReplayWorkbook(file.bytes ?? new Uint8Array(), file.name, zones, chosen)
+          : parseTradingViewReplayCsv(file.text ?? "", file.name, zones, chosen);
       } else {
         result = parseTradeovateCsv(file.text ?? "", rules, zones, this.cashCosts ?? undefined);
       }
@@ -783,6 +825,14 @@ class ImportCsvModal extends Modal {
     body.empty();
 
     const combined = this.combineParsed(results, this.tradeFiles.map((file) => file.name));
+    // A valid Replay ledger whose filename lost the market: ask, do not guess.
+    const anonymousReplay = results.some(
+      (entry) => (entry.result as TradingViewReplayParseResult).needsSymbol === true,
+    );
+    if (anonymousReplay && !combined.trades.length) {
+      this.renderReplaySymbolPicker(body);
+      return;
+    }
     if (!combined.trades.length) {
       const err = body.createDiv({ cls: "tj-error" });
       // A file whose every trade sits on a contract we do not price was read
