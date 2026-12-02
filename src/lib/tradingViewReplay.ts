@@ -21,6 +21,13 @@ export interface TradingViewReplayParseResult extends ParsedResult {
   unsupportedPatterns: number;
   /** Imported trades whose file reported a nonzero commission. */
   commissionTrades: number;
+  /**
+   * The ledger is a valid Replay export but its filename no longer names the
+   * market, so the caller can offer a contract picker instead of guessing.
+   * TradingView writes the symbol only into the generated filename; nothing in
+   * the file's contents identifies it.
+   */
+  needsSymbol?: boolean;
 }
 
 type ReplayRecord = Record<string, unknown>;
@@ -88,9 +95,10 @@ function replayEntryOrderType(signal: string): "limit" | "market" | null {
   return null;
 }
 
-function emptyResult(warning?: string): TradingViewReplayParseResult {
+function emptyResult(warning?: string, needsSymbol = false): TradingViewReplayParseResult {
   return {
     trades: [],
+    needsSymbol,
     warnings: warning ? [warning] : [],
     skipped: 0,
     unfilled: 0,
@@ -174,6 +182,7 @@ function parseReplayRecords(
   rows: ReplayRecord[],
   fileName: string,
   zones: TradingViewReplayZones,
+  symbolOverride?: string,
 ): TradingViewReplayParseResult {
   const headerSet = new Set(headers.map(normalizedHeader));
   const seenReplayHeaders = new Set<string>();
@@ -196,10 +205,18 @@ function parseReplayRecords(
     }
     return canonical;
   });
-  const symbol = replaySymbol(fileName);
+  // The market lives in TradingView's generated filename, not in the ledger. A
+  // renamed file is a valid Replay file with no ticker, so it says exactly that
+  // and lets the caller offer a contract instead of guessing from prices.
+  const chosen = String(symbolOverride ?? "").trim().toUpperCase();
+  const symbol = chosen || replaySymbol(fileName);
   const spec = symbol ? knownFuturesSpec(symbol) : null;
   if (!symbol || !spec) {
-    return emptyResult("The Replay filename does not identify a supported continuous futures contract, so no symbol was guessed.");
+    return emptyResult(
+      "This is a valid TradingView Replay ledger, but its filename no longer names the market. " +
+        "Restore the original filename, or choose the contract.",
+      true,
+    );
   }
 
   const result = emptyResult();
@@ -386,19 +403,21 @@ export function parseTradingViewReplayCsv(
   text: string,
   fileName: string,
   zones: TradingViewReplayZones,
+  symbolOverride?: string,
 ): TradingViewReplayParseResult {
   if (!isTradingViewReplayCsv(text)) {
     return emptyResult("This CSV does not have the supported TradingView Replay Trades ledger headers.");
   }
   const rows = parseCsv(text);
   const headers = rows.length ? Object.keys(rows[0]) : [];
-  return parseReplayRecords(headers, rows, fileName, zones);
+  return parseReplayRecords(headers, rows, fileName, zones, symbolOverride);
 }
 
 export function parseTradingViewReplayWorkbook(
   data: ArrayBuffer | Uint8Array,
   fileName: string,
   zones: TradingViewReplayZones,
+  symbolOverride?: string,
 ): TradingViewReplayParseResult {
   try {
     const workbook = read(data, { type: "array", cellDates: false });
@@ -409,7 +428,7 @@ export function parseTradingViewReplayWorkbook(
     const matrix = utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: "", blankrows: false });
     if (!matrix.length) return emptyResult("The workbook Trades sheet is empty.");
     const { headers, rows } = recordsFromMatrix(matrix, Boolean(workbook.Workbook?.WBProps?.date1904));
-    return parseReplayRecords(headers, rows, fileName, zones);
+    return parseReplayRecords(headers, rows, fileName, zones, symbolOverride);
   } catch {
     return emptyResult("The workbook could not be read as a supported TradingView Replay export.");
   }

@@ -58,6 +58,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   instead of reading as a perfect record on one of them.
 - The Trade Log session filter no longer offers RTH, which matched nothing, and its off-hours
   option is named for the window it actually filters.
+- Import: a TradingView Replay file whose name no longer says which market it is now says exactly
+  that, and offers a contract picker. TradingView writes the contract only into the generated
+  filename, so a renamed file is valid but anonymous — it is no longer reported as "no trades
+  recognised".
 - Import: a position still open at the end of the file is counted in contracts, not in rows. One
   unmatched 3-contract fill reads "3 contracts still open" instead of "1 fill not paired"; two accounts
   holding three each read six. The trade stays open and is finished in the execution editor.
