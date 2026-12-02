@@ -8,7 +8,7 @@
 import { setIcon } from "obsidian";
 import type TradebookPlugin from "../main";
 import { Trade, TradeFill } from "../types";
-import { fmtMoney, fmtMoneyAbs, fmtPrice } from "../tz";
+import { fmtMoney, fmtMoney2, fmtPrice } from "../tz";
 import { formatDate } from "./dates";
 import { attachTip } from "./tip";
 import { knownFuturesSpec } from "../futures";
@@ -449,8 +449,9 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         return;
       }
       td.addClass(toneClass(money));
-      // Flat money is written without a sign: "+$0" reads like a gain.
-      td.setText(money === 0 ? fmtMoneyAbs(0) : fmtMoney(money));
+      // Flat money keeps the column's shape — cents, like every other row —
+      // and no colour, so it still reads as neither a win nor a loss.
+      td.setText(money === 0 ? fmtMoney2(0) : fmtMoney(money));
       const set = fillSet(t);
       if (set.openQty > 0) {
         const star = td.createSpan({ cls: "tj-tbl-pnl-partial", text: "*" });
@@ -478,7 +479,7 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         return;
       }
       td.addClass(toneClass(money));
-      td.setText(money === 0 ? fmtMoneyAbs(0) : fmtMoney(money));
+      td.setText(money === 0 ? fmtMoney2(0) : fmtMoney(money));
     },
   },
   {
@@ -859,7 +860,7 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
           }
           cell.addClass("tj-tbl-pnl");
           cell.addClass(toneClass(f.pnl));
-          cell.setText(f.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney(f.pnl as number));
+          cell.setText(f.pnl === 0 ? fmtMoney2(0) : fmtMoney(f.pnl as number));
           break;
         case "setup": {
           // A break-even close reads as "BE"; the rest are TP1, TP2 … in order.

@@ -214,7 +214,9 @@ export function fmtMoney(n: number, decimals = 2): string {
 }
 
 /** Money with no leading sign — for amounts that are not gains or losses, like
- *  an account size. `fmtMoney` always signs its output by design. */
+ *  an account size. `fmtMoney` always signs its output by design.
+ *  The 0 default is for sizes and limits (account size, position limit) where
+ *  cents are noise; a result already in cents passes 2. */
 export function fmtMoneyAbs(n: number, decimals = 0): string {
   return fmtMoney(Math.abs(n), decimals).replace(/^\+/, "");
 }
@@ -237,6 +239,26 @@ export function fmtMoneyCompact(n: number): string {
   if (v < 1000) return `${sign}${CURRENCY}${Math.round(v).toLocaleString()}`;
   if (v < 1_000_000) return `${sign}${CURRENCY}${short(v / 1000)}K`;
   return `${sign}${CURRENCY}${short(v / 1_000_000)}M`;
+}
+
+/**
+ * Money in a slot that cannot hold the full figure: a calendar day cell, a
+ * treemap tile, a badge. One rule, everywhere:
+ *
+ *   - under $100 the cents are the number — a $4.20 day is not $4;
+ *   - $100 to $9,999 whole dollars — the cents do not fit and do not matter;
+ *   - $10,000 and up compact ($12.5K).
+ *
+ * Never for a tooltip or a row: those print `fmtMoney`/`fmtMoney2` with the
+ * cents, so the exact figure is always one hover away.
+ */
+export function fmtMoneyTier(n: number): string {
+  const abs = Math.abs(n);
+  // A result keeps its sign even when it goes compact: "+$12.3K" is a day you
+  // won, and the tile beside it says "+$2,277".
+  if (abs >= 10_000) return n > 0 ? `+${fmtMoneyCompact(n)}` : fmtMoneyCompact(n);
+  if (abs < 100) return fmtMoney(n, 2);
+  return fmtMoney(n, 0);
 }
 
 /**

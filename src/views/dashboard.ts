@@ -3,7 +3,7 @@ import type TradebookPlugin from "../main";
 import { PropAccount, Trade } from "../types";
 import { accountFilters, renderAppShell } from "../ui";
 import { firmLabel as catalogLabel } from "../lib/firmLogos";
-import { fmtMoney2, fmtMoneyAbs, fmtMoneyCompact, isFiniteNumber, todayKey, zoneWallParts } from "../tz";
+import { fmtMoney2, fmtMoneyAbs, fmtMoneyCompact, fmtMoneyTier, isFiniteNumber, todayKey, zoneWallParts } from "../tz";
 import { bindPopover } from "../lib/a11y";
 import { attachTip, refreshTipDescription } from "../lib/tip";
 
@@ -367,13 +367,9 @@ function formatMetricDelta(id: string, delta: number): string {
 
 /** Build a formatter that mirrors the target string's style. */
 function metricFormatter(target: string): (v: number) => string {
-  if (target.includes("$")) {
-    return (v) =>
-      `${v >= 0 ? "+$" : "-$"}${Math.abs(v).toLocaleString(undefined, {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}`;
-  }
+  // The money branch is the metric band's count-up: same formatter as the
+  // figure it animates towards, currency symbol from settings included.
+  if (target.includes("$")) return (v: number) => fmtMoney2(v);
   if (target.includes("%")) return (v) => `${v.toFixed(1)}%`;
   if (target.endsWith("R")) return (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`;
   const dot = target.indexOf(".");
@@ -3199,7 +3195,7 @@ export abstract class WidgetGridView extends ItemView {
       const firm = catalogLabel(acc.firmId) ?? "Other";
       const label = acc.name && acc.name !== "Custom Account"
         ? acc.name
-        : `${firm}${acc.size ? ` $${(acc.size / 1000).toFixed(0)}K` : ""} ${typeLabel(acc.type)}`.trim();
+        : `${firm}${acc.size ? ` ${fmtMoneyCompact(acc.size)}` : ""} ${typeLabel(acc.type)}`.trim();
       const on = this._accountIds.includes(acc.id);
       const row = accList.createEl("button", {
         cls: "tj-pop-acc" + (on ? " is-on" : ""),
@@ -5035,7 +5031,9 @@ export abstract class WidgetGridView extends ItemView {
         tiles,
         className: "tj-bd-treemap",
         maxTiles: dim.timeline ? tiles.length : undefined,
-        formatMoney: fmtMoneyCompact,
+        formatMoney: fmtMoneyTier,
+        // The tile is a label; its own hover card keeps the cents.
+        formatTip: fmtMoney2,
         onTileClick: openTile,
       });
     };
