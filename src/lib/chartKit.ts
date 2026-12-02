@@ -35,6 +35,8 @@ export interface TreemapSpec {
   /** Tiles beyond this are merged into "Other". Default 6. */
   maxTiles?: number;
   formatMoney?: (v: number) => string;
+  /** Exact figure for the tile's own hover card. Defaults to `formatMoney`. */
+  formatTip?: (v: number) => string;
   /** When set, tiles become clickable (e.g. to open the Trade Log filtered). */
   onTileClick?: (tile: TreemapTile) => void;
   /** Key of the tile to mark as active (an outline), when clickable. */
@@ -48,6 +50,7 @@ export interface TreemapSpec {
 export function renderTreemap(host: HTMLElement, spec: TreemapSpec): HTMLElement {
   const maxTiles = spec.maxTiles ?? 6;
   const fmt = spec.formatMoney ?? ((v: number) => String(v));
+  const fmtTip = spec.formatTip ?? fmt;
   const wrap = host.createDiv({ cls: "tj-treemap" + (spec.className ? " " + spec.className : "") });
 
   let tiles = spec.tiles;
@@ -85,7 +88,7 @@ export function renderTreemap(host: HTMLElement, spec: TreemapSpec): HTMLElement
     tile.createDiv({ cls: "tj-treemap-w", text: t.decided ? `${Math.round((t.wins / t.decided) * 100)}% win` : "—" });
     const tip = t.tip ?? {
       title: t.label,
-      value: fmt(t.net),
+      value: fmtTip(t.net),
       sub: `${t.count} trades (${Math.round((t.count / total) * 100)}% of activity)`,
     };
     if (spec.onTileClick && t !== mergedTile) {

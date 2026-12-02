@@ -1854,7 +1854,7 @@ export class TradeDetailView extends ItemView {
       row.createSpan({ cls: "tj-td-acctable-num", text: fmtPrice(set.avgEntry || r.entryPrice) });
       row.createSpan({
         cls: "tj-td-acctable-num " + toneClass(r.pnl),
-        text: r.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney(r.pnl),
+        text: r.pnl === 0 ? fmtMoney2(0) : fmtMoney(r.pnl),
       });
     }
     pop.createDiv({ cls: "tj-td-execs-note" })
@@ -1926,7 +1926,7 @@ export class TradeDetailView extends ItemView {
       row.createEl("td", { cls: "r", text: Number.isFinite(points) ? `${points >= 0 ? "+" : ""}${points.toFixed(2)}` : "—" });
       const pnlCell = row.createEl("td", { cls: "r tj-tbl-pnl" });
       if (!Number.isFinite(f.pnl)) pnlCell.setText("—");
-      else { pnlCell.addClass(toneClass(f.pnl)); pnlCell.setText(f.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney2(f.pnl as number)); }
+      else { pnlCell.addClass(toneClass(f.pnl)); pnlCell.setText(f.pnl === 0 ? fmtMoney2(0) : fmtMoney2(f.pnl as number)); }
       row.createEl("td", { cls: "r", text: f.fees ? `$${f.fees.toFixed(2)}` : "—" });
       const tag = row.createEl("td", { cls: "tj-td-execs-tag" });
       tag.createSpan({
@@ -1947,7 +1947,7 @@ export class TradeDetailView extends ItemView {
     const totalPnlCell = totals.createEl("td", { cls: "r tj-tbl-pnl" });
     if (Number.isFinite(t.pnl)) {
       totalPnlCell.addClass(toneClass(t.pnl));
-      totalPnlCell.setText(t.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney2(t.pnl));
+      totalPnlCell.setText(t.pnl === 0 ? fmtMoney2(0) : fmtMoney2(t.pnl));
     } else {
       totalPnlCell.setText("—");
     }
@@ -2091,7 +2091,7 @@ export class TradeDetailView extends ItemView {
         pnlCell.className = "r tj-tbl-pnl";
         if (Number.isFinite(fill.pnl)) {
           pnlCell.addClass(toneClass(fill.pnl));
-          pnlCell.setText(fill.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney2(fill.pnl as number));
+          pnlCell.setText(fill.pnl === 0 ? fmtMoney2(0) : fmtMoney2(fill.pnl as number));
         } else pnlCell.setText("—");
         row.cells[6].setText(fill.fees ? `$${fill.fees.toFixed(2)}` : "—");
         const label = row.cells[7].querySelector<HTMLElement>(".tj-tbl-fill-tag");
@@ -2110,7 +2110,7 @@ export class TradeDetailView extends ItemView {
       totalPnl.className = "r tj-tbl-pnl";
       if (Number.isFinite(preview.pnl)) {
         totalPnl.addClass(toneClass(preview.pnl));
-        totalPnl.setText(preview.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney2(preview.pnl));
+        totalPnl.setText(preview.pnl === 0 ? fmtMoney2(0) : fmtMoney2(preview.pnl));
       } else totalPnl.setText("—");
       totals.cells[6].setText(`$${((preview.commission || 0) + (preview.fees || 0)).toFixed(2)}`);
       countNode.setText(`${previewSet.entries.length} in · ${previewSet.exits.length} out · draft`);
