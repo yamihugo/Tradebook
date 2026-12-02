@@ -386,8 +386,11 @@ test("Advanced shows Snapshots and Backup as two separate, plainly different thi
 
   const backupNote = [...tab.containerEl.querySelectorAll(".tj-set-note")]
     .map((el) => el.textContent)
-    .find((text) => /One file you save wherever/.test(text));
-  assert.match(backupNote, /survives losing this vault/);
+    .find((text) => /One file with your journal in it/.test(text));
+  // The button writes into this vault's backup folder. The group may say it is the
+  // copy to keep elsewhere, and must say that it only counts once it is elsewhere.
+  assert.match(backupNote, /only protects you once you copy it out of this vault/);
+  assert.doesNotMatch(backupNote, /survives losing this vault/, "a file written inside the vault does not survive losing it");
 
   putBack.querySelector("button").click();
   assert.deepEqual(opened, [plugin], "the Restore… button opens the snapshots screen");

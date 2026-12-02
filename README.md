@@ -120,9 +120,9 @@ Your trade notes and image attachments are stored in your vault. They remain the
 
 Settings and account configuration live in the plugin's `data.json`. Disabling the plugin keeps that file. Uninstalling removes the plugin folder, including `data.json`, so export a settings backup before uninstalling.
 
-You can do that in **Settings → Tradebook → Advanced → Export**. Use **Import backup** in the same section to restore those settings. Keep a separate backup of your vault for the trade notes and screenshots; the settings backup does not replace it.
+You can do that in **Settings → Tradebook → Advanced → Backup → Save a backup file**. Use **Restore from a backup file** in the same group to read it back. Keep a separate backup of your vault for the trade notes and screenshots; the settings backup does not replace it.
 
-Two exports on the same day both survive: the file name carries the time, and older exports are pruned by count rather than overwritten. The file is written to a temporary name, read back, and only then renamed, so a failed write cannot leave a half-written backup under the good name. A restore validates the whole file before applying anything — a truncated or edited backup is refused and your current settings are left untouched.
+Two exports on the same day both survive: the file name carries the time, and older exports are pruned by count rather than overwritten. The file is written to a temporary name, read back, and only then renamed, so a failed write cannot leave a half-written backup under the good name. A restore reads the whole file first: anything that is not valid JSON, or not written by Tradebook, is refused before a single setting changes. The file format itself has no fingerprint, so a file that was edited but is still valid JSON cannot be told apart from one that was not — the daily **snapshots** carry a fingerprint and a note count, and are checked every time they are written and read.
 
 ## Limits and help
 

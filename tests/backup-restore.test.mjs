@@ -513,3 +513,65 @@ test("notes are written through the Vault API when the host provides it, and the
   assert.deepEqual(noteWrites, [], "the adapter never wrote a note");
   assert.ok(writes.some((p) => p !== A && p !== B), "the pre-restore copy still went through the adapter");
 });
+
+// ---------------------------------------------------------------------------
+// The race the feature exists for
+// ---------------------------------------------------------------------------
+
+test("a create that loses a race leaves the other file's bytes alone", async () => {
+  // Sync delivers a note between the plan and the write. The write then throws
+  // "file already exists". That file is the trader's, not ours: deleting it would
+  // destroy text no snapshot holds. The restore must report it and touch nothing.
+  const { adapter, files } = memoryVault({});
+  const snapshot = snapshotWith([{ path: B, content: "from the snapshot\n" }]);
+  const planned = planRestore(snapshot, {}, { now: NOW });
+  assert.equal(planned.ok, true);
+  assert.ok(planned.plan.create.includes(B));
+
+  const applied = await applyRestore(adapter, planned.plan, {
+    writeNote: async (path, content) => {
+      // The file arrives from another device in the instant between our existence
+      // check and our create, so the create fails — and the bytes on disk are his.
+      files.set(path, "arrived from another device\n");
+      throw new Error("File already exists.");
+    },
+  });
+
+  assert.equal(applied.ok, false, "the note was not restored");
+  assert.deepEqual(applied.created, []);
+  assert.equal(files.get(B), "arrived from another device\n", "the synced note is untouched");
+  assert.ok(applied.failed.some((f) => f.path === B), "and the failure names it");
+});
+
+test("a note this restore wrote and could not verify is still removed", async () => {
+  // The other half of the rule: when the write DID happen and read back wrong,
+  // deleting it is correct — otherwise a half-written note would be counted as
+  // restored text.
+  const { adapter, files } = memoryVault({});
+  const snapshot = snapshotWith([{ path: B, content: "wanted\n" }]);
+  const planned = planRestore(snapshot, {}, { now: NOW });
+  const applied = await applyRestore(adapter, planned.plan, {
+    writeNote: async (path) => {
+      files.set(path, "half"); // written, wrong
+    },
+  });
+  assert.equal(applied.ok, false);
+  assert.equal(files.has(B), false, "the unverified note is gone");
+});
+
+test("undo works when the snapshot came from a renamed journal folder", async () => {
+  // The plan remaps "Old/..." to "Tradebook/...". The manifest must remember the
+  // root the notes were actually written under, or undo refuses its own work.
+  const { adapter, files } = memoryVault({});
+  const snapshot = snapshotWith([{ path: "Old/2026/11/note.md", content: "text\n" }], { root: "Old" });
+  const planned = planRestore(snapshot, {}, { now: NOW, root: "Tradebook" });
+  assert.equal(planned.ok, true, planned.problems?.join(" | "));
+
+  const applied = await applyRestore(adapter, planned.plan);
+  assert.equal(applied.ok, true, applied.failed.map((f) => f.problem).join(" | "));
+  assert.equal(files.get("Tradebook/2026/11/note.md"), "text\n");
+
+  const undone = await undoRestore(adapter, JSON.parse(files.get(applied.manifestPath)));
+  assert.equal(undone.ok, true, undone.problems.join(" | "));
+  assert.equal(files.has("Tradebook/2026/11/note.md"), false, "the note this restore created is gone");
+});

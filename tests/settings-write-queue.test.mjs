@@ -24,7 +24,8 @@ test("every settings write goes through one queue", () => {
 
 test("a reload from another device cannot race our own write", () => {
   assert.ok(/async onExternalSettingsChange\(\)/.test(main), "the hook Obsidian calls is implemented");
-  assert.ok(/if \(this\._settingsWriteActive\) return;/.test(main), "it stands down while we are writing");
+  assert.ok(/if \(this\._settingsWriteActive\) \{/.test(main), "it stands down while we are writing");
+  assert.ok(/_settingsReloadPending = true/.test(main), "and remembers to reload afterwards instead of dropping the change");
   assert.ok(/_settingsWriteActive = true/.test(main) && /_settingsWriteActive = false/.test(main), "the flag is set and cleared around the write");
   assert.ok(/clearTradeCache\(\)/.test(main), "a changed setting drops the cached trades");
   assert.ok(/reloadAllViews\(\)/.test(main), "and the views are redrawn");

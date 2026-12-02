@@ -4,6 +4,7 @@ import { build } from "esbuild";
 import { createRequire } from "node:module";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 
 /**
  * A restore replaces the whole journal in one go, so a backup that is damaged
@@ -13,7 +14,7 @@ import path from "node:path";
  * refused restore.
  */
 const root = path.resolve(import.meta.dirname, "..");
-const out = path.join(mkdtempSync(path.join(process.env.TMPDIR, "backup-restore-")), "main.cjs");
+const out = path.join(mkdtempSync(path.join(os.tmpdir(), "backup-restore-")), "main.cjs");
 await build({
   entryPoints: [path.join(root, "src/main.ts")],
   bundle: true,

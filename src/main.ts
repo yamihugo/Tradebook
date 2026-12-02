@@ -155,6 +155,8 @@ export interface TradebookSettings {
   /** ISO 8601 instant of the last completed snapshot attempt. Also the
    *  once-per-UTC-day key, so a failure is not retried on every reload. */
   lastSnapshotAt?: string;
+  /** The engine's own sentences about an incomplete copy, shown under the row. */
+  lastSnapshotWarnings?: string[];
   /** The last run in plain language — `describeLastRun`'s sentence, verbatim. */
   lastSnapshotSummary?: string;
   /** How often the journal is copied, as the size rule last decided. */
@@ -2478,9 +2480,20 @@ export default class TradebookPlugin extends Plugin {
         },
       });
 
-      this.settings.lastSnapshotAt = at.toISOString();
+      // A run that did not produce a snapshot does not consume the day: leaving
+      // the stamp alone means the next launch tries again. Stamping an aborted run
+      // (a note sync had not delivered yet) used to silence snapshots until the
+      // next UTC day.
+      // `written` covers both "made a file" and "the newest one already matched".
+      const produced = report.status === "written";
+      if (produced) this.settings.lastSnapshotAt = at.toISOString();
       this.settings.snapshotCadence = report.cadence;
       if (report.status !== "failed") this.settings.lastSnapshotSummary = describeLastRun(report);
+      // The engine computes the sentences that explain an incomplete copy — a note
+      // open in an editor, a file it would not touch, a snapshot it left in place.
+      // They were thrown away, which is how a note can be missing from every copy
+      // and never mentioned.
+      this.settings.lastSnapshotWarnings = Array.isArray(report.warnings) ? [...report.warnings] : [];
       await this.saveSettings();
     } catch (err) {
       // The engine already reports its own failures; reaching here means the
@@ -3742,6 +3755,8 @@ export default class TradebookPlugin extends Plugin {
   private _settingsWrite: Promise<void> = Promise.resolve();
   /** True while this plugin is writing `data.json`, so a reload cannot race it. */
   private _settingsWriteActive = false;
+  /** Another device changed the file while we were writing: reload when we stop. */
+  private _settingsReloadPending = false;
 
   async saveSettings(): Promise<void> {
     setCurrencySymbol(this.settings.currency || "$");
@@ -3758,6 +3773,13 @@ export default class TradebookPlugin extends Plugin {
           await this.saveData(JSON.parse(snapshot) as never);
         } finally {
           this._settingsWriteActive = false;
+          if (this._settingsReloadPending) {
+            // The change arrives, we reload it — dropping the event would mean our
+            // next save writes over the other device's, which is the clobber this
+            // hook exists to prevent.
+            this._settingsReloadPending = false;
+            void this.onExternalSettingsChange();
+          }
         }
       });
     await this._settingsWrite;
@@ -3771,7 +3793,10 @@ export default class TradebookPlugin extends Plugin {
    * reload is skipped while our own write is in flight, so it cannot race itself.
    */
   async onExternalSettingsChange(): Promise<void> {
-    if (this._settingsWriteActive) return;
+    if (this._settingsWriteActive) {
+      this._settingsReloadPending = true;
+      return;
+    }
     try {
       const saved = await this.loadData();
       if (!isRecord(saved)) return;
