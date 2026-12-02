@@ -126,6 +126,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Money reads one way across a widget: the calendar cell and its own tooltip agree, a treemap tile
   no longer rounds to "$2.3K" while the row beside it shows the figure, and break-even reads
   "+$0.00" everywhere.
+- Trade Log: `/` jumps to the search field and selects what is there; `Escape` leaves the field and
+  keeps the query, so the ledger stays filtered.
 - Trade Log: the table is one Tab stop and the arrow keys walk it — ↑ ↓, Home and End, Enter
   opens — instead of Tab stopping on every row and every button inside it.
 - Command palette: the commands are named with the words you would search for — "Add trade",
