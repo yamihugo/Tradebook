@@ -14,7 +14,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Replay import reads the Signal column for the exit reason and the entry type, so a bracket
   stop and a limit entry are labelled as the report labels them.
 - Print: both print surfaces resolve the same way and give the same message when a note cannot
-  be found.
+  be found. With two prints where the first is missing, the trade pop-up now shows the one that
+  exists instead of reporting "Print not found" for a trade Trade Detail displays.
 - Home: a saved tile whose old name needed two renames is no longer dropped when the page
   loads.
 - Home: the Payouts card follows the account selection on the page instead of showing every
