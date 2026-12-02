@@ -14705,7 +14705,15 @@ body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:no
 body.theme-light > .tj-modal-overlay > .tj-modal:not([style*="--tj-bg:"]),
 body.theme-light > .tj-modal-overlay > .tj-modal.tj-account-wizard:not([style*="--tj-bg:"]),
 body.theme-light > .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*="--tj-bg:"]),
-body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]) {
+body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]),
+/* The hover cards, the date picker and the price editor mount on <body> for
+   the same reason the modals do — so they sat outside the page's ramp and
+   painted dark-theme greys (2.90:1) on their light panel. Same rule, same
+   values. */
+body.theme-light > .tj-tip:not([style*="--tj-bg:"]),
+body.theme-light > .tj-pcal-tip:not([style*="--tj-bg:"]),
+body.theme-light > .tj-cal:not([style*="--tj-bg:"]),
+body.theme-light > .tj-td-price-editor:not([style*="--tj-bg:"]) {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
   --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
