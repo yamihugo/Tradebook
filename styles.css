@@ -11772,6 +11772,7 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
    state. The period bar keeps `margin-right: auto`, so these sit to its right
    and the active-filter chips wrap underneath when there are any. */
 .tj-tl-search {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -11781,6 +11782,36 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   border-bottom: 1px solid var(--background-modifier-border);
   border-radius: 0;
   background: transparent;
+}
+/* Tap targets (WCAG 2.2 AA, SC 2.5.8: 24x24 CSS px). The period pills, the
+   Breakdown/Psychology tabs and the search field are 15-21px tall, all under
+   the floor while their text is 11px.
+   The search field grows a transparent pseudo-element pad: no layout change,
+   nothing new to see, and its row has no overflow to clip it.
+   The pills and tabs sit inside horizontal scroll containers
+   (`.tj-periodbar`, `.tj-bd-tabs`) that clip anything outside their own box, so
+   a pad there is unreachable. Those grow their own box by 6px above and below
+   instead (21 -> 33px), with the active underline pulled back so it stays 2px
+   under the label. That makes two header rows 12px taller; nothing else moves. */
+.tj-tl-search::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  bottom: -6px;
+}
+.tj-pbtn,
+.tj-tl-periodbar .tj-pbtn,
+.tj-bd-tab,
+.tj-tags-tab {
+  padding-top: 9px;
+  padding-bottom: 11px;
+}
+.tj-pbtn.active::after,
+.tj-bd-tab.on::after,
+.tj-tags-tab.on::after {
+  bottom: 7px;
 }
 .tj-tl-search:focus-within {
   border-color: var(--interactive-accent);
