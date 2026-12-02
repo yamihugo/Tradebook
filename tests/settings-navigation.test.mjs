@@ -14,6 +14,7 @@ const stubModules = {
   "./lib/diagnostics": "export const buildDiagnostics = async () => '';",
   "./views/backupRestore": "export const openBackupSummary = () => {};",
   "./views/settingsRestore": "export const openSettingsRestore = () => {};",
+  "./views/snapshotRestore": "export const openSnapshots = () => {};",
   "./lib/backup": "export const summariseBackup = () => ({});",
   "./lib/numeric": "export const freeNumeric = () => {};",
   "./lib/dropdown": "export const mountDropdown = () => {};",
@@ -65,7 +66,7 @@ const bundle = await build({
         `,
         loader: "js",
       }));
-      build.onResolve({ filter: /^\.\/(?:tz|lib\/(?:brandIcons|diagnostics|backup|numeric|dropdown|tags|accountTypes)|views\/(?:renamePreview|backupRestore|settingsRestore)|futures)$/ }, (args) => ({ path: args.path, namespace: "settings-test" }));
+      build.onResolve({ filter: /^\.\/(?:tz|lib\/(?:brandIcons|diagnostics|backup|numeric|dropdown|tags|accountTypes)|views\/(?:renamePreview|backupRestore|settingsRestore|snapshotRestore)|futures)$/ }, (args) => ({ path: args.path, namespace: "settings-test" }));
       build.onLoad({ filter: /.*/, namespace: "settings-test" }, (args) => ({ contents: stubModules[args.path], loader: "js" }));
     },
   }],
