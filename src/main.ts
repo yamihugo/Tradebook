@@ -1871,6 +1871,18 @@ export default class TradebookPlugin extends Plugin {
         base.copyBaseKey = baseKey;
       }
 
+      // A corrected proposal must be able to correct the ratio. On an
+      // already-linked follower `linkFollower` is skipped, so the multiplier used
+      // to keep the value from the first accept, silently.
+      if (alreadyLinked) {
+        const current = Number(follower.copyMultiplier);
+        if (Number.isFinite(proposal.ratio) && proposal.ratio > 0 && current !== proposal.ratio) {
+          if (!(await setTradeFields(this.app, follower.id, { copy_multiplier: proposal.ratio }))) {
+            throw new Error(`Could not update the copy ratio on ${follower.id}`);
+          }
+          follower.copyMultiplier = proposal.ratio;
+        }
+      }
       const linked = alreadyLinked ? follower : linkFollower(follower, proposal, baseKey);
       if (!alreadyLinked && !(await setTradeFields(this.app, linked.id, {
         is_copied_trade: true,
@@ -2003,10 +2015,13 @@ export default class TradebookPlugin extends Plugin {
         || [generated.review_planned_entry, generated.review_planned_stop, generated.review_planned_target,
           generated.review_planned_quantity, generated.review_post_exit_points].some((value) => typeof value === "number" && Number.isFinite(value))
         || (typeof generated.rating === "number" && generated.rating > 0)
-        || typeof generated.reviewed === "boolean"
-        || typeof generated.review_context_unavailable === "boolean"
-        || typeof generated.psychologyAcknowledged === "boolean"
-        || typeof generated.mistakesAcknowledged === "boolean";
+        // A boolean counts as content only when it is TRUE. `reviewed: false`
+        // says "not reviewed", and it used to add a paragraph claiming the review
+        // came from the reconstructed copy — on a note with no review in it.
+        || generated.reviewed === true
+        || generated.review_context_unavailable === true
+        || generated.psychologyAcknowledged === true
+        || generated.mistakesAcknowledged === true;
       if (generatedHasReviewContent) {
         const provenance = `Review content reconciled from reconstructed copy: ${generated.id}. Actual trade facts take precedence.`;
         const notes = typeof fields.notes === "string" ? fields.notes : base.notes ?? "";

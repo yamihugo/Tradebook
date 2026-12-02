@@ -522,7 +522,7 @@ test("there is no undo for a confirmed match; account unlink touches no note", a
   );
 });
 
-test("deleteLegs is the only bulk undo: it removes the superseded model and keeps the imported actual", async () => {
+test("deleteLegs removes a live model but keeps the history of a superseded one", async () => {
   const base = leaderTrade({ copyBaseKey: "ck_existing" });
   const model = generatedLeg("model", { notes: "model notes" });
   const follower = realFollower();
@@ -531,12 +531,28 @@ test("deleteLegs is the only bulk undo: it removes the superseded model and keep
   assert.equal(await plugin.applyCopierMatch(proposal), "applied");
   assert.equal("undoCopierMatch" in plugin, false, "a confirmed match has no inverse operation");
 
-  const removed = await deleteLegs(plugin, "ck_existing");
-  assert.equal(removed, 1);
-  assert.equal(files.has(model.id), false, "the generated model (even superseded) is deleted");
+  // A merged model is the record of what the journal modelled before the broker's
+  // fill arrived. Deleting it erased the only copy of that, which is why the
+  // supersession design exists at all — so it survives the bulk delete.
+  const kept = await deleteLegs(plugin, "ck_existing");
+  assert.equal(kept, 0, "nothing live is left to remove");
+  assert.equal(files.has(model.id), true, "the superseded model is history, not a copy");
+  assert.equal(readTrade(files, model.id).supersededBy, follower.id, "and it still says what replaced it");
   assert.equal(files.has(follower.id), true, "the imported actual is kept");
   assert.equal(readTrade(files, follower.id).copyOrigin, "imported");
   assert.equal(files.has(base.id), true);
+});
+
+test("a live generated leg is still deleted by the bulk delete", async () => {
+  const base = leaderTrade({ copyBaseKey: "ck_live" });
+  const live = generatedLeg("live", { notes: "not merged yet", copyBaseKey: "ck_live" });
+  const follower = realFollower();
+  // No match applied: the model is still a live copy the trader may want gone.
+  const { plugin, files } = await openJournal([base, live, follower]);
+
+  const removed = await deleteLegs(plugin, "ck_live");
+  assert.equal(removed, 1);
+  assert.equal(files.has(live.id), false);
 });
 
 test("a note edited mid-merge keeps the trader's sentence, tag and print", async () => {
@@ -597,4 +613,31 @@ test("a note edited mid-merge keeps the trader's sentence, tag and print", async
     ["real.png", "external.png", "model.png"],
     "the print added mid-merge is unioned, not dropped"
   );
+});
+
+test("a model carrying `reviewed: false` does not add a review provenance line", async () => {
+  const base = leaderTrade({ copyBaseKey: "ck_existing" });
+  // `reviewed: false` says "not reviewed" — it is not review content, and it used
+  // to add a paragraph claiming the review came from the reconstructed copy.
+  const model = generatedLeg("model", { reviewed: false });
+  const follower = realFollower({ notes: "My own note", review: "" });
+  const { plugin, files, proposal } = await openJournal([base, model, follower]);
+
+  assert.equal(await plugin.applyCopierMatch(proposal), "applied");
+  const actual = readTrade(files, follower.id);
+  assert.equal(actual.notes, "My own note", "no provenance line about review content that does not exist");
+  assert.ok(!actual.notes.includes("Review content reconciled"));
+});
+
+test("a corrected proposal updates the copy ratio instead of keeping the first one", async () => {
+  const base = leaderTrade({ copyBaseKey: "ck_existing" });
+  const model = generatedLeg("model", { notes: "model words" });
+  const follower = realFollower();
+  const { plugin, files, proposal } = await openJournal([base, model, follower]);
+
+  assert.equal(await plugin.applyCopierMatch({ ...proposal, ratio: 2 }), "applied");
+  assert.equal(readTrade(files, follower.id).copyMultiplier, 2);
+
+  assert.equal(await plugin.applyCopierMatch({ ...proposal, ratio: 3 }), "applied");
+  assert.equal(readTrade(files, follower.id).copyMultiplier, 3, "the retry corrects the ratio");
 });
