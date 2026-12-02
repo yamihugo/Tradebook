@@ -105,6 +105,15 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   the note stands at that moment, in one write. A note edited while the merge ran — by sync, another
   pane, the trade pop-up — used to have its sentence, tag or print replaced by the older text, with
   no warning.
+- Home: the grid re-fits when the pane narrows instead of pushing its right-hand cards past the
+  edge with nothing to scroll.
+- Light mode: the quiet grey text reaches AA contrast, the calendar arrows are legible, and the
+  tooltips, date picker and price editor get the page's own ramp instead of the host's washed-out one.
+- Period chips, the Breakdown and Psychology tabs, and the Trade Log search field are 33px tall, so
+  they can be hit on a trackpad and on a tablet.
+- Money reads one way across a widget: the calendar cell and its own tooltip agree, a treemap tile
+  no longer rounds to "$2.3K" while the row beside it shows the figure, and break-even reads
+  "+$0.00" everywhere.
 - Trade Log: the table is one Tab stop and the arrow keys walk it — ↑ ↓, Home and End, Enter
   opens — instead of Tab stopping on every row and every button inside it.
 - Command palette: the commands are named with the words you would search for — "Add trade",
