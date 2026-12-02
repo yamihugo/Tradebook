@@ -342,13 +342,16 @@ export function verifySnapshotText(raw: string): SnapshotVerification {
   const chars = noteCharTotal(notes);
 
   if (version < 2) {
-    // v1: there is no block to check. Usable, and said out loud as unverified.
+    // v1 kept no block to check — no fingerprint, no byte count, no note count.
+    // It is listed so the trader can see the file exists, and it is not restorable:
+    // "restore anyway" on a file nothing has checked is how a snapshot stops being
+    // evidence. No build of TradeBook ever shipped v1, so nothing is lost by it.
     return {
-      ok: true,
-      state: "unverified",
-      problems: [],
+      ok: false,
+      state: "unsupported",
+      problems: ["this copy was written by an older TradeBook that kept no way to check it, so it is listed but not restored"],
+      problem: "this copy was written by an older TradeBook that kept no way to check it, so it is listed but not restored",
       bytes,
-      snapshot: data as unknown as TradebookSnapshot,
     };
   }
 

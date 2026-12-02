@@ -90,6 +90,8 @@ export interface RestorePlan {
   /** Where the pre-restore manifest will be written. */
   manifestFolder: string;
   /** Snapshot provenance for the report and the manifest. */
+  /** The journal root the paths in `willCreate`/`willReplace` were written under. */
+  journalRoot?: string;
   snapshot: {
     takenAt: string;
     pluginVersion: string;
@@ -526,6 +528,8 @@ export interface PreRestoreManifest {
   willReplace: ManifestNote[];
   /** Settings as they were, for the caller to put back. Never written by this module. */
   settings: unknown;
+  /** The journal root the note paths above were written under. */
+  journalRoot?: string;
   snapshot: RestorePlan["snapshot"];
   prints: { expected: string[]; missing: string[] };
 }
@@ -661,6 +665,10 @@ export async function applyRestore(
       willReplace,
       settings: options.settingsBefore ?? null,
       snapshot: plan.snapshot,
+      // The root the note paths in this manifest were written under. After a
+      // rename, the snapshot's root is not the journal's root any more, and undo
+      // must walk the paths it actually created.
+      journalRoot: plan.root,
       prints: { expected: plan.prints, missing: plan.missingPrints },
     });
   } catch (err) {
@@ -717,12 +725,16 @@ export async function applyRestore(
     else {
       result.failed.push({ path: note.path, problem: outcome.problem, expected: note.fingerprint, got: outcome.got });
       if (outcome.stop) stopped = true;
-      // §4.2b: a note that did not verify is deleted, not counted. The name was
-      // fresh, so whatever is there is the file this call wrote. If the delete
-      // fails too, say so — undo will then find it and keep it, naming why.
-      const cleanup = await discardNewNote(adapter, note.path);
-      if (cleanup) {
-        result.failed[result.failed.length - 1].problem += `; the unverified file could not be removed (${cleanup})`;
+      // §4.2b: a note this call wrote and could not read back is removed, not
+      // counted. Only when the write actually happened — if the write threw, the
+      // file at that path is somebody else's (the usual cause is a synced note
+      // arriving between the existence check and the create), and deleting it
+      // would destroy text this restore never wrote.
+      if (outcome.wrote) {
+        const cleanup = await discardNewNote(adapter, note.path);
+        if (cleanup) {
+          result.failed[result.failed.length - 1].problem += `; the unverified file could not be removed (${cleanup})`;
+        }
       }
     }
   }
@@ -811,7 +823,7 @@ async function writeAndVerify(
   fingerprint: string,
   retries: number,
   writeNote?: (path: string, content: string) => Promise<void>
-): Promise<{ ok: true } | { ok: false; problem: string; got?: string; stop: boolean }> {
+): Promise<{ ok: true; wrote: true } | { ok: false; wrote: boolean; problem: string; got?: string; stop: boolean }> {
   const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   let lastGot = "";
 
@@ -823,17 +835,20 @@ async function writeAndVerify(
       if (writeNote) await writeNote(path, content);
       else await adapter.write(path, content);
     } catch (err) {
-      return { ok: false, stop: false, problem: `the note could not be written (${messageOf(err)})` };
+      // The write itself failed — a file that appeared between the existence check
+      // and this call, a permission problem, a full disk. Nothing of ours is on
+      // disk, and whatever IS at that path may be the user's (Sync delivered it).
+      return { ok: false, wrote: false, stop: false, problem: `the note could not be written (${messageOf(err)})` };
     }
 
     let back: string;
     try {
       back = await adapter.read(path);
     } catch (err) {
-      return { ok: false, stop: true, problem: `the note could not be read back after writing it (${messageOf(err)})` };
+      return { ok: false, wrote: true, stop: true, problem: `the note could not be read back after writing it (${messageOf(err)})` };
     }
 
-    if (back === content && crc32(back) === fingerprint) return { ok: true };
+    if (back === content && crc32(back) === fingerprint) return { ok: true, wrote: true };
 
     lastGot = back === "" ? "empty" : `${crc32(back)} (${utf8Length(back)} bytes)`;
     // §4.2b: a create can land an empty file. One rewrite is worth trying; a
@@ -842,6 +857,7 @@ async function writeAndVerify(
 
   return {
     ok: false,
+    wrote: true,
     stop: true,
     problem: `the note did not read back as written: expected ${fingerprint} (${utf8Length(content)} bytes), got ${lastGot}`,
     got: lastGot,
@@ -944,7 +960,12 @@ export async function undoRestore(adapter: RestoreStorage, manifest: unknown): P
     return result;
   }
 
-  const root = normaliseRoot((data.snapshot as PreRestoreManifest["snapshot"] | undefined)?.root);
+  // Prefer the root the restore wrote under; fall back for a manifest written
+  // before that field existed, where the two roots could only be equal.
+  const root = normaliseRoot(
+    (data as PreRestoreManifest).journalRoot ??
+      (data.snapshot as PreRestoreManifest["snapshot"] | undefined)?.root,
+  );
   result.manifestPath = typeof data.path === "string" ? data.path : "";
   // Only a plain object is settings; anything else is left out rather than handed
   // back to the caller as a number or a string it would then try to save.

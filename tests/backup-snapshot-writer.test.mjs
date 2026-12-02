@@ -216,12 +216,14 @@ test("a v2 file with no integrity block is damaged, not an older format", async 
   assert.match(check.problem, /integrity block is missing/);
   assert.match(check.problem, /not an older format/);
 
-  // A real v1 file has no block at all, and is usable but marked unverified —
-  // the distinction the missing-block rule exists to keep.
+  // A real v1 file has no block at all. That is a different case, and it is not
+  // "usable but unverified": nothing about it can be checked, so it is listed and
+  // refused. Restoring a file nothing has verified is how a snapshot stops being
+  // evidence of anything.
   files.set(`${FOLDER}/tradebook-backup-2026-11-01.json`, JSON.stringify({ kind: "tradebook-backup", version: 1, notes: [], settings: {} }));
   const v1 = await verifySnapshotFile(adapter, `${FOLDER}/tradebook-backup-2026-11-01.json`);
-  assert.equal(v1.ok, true);
-  assert.equal(v1.state, "unverified");
+  assert.equal(v1.ok, false);
+  assert.equal(v1.state, "unsupported");
 });
 
 test("a byte changed after writing fails verification", async () => {
@@ -302,4 +304,23 @@ test("the name is UTC and carries the device token", () => {
   // wall clock of the machine that wrote it.
   assert.equal(snapshotFilename("2026-12-01T23:30:00+01:00", "c3d4"), "tradebook-snapshot-2026-12-01-223000Z-c3d4.json");
   assert.throws(() => snapshotFilename(TAKEN_AT, "nope"));
+});
+
+// ---------------------------------------------------------------------------
+// A format with nothing to check is not restorable
+// ---------------------------------------------------------------------------
+
+test("a file from a format that kept no check is listed, and refused", () => {
+  // v1 has no fingerprint, no byte count and no note count, so nothing about it
+  // can be verified. Offering "restore anyway" would make a snapshot a guess.
+  const v1 = JSON.stringify({
+    kind: "tradebook-backup",
+    version: 1,
+    takenAt: "2026-01-01T00:00:00.000Z",
+    notes: [{ path: "Tradebook/2026/01/n.md", content: "text\n" }],
+  });
+  const verdict = verifySnapshotText(v1);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.state, "unsupported");
+  assert.match(verdict.problem, /no way to check/i);
 });

@@ -32,7 +32,7 @@ async function bundle(file, name) {
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
 }
 
-const { runSnapshot, describeLastRun, shouldRunSnapshot } = await bundle(entry, "service");
+const { runSnapshot, describeLastRun, shouldRunSnapshot, journalFingerprint } = await bundle(entry, "service");
 const { buildSnapshot, writeSnapshot, verifySnapshotFile } = await bundle(
   path.join(root, "src/lib/snapshots.ts"),
   "snapshots"
@@ -206,7 +206,7 @@ test("an empty read aborts the run and leaves the folder byte-identical", async 
   );
 
   const sentence = describeLastRun(report, { timeZone: "UTC" });
-  assert.match(sentence, /^Backup paused: Tradebook\/blank\.md/);
+  assert.match(sentence, /^Snapshot paused: Tradebook\/blank\.md/);
   assert.match(sentence, /previous snapshot is intact/);
 });
 
@@ -232,7 +232,7 @@ test("a write that fails at its final name leaves every earlier snapshot untouch
     false,
     "and no file is left at the new snapshot's name"
   );
-  assert.match(describeLastRun(report), /^Backup failed/);
+  assert.match(describeLastRun(report), /^Snapshot failed/);
   assert.match(describeLastRun(report), /previous snapshot is intact/);
 });
 
@@ -371,4 +371,32 @@ test("a clock that has gone backwards does not write a second snapshot for the d
 
 test("an unreadable last stamp is treated as a first run", () => {
   assert.equal(shouldRunSnapshot("not a date", "2026-12-10T12:00:00.000Z", "daily"), true);
+});
+
+test("the run's own bookkeeping is not a change to the journal", () => {
+  // Every run rewrites lastSnapshotAt/summary/cadence inside `settings`, and the
+  // snapshot stores settings as they were. Comparing them whole made the "nothing
+  // changed, no new copy" rule unreachable in the app.
+  const notes = [{ path: "Tradebook/a.md", content: "x\n" }];
+  const before = { tradesFolder: "Tradebook", lastSnapshotAt: "2026-12-01T00:00:00.000Z" };
+  const after = {
+    tradesFolder: "Tradebook",
+    lastSnapshotAt: "2026-12-02T09:00:00.000Z",
+    lastSnapshotSummary: "Snapshot saved: 1 note, 4 KB.",
+    lastSnapshotWarnings: ["a note was open in an editor"],
+    snapshotCadence: "daily",
+  };
+  assert.equal(journalFingerprint(notes, before, []), journalFingerprint(notes, after, []), "same journal");
+
+  // A real setting still counts.
+  assert.notEqual(
+    journalFingerprint(notes, before, []),
+    journalFingerprint(notes, { ...after, currency: "EUR" }, []),
+    "a changed setting is a change",
+  );
+  // So does a changed note.
+  assert.notEqual(
+    journalFingerprint(notes, before, []),
+    journalFingerprint([{ path: "Tradebook/a.md", content: "edited\n" }], before, []),
+  );
 });

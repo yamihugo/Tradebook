@@ -266,6 +266,31 @@ function canonicalJson(value: unknown): string | undefined {
  * comparison `runSnapshot` makes; `takenAt`, `device` and `trigger` are not part
  * of it because they differ on every run without saying anything about content.
  */
+/**
+ * The bookkeeping fields that every run rewrites.
+ *
+ * They live inside `settings`, so a plain comparison of two settings objects says
+ * "different" after every run — which made the "nothing changed, no new copy" rule
+ * unreachable in the app (it only passed in a test that reused one object). What a
+ * snapshot is FOR is the journal and the trader's settings; when this ran is not a
+ * change.
+ */
+const BOOKKEEPING_SETTINGS = new Set([
+  "lastSnapshotAt",
+  "lastSnapshotSummary",
+  "lastSnapshotWarnings",
+  "snapshotCadence",
+]);
+
+export function stableSettings(settings: unknown): unknown {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return settings ?? null;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(settings as Record<string, unknown>)) {
+    if (!BOOKKEEPING_SETTINGS.has(key)) out[key] = value;
+  }
+  return out;
+}
+
 export function journalFingerprint(
   notes: readonly SnapshotNote[],
   settings: unknown,
@@ -275,7 +300,9 @@ export function journalFingerprint(
     .sort((a, b) => compareStrings(a.path, b.path))
     .map((note) => `${note.path}\u0000${crc32(note.content)}`);
   const printList = [...new Set(prints)].sort(compareStrings).join("\n");
-  return crc32(`${tokens.join("\n")}\n--settings--\n${canonicalJson(settings) ?? ""}\n--prints--\n${printList}`);
+  return crc32(
+    `${tokens.join("\n")}\n--settings--\n${canonicalJson(stableSettings(settings)) ?? ""}\n--prints--\n${printList}`
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -388,29 +415,29 @@ export function describeLastRun(report: SnapshotRunReport, options: DescribeOpti
     switch (report.reason) {
       case "empty-read":
         return paths.length === 1
-          ? `Backup paused: ${first} came back empty when it was read — nothing was written, and your previous snapshot is intact.`
-          : `Backup paused: ${notesWording(paths.length)} came back empty when they were read — nothing was written, and your previous snapshot is intact.`;
+          ? `Snapshot paused: ${first} came back empty when it was read — nothing was written, and your previous snapshot is intact.`
+          : `Snapshot paused: ${notesWording(paths.length)} came back empty when they were read — nothing was written, and your previous snapshot is intact.`;
       case "note-unreadable": {
         const reason = report.skipped.unreadable.find((entry) => entry.path === first)?.reason;
         const subject = paths.length === 1 ? first : `${notesWording(paths.length)} (${first} and others)`;
-        return `Backup paused: ${subject} could not be read${reason ? ` (${reason})` : ""} — nothing was written, and your previous snapshot is intact.`;
+        return `Snapshot paused: ${subject} could not be read${reason ? ` (${reason})` : ""} — nothing was written, and your previous snapshot is intact.`;
       }
       case "note-undownloaded":
-        return `Backup paused: ${paths.length === 1 ? first : notesWording(paths.length)} ` +
+        return `Snapshot paused: ${paths.length === 1 ? first : notesWording(paths.length)} ` +
           `${paths.length === 1 ? "has" : "have"} not been downloaded from your sync yet — nothing was written, and your previous snapshot is intact.`;
       default:
-        return "Backup paused: the journal could not be read — nothing was written, and your previous snapshot is intact.";
+        return "Snapshot paused: the journal could not be read — nothing was written, and your previous snapshot is intact.";
     }
   }
 
   if (report.status === "failed") {
     if (report.reason === "folder-unreadable") {
-      return "Backup failed: the backup folder could not be read — nothing was written, and every earlier snapshot is intact.";
+      return "Snapshot failed: the backup folder could not be read — nothing was written, and every earlier snapshot is intact.";
     }
     if (report.reason === "journal-unreadable") {
-      return "Backup failed: the journal could not be read — nothing was written, and your previous snapshot is intact.";
+      return "Snapshot failed: the journal could not be read — nothing was written, and your previous snapshot is intact.";
     }
-    return `Backup failed: the snapshot could not be saved${plainFailure(report.detail ?? "")} — nothing was deleted, and your previous snapshot is intact.`;
+    return `Snapshot failed: the snapshot could not be saved${plainFailure(report.detail ?? "")} — nothing was deleted, and your previous snapshot is intact.`;
   }
 
   if (!report.snapshot) return "Snapshot saved.";

@@ -977,7 +977,12 @@ export class SettingsTab extends PluginSettingTab {
    * file a person keeps somewhere else.
    */
   private snapshotRowText(): string {
-    return `${storedRunSentence(this.plugin.settings.lastSnapshotSummary)} Written to ${this.plugin.getBackupFolder()}.`;
+    const base = `${storedRunSentence(this.plugin.settings.lastSnapshotSummary)} Written to ${this.plugin.getBackupFolder()}.`;
+    const warnings = this.plugin.settings.lastSnapshotWarnings ?? [];
+    if (!warnings.length) return base;
+    // An incomplete copy is said out loud, on the row that reports the run — a
+    // note left out of every snapshot is the loss this whole feature exists to stop.
+    return `${base} ${warnings.join(" ")}`;
   }
 
   /**
@@ -1038,7 +1043,7 @@ export class SettingsTab extends PluginSettingTab {
     this.groupLabel(containerEl, "Snapshots");
     containerEl.createEl("p", {
       cls: "tj-set-note",
-      text: "Copies Tradebook takes of your journal inside this vault — once a day, and whenever you press Snapshot now. They bring back a note you deleted or changed by mistake.",
+      text: "Copies Tradebook takes of your journal inside this vault — once a day (once a week on a large journal), and whenever you press Snapshot now. They bring back a note you deleted or changed by mistake.",
     });
     containerEl.createEl("p", {
       cls: "tj-set-note tj-set-warnnote",
@@ -1047,7 +1052,8 @@ export class SettingsTab extends PluginSettingTab {
     // The scheduled copy: one sentence about the last run, in the words
     // `describeLastRun` wrote, and the button a person presses when they do not
     // want to wait for tomorrow.
-    const snapshotRow = this.settingRow(containerEl, "archive", "Daily snapshot", this.snapshotRowText());
+    const cadence = this.plugin.settings.snapshotCadence === "weekly" ? "Weekly" : "Daily";
+    const snapshotRow = this.settingRow(containerEl, "archive", `${cadence} snapshot`, this.snapshotRowText());
     snapshotRow.addButton((b) =>
       b.setButtonText("Snapshot now").onClick(async () => {
         b.setDisabled(true);
@@ -1076,7 +1082,10 @@ export class SettingsTab extends PluginSettingTab {
     this.groupLabel(containerEl, "Backup");
     containerEl.createEl("p", {
       cls: "tj-set-note",
-      text: "One file you save wherever you like — another drive, a cloud folder, a USB stick. It is the copy that survives losing this vault.",
+      // The button writes into this vault's backup folder; it cannot reach another
+      // drive by itself. Saying otherwise would be a promise a user can disprove
+      // by dragging one folder to the bin.
+      text: "One file with your journal in it, written to the backup folder below. It only protects you once you copy it out of this vault — to another drive, a cloud folder or a USB stick.",
     });
     this.settingRow(containerEl, "download", "Save a backup file", "One file with your settings, accounts, payouts and journal notes, written to the backup folder so you can copy it anywhere else.").addButton((b) =>
       b.setButtonText("Save…").onClick(async () => {

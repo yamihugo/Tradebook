@@ -10248,6 +10248,12 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   padding-left: 10px;
   color: var(--tj-fg-2);
 }
+.tj-snap-warn {
+  border-left: 2px solid color-mix(in srgb, var(--color-orange, #f2a03d) 60%, transparent);
+  padding-left: 10px;
+  margin: 0 0 12px;
+  color: var(--tj-fg-2);
+}
 .tj-snap-modal {
   width: min(720px, 92vw);
 }

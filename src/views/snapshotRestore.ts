@@ -218,7 +218,11 @@ class SnapshotRestoreModal extends Modal {
       const chosen = file.path === this.selected?.path;
       const row = list.createEl("button", {
         cls: "tj-snap-item" + (chosen ? " is-selected" : ""),
-        attr: { type: "button", role: "listitem", "aria-pressed": String(chosen) },
+        // No explicit role: a <button> inside the list keeps its own semantics,
+        // and aria-pressed is only valid on a button. Overriding role here made a
+        // screen reader announce a list item that could not be pressed — the only
+        // control for choosing a snapshot.
+        attr: { type: "button", "aria-pressed": String(chosen) },
       });
       const when = row.createSpan({ cls: "tj-snap-when", text: snapshotWhenSentence(file.takenAt) });
       if (file.bytes) when.createSpan({ cls: "tj-snap-size", text: humanBytes(file.bytes) });

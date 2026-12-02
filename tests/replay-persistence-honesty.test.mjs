@@ -4,7 +4,8 @@ import { buildSync } from "esbuild";
 import { createRequire } from "node:module";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
-const out=path.join(mkdtempSync(path.join(process.env.TMPDIR,"replay-honesty-")),"report.cjs");
+import os from "node:os";
+const out=path.join(mkdtempSync(path.join(os.tmpdir(),"replay-honesty-")),"report.cjs");
 buildSync({entryPoints:["src/lib/importReport.ts"],bundle:true,platform:"node",format:"cjs",outfile:out});
 const report=createRequire(import.meta.url)(out);
 test("Replay confirmation requires each new path and exact identity and facts",()=>{
