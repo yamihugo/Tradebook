@@ -361,7 +361,7 @@ export interface ParsedResult {
   skipped: number;
   /** Order rows that carried no fill (working, cancelled, rejected tickets). */
   unfilled: number;
-  /** Fills recorded but never closed — an open or partial position. */
+  /** Contracts recorded but never closed — an open or partial position. */
   unpaired: number;
   /** Rows left out because their timestamp has no single instant (never guessed). */
   timeIssues?: TimeIssues;

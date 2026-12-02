@@ -58,6 +58,9 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   instead of reading as a perfect record on one of them.
 - The Trade Log session filter no longer offers RTH, which matched nothing, and its off-hours
   option is named for the window it actually filters.
+- Import: a position still open at the end of the file is counted in contracts, not in rows. One
+  unmatched 3-contract fill reads "3 contracts still open" instead of "1 fill not paired"; two accounts
+  holding three each read six. The trade stays open and is finished in the execution editor.
 - Only contracts this journal prices can be imported or added by hand. A trade on any other
   symbol is refused and named, instead of being recorded with a risk and P&L worked out from a
   $1-a-point stand-in. Ask for a contract and it can be added.
