@@ -964,6 +964,16 @@ export class SettingsTab extends PluginSettingTab {
 
   // ------------------------------------------------------------ Advanced
 
+  /**
+   * The Backup row's one line: the last run as `describeLastRun` wrote it, or
+   * that no snapshot has been taken yet — plus the folder it lands in. Built on
+   * demand so a manual run can refresh the row without re-rendering the tab.
+   */
+  private snapshotRowText(): string {
+    const said = (this.plugin.settings.lastSnapshotSummary || "").trim();
+    return `${said || "No snapshot yet."} Written to ${this.plugin.getBackupFolder()}.`;
+  }
+
   renderAdvanced(containerEl: HTMLElement): void {
     this.groupLabel(containerEl, "Maintenance");
     this.settingRow(
@@ -998,6 +1008,25 @@ export class SettingsTab extends PluginSettingTab {
       text: `One file with your settings, your accounts, your payouts and your journal notes (trades, strategies…), written to ${this.plugin.getBackupFolder()}. Prints are images in the vault — copy the vault folder as well to carry those.`,
       cls: "tj-set-note",
     });
+    // The scheduled copy: one sentence about the last run, in the words
+    // `describeLastRun` wrote, and the button a person presses when they do not
+    // want to wait for tomorrow.
+    const snapshotRow = this.settingRow(containerEl, "archive", "Daily snapshot", this.snapshotRowText());
+    snapshotRow.addButton((b) =>
+      b.setButtonText("Snapshot now").onClick(async () => {
+        b.setDisabled(true);
+        b.setButtonText("Saving…");
+        try {
+          await this.plugin.runSnapshotNow("manual");
+        } catch (err) {
+          console.error("[tradebook] manual snapshot failed:", err);
+        } finally {
+          snapshotRow.setDesc(this.snapshotRowText());
+          b.setButtonText("Snapshot now");
+          b.setDisabled(false);
+        }
+      })
+    );
     this.settingRow(containerEl, "download", "Export everything", "Writes a backup and tells you where it landed.").addButton((b) =>
       b.setButtonText("Export").onClick(async () => {
         b.setDisabled(true);

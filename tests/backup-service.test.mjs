@@ -32,7 +32,7 @@ async function bundle(file, name) {
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
 }
 
-const { runSnapshot, describeLastRun } = await bundle(entry, "service");
+const { runSnapshot, describeLastRun, shouldRunSnapshot } = await bundle(entry, "service");
 const { buildSnapshot, writeSnapshot, verifySnapshotFile } = await bundle(
   path.join(root, "src/lib/snapshots.ts"),
   "snapshots"
@@ -322,4 +322,53 @@ test("a note that cannot be read aborts the run instead of writing a snapshot wi
   assert.deepEqual(contents(folder.files), before, "the previous snapshot is untouched");
   assert.equal(report.skipped.unreadable[0].path, "Tradebook/locked.md");
   assert.match(describeLastRun(report), /could not be read/);
+});
+
+// ---------------------------------------------------------------------------
+// The once-a-day rule (wiring, not the engine)
+// ---------------------------------------------------------------------------
+
+test("a device with no last run takes one", () => {
+  assert.equal(shouldRunSnapshot(undefined, "2026-12-10T12:00:00.000Z", "daily"), true);
+  assert.equal(shouldRunSnapshot(null, "2026-12-10T12:00:00.000Z", "daily"), true);
+});
+
+test("a second launch on the same UTC day does not run again", () => {
+  assert.equal(
+    shouldRunSnapshot("2026-12-10T00:05:00.000Z", "2026-12-10T23:55:00.000Z", "daily"),
+    false,
+    "23:55 is the same UTC day as 00:05"
+  );
+});
+
+test("the first instant of the next UTC day runs again", () => {
+  assert.equal(
+    shouldRunSnapshot("2026-12-10T23:59:00.000Z", "2026-12-11T00:01:00.000Z", "daily"),
+    true,
+    "a minute past midnight is a new day"
+  );
+});
+
+test("a manual snapshot always runs, even twice on one day", () => {
+  assert.equal(
+    shouldRunSnapshot("2026-12-10T12:00:00.000Z", "2026-12-10T12:01:00.000Z", "manual"),
+    true
+  );
+});
+
+test("a clock that has gone backwards does not write a second snapshot for the day", () => {
+  assert.equal(
+    shouldRunSnapshot("2026-12-10T12:00:00.000Z", "2026-12-09T12:00:00.000Z", "daily"),
+    false,
+    "the earlier day was already covered by the run whose stamp lies after it"
+  );
+  assert.equal(
+    shouldRunSnapshot("2026-12-10T12:00:00.000Z", "2026-12-09T12:00:00.000Z", "manual"),
+    true,
+    "but a person asking still gets one"
+  );
+});
+
+test("an unreadable last stamp is treated as a first run", () => {
+  assert.equal(shouldRunSnapshot("not a date", "2026-12-10T12:00:00.000Z", "daily"), true);
 });
