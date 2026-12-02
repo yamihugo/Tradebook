@@ -22,6 +22,9 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Home: the Payouts card headlines what was **paid**. A payout still marked "requested" used to be
   counted in that figure as if the money had arrived; it is now reported beside it as requested,
   not received.
+- Manual Trade: a trade with two or more exits is held to the same contract rule as a single-exit
+  trade. It used to be saved with no P&L at all — still in the ledger, missing from Home, search and
+  every total.
 - Manual Trade: a contract the journal cannot price is refused with the reason. It used to be
   saved without a P&L and then disappear from Home, search and every total.
 - Streaks and tilt: a decision copied to several accounts counts once, not once per account.
