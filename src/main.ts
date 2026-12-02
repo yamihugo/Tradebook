@@ -91,6 +91,8 @@ import {
   writeBackupWithRotation,
 } from "./lib/backup";
 import { keepCopy, keepUnreadable, preUpdateName, shouldSnapshotBeforeUpdate, snapshotStamp } from "./lib/settingsSafety";
+import { describeLastRun, runSnapshot, shouldRunSnapshot } from "./lib/backupService";
+import { collectNoteReferencedPrintPaths } from "./lib/printReferences";
 import { setTypePrefs } from "./lib/accountTypes";
 import { setCurrencySymbol } from "./tz";
 import { computeMaturity, MaturityInput, MaturityScore, Phase } from "./lib/maturity";
@@ -149,6 +151,14 @@ export interface TradebookSettings {
   settingsVersion?: number;
   /** Which plugin version last wrote this file — the trigger for the pre-update copy. */
   writtenByVersion?: string;
+  // ---- Snapshots (the scheduled backup) ----
+  /** ISO 8601 instant of the last completed snapshot attempt. Also the
+   *  once-per-UTC-day key, so a failure is not retried on every reload. */
+  lastSnapshotAt?: string;
+  /** The last run in plain language — `describeLastRun`'s sentence, verbatim. */
+  lastSnapshotSummary?: string;
+  /** How often the journal is copied, as the size rule last decided. */
+  snapshotCadence?: "daily" | "weekly";
   journalName: string;
   /** Home's named layouts. Each is a full grid; the active one is rendered.
    *  The migration seeds `Default` from HOME_DEFAULT (or the legacy single
@@ -447,6 +457,7 @@ const DEFAULT_SETTINGS: TradebookSettings = {
   homeLayouts: {},
   homeLayoutActive: "Default",
   animations: true,
+  snapshotCadence: "daily",
   tradeLog: {},
   currency: "$",
   openHomeOnStartup: false,
@@ -652,6 +663,15 @@ export default class TradebookPlugin extends Plugin {
     });
 
     this.addSettingTab(new SettingsTab(this.app, this));
+
+    // The scheduled snapshot waits for the workspace, so reading the whole
+    // journal can never delay the plugin's load. `maybeRunDailySnapshot` owns
+    // the once-a-UTC-day rule, so a second registration on this launch is cheap.
+    if (typeof this.app.workspace.onLayoutReady === "function") {
+      this.app.workspace.onLayoutReady(() => {
+        void this.maybeRunDailySnapshot();
+      });
+    }
 
     // Keep the parsed-trade index in step with edits made outside the plugin.
     const vault = this.app.vault;
@@ -2390,6 +2410,127 @@ export default class TradebookPlugin extends Plugin {
   /** Where a backup lands by default: the journal's own `_tradebook/backups`. */
   getBackupFolder(): string {
     return normalizePath(`${this.getTradesFolder()}/_tradebook/backups`);
+  }
+
+  /**
+   * Take a snapshot now, through the shared engine, and remember how it went.
+   *
+   * This method owns only the wiring: where the folder is, which notes are the
+   * journal, which print paths those notes name, and which of them are open in
+   * an editor. The order — read, refuse an empty read, compare, write, verify,
+   * prune — belongs to `runSnapshot`, and none of it is re-decided here.
+   *
+   * It never throws into its caller. The daily run happens behind a workspace
+   * callback, and a backup that fails is a sentence in Settings, not a broken
+   * plugin load. A report that says the copy failed keeps the previous summary,
+   * because the last good sentence is still the truth about the last good copy;
+   * a thrown error leaves both fields untouched.
+   */
+  async runSnapshotNow(trigger: "daily" | "manual"): Promise<void> {
+    const previousAt = this.settings.lastSnapshotAt;
+    const previousSummary = this.settings.lastSnapshotSummary;
+    const root = this.getTradesFolder();
+    const folder = this.getBackupFolder();
+    const adapter = this.app.vault.adapter;
+    const at = new Date();
+    try {
+      if (typeof adapter.exists === "function" && !(await adapter.exists(folder))) {
+        if (typeof adapter.mkdir === "function") await adapter.mkdir(folder);
+      }
+
+      // The print list is references, not bytes. A scan that cannot finish is
+      // reported and the notes still travel: the copy's payload is the notes.
+      let prints: string[] = [];
+      try {
+        prints = [...(await collectNoteReferencedPrintPaths({ app: this.app, getTradesFolder: () => root }))];
+      } catch (err) {
+        console.error("[tradebook] could not read print references for the snapshot:", err);
+      }
+
+      const files = new Map(this.journalMarkdownFiles().map((file) => [file.path, file]));
+      const openInEditor = new Set<string>();
+      if (typeof this.app.workspace?.getLeavesOfType === "function") {
+        for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+          const path = (leaf.view as { file?: TFile | null }).file?.path;
+          if (path) openInEditor.add(path);
+        }
+      }
+
+      const report = await runSnapshot({
+        adapter,
+        folder,
+        root,
+        listNotes: () => [...files.keys()],
+        readNote: (path) => {
+          const file = files.get(path);
+          if (!file) return Promise.reject(new Error(`the note disappeared before it could be read: ${path}`));
+          return this.app.vault.cachedRead(file);
+        },
+        isOpenInEditor: (path) => openInEditor.has(path),
+        settings: this.settings,
+        manifestVersion: this.manifest.version,
+        device: this.snapshotDeviceId(),
+        now: at,
+        options: {
+          trigger,
+          prints,
+          vault: typeof this.app.vault.getName === "function" ? this.app.vault.getName() : "",
+        },
+      });
+
+      this.settings.lastSnapshotAt = at.toISOString();
+      this.settings.snapshotCadence = report.cadence;
+      if (report.status !== "failed") this.settings.lastSnapshotSummary = describeLastRun(report);
+      await this.saveSettings();
+    } catch (err) {
+      // The engine already reports its own failures; reaching here means the
+      // wiring itself broke. Keep the previous report, and let startup go on.
+      console.error("[tradebook] snapshot run failed:", err);
+      this.settings.lastSnapshotAt = previousAt;
+      this.settings.lastSnapshotSummary = previousSummary;
+    }
+  }
+
+  /**
+   * The scheduled run: only when the UTC day has turned since the last attempt.
+   * Called from `onLayoutReady`, so it is never part of the load path.
+   */
+  async maybeRunDailySnapshot(): Promise<void> {
+    try {
+      if (!shouldRunSnapshot(this.settings.lastSnapshotAt, new Date(), "daily")) return;
+      await this.runSnapshotNow("daily");
+    } catch (err) {
+      console.error("[tradebook] daily snapshot failed:", err);
+    }
+  }
+
+  /**
+   * A stable four-hex device token, kept in `localStorage`. Diagnostic only —
+   * it lets two devices' snapshots be told apart in one shared folder — so a
+   * host without storage gets a fresh random one rather than no snapshot.
+   */
+  private snapshotDeviceId(): string {
+    const key = "tradebook-device";
+    try {
+      const saved = typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
+      if (saved && /^[0-9a-f]{4}$/.test(saved)) return saved;
+    } catch {
+      /* storage may be unavailable; a per-session token is still enough */
+    }
+    let device = "";
+    try {
+      const bytes = new Uint8Array(2);
+      crypto.getRandomValues(bytes);
+      device = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    } catch {
+      device = Math.floor(Math.random() * 0x10000).toString(16).padStart(4, "0");
+    }
+    try {
+      if (typeof window !== "undefined") window.localStorage.setItem(key, device);
+    } catch {
+      /* nothing to remember it with; the token is still valid for this run */
+    }
+    return device;
   }
 
   /** Every markdown file under the journal root, minus the reserved folders. */

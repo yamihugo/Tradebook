@@ -426,6 +426,48 @@ export function describeLastRun(report: SnapshotRunReport, options: DescribeOpti
 }
 
 // ---------------------------------------------------------------------------
+// The once-a-day rule
+// ---------------------------------------------------------------------------
+
+/** The UTC calendar day an instant belongs to: `2026-12-01`. */
+function utcDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Whether the scheduled (or, always, an explicit) run should happen.
+ *
+ * Days are UTC days, because the folder is shared by devices in different
+ * timezones: two devices in two zones must agree on when "today" is, or both
+ * would write a snapshot for one of their days and neither for another. A run
+ * at 23:59 and one at 00:01 are on different days, so both happen; 00:01 and
+ * 23:59 of one day are the same day, so only the first does.
+ *
+ * A clock that has gone backwards is not a reason to run again: a `lastRunIso`
+ * that lands after `now` means this device has already taken its snapshot on
+ * (or after) the day `now` belongs to, so running would write a second one for
+ * a day that was covered. The run waits for the day to move forward again.
+ *
+ * `manual` always runs: it is a person asking, not the calendar.
+ */
+export function shouldRunSnapshot(
+  lastRunIso: string | null | undefined,
+  nowIso: Date | string,
+  trigger: "daily" | "manual"
+): boolean {
+  if (trigger === "manual") return true;
+
+  const now = nowIso instanceof Date ? nowIso : new Date(nowIso);
+  if (Number.isNaN(now.getTime())) return false;
+
+  // No stamp, or one we cannot read: this is the first run on this device.
+  const last = typeof lastRunIso === "string" && lastRunIso ? new Date(lastRunIso) : null;
+  if (!last || Number.isNaN(last.getTime())) return true;
+
+  return utcDay(now) > utcDay(last);
+}
+
+// ---------------------------------------------------------------------------
 // The run
 // ---------------------------------------------------------------------------
 
