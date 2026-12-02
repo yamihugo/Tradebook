@@ -479,3 +479,37 @@ test("a path list without contents never claims a note is identical", () => {
   assert.deepEqual(planned.plan.identical, []);
   assert.deepEqual(planned.plan.differs, [A], "present but not compared is 'differs', and it is not overwritten");
 });
+
+// ---------------------------------------------------------------------------
+// The Vault API for notes
+// ---------------------------------------------------------------------------
+
+test("notes are written through the Vault API when the host provides it, and the engine's own files are not", async () => {
+  // Obsidian's plugin guidelines prefer the Vault API over the low-level adapter
+  // for notes. The pre-restore copy and the snapshot are the plugin's own files,
+  // so the adapter is right for those — the distinction is the point of the hook.
+  const { adapter, files, writes } = memoryVault({ [A]: "their text\n" });
+  const snapshot = snapshotWith([
+    { path: A, content: "backup text\n" },
+    { path: B, content: "new note\n" },
+  ]);
+  const planned = planRestore(snapshot, { [A]: "their text\n" }, { now: NOW });
+  assert.equal(planned.ok, true);
+
+  const viaVault = [];
+  const applied = await applyRestore(adapter, planned.plan, {
+    useBackupText: [A],
+    writeNote: async (path, content) => {
+      viaVault.push(path);
+      files.set(path, content);
+    },
+  });
+
+  assert.equal(applied.ok, true, applied.failed.map((f) => f.problem).join(" | "));
+  assert.deepEqual(viaVault.sort(), [A, B].sort(), "every note went through the Vault API");
+  assert.equal(files.get(A), "backup text\n");
+  assert.equal(files.get(B), "new note\n");
+  const noteWrites = writes.filter((p) => p === A || p === B);
+  assert.deepEqual(noteWrites, [], "the adapter never wrote a note");
+  assert.ok(writes.some((p) => p !== A && p !== B), "the pre-restore copy still went through the adapter");
+});

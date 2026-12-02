@@ -534,6 +534,14 @@ export interface RestoreApplyOptions {
   useBackupText?: readonly string[];
   /** How many times to rewrite a note that read back wrong. Default 1 (§4.2b). */
   retries?: number;
+  /**
+   * How a NOTE is written. Obsidian's plugin guidelines prefer the Vault API over
+   * the low-level adapter for notes, so the host passes `vault.create`/`modify`
+   * here and the engine keeps its adapter only for its own files (snapshots and
+   * the pre-restore sibling). Left out, the adapter is used — which is what the
+   * framework-free tests do.
+   */
+  writeNote?: (path: string, content: string) => Promise<void>;
 }
 
 export interface RestoreFailure {
@@ -677,7 +685,7 @@ export async function applyRestore(
       }
       const backupPath =
         willReplace.find((record) => record.path === note.path)?.backupPath ?? (await freeCopyPath(adapter, note.path, plan.plannedAt));
-      const outcome = await replaceNote(adapter, note, backupPath, retries);
+      const outcome = await replaceNote(adapter, note, backupPath, retries, options.writeNote);
       if (outcome.ok) {
         result.replaced.push(note.path);
       } else {
@@ -701,7 +709,7 @@ export async function applyRestore(
       continue;
     }
 
-    const outcome = await writeAndVerify(adapter, note.path, note.content, note.fingerprint, retries);
+    const outcome = await writeAndVerify(adapter, note.path, note.content, note.fingerprint, retries, options.writeNote);
     if (outcome.ok) result.created.push(note.path);
     else {
       result.failed.push({ path: note.path, problem: outcome.problem, expected: note.fingerprint, got: outcome.got });
@@ -725,7 +733,8 @@ async function replaceNote(
   adapter: RestoreStorage,
   note: RestoreNotePlan,
   backupPath: string,
-  retries: number
+  retries: number,
+  writeNote?: (path: string, content: string) => Promise<void>
 ): Promise<{ ok: true } | { ok: false; failure: RestoreFailure; stop: boolean }> {
   let current: string;
   try {
@@ -753,7 +762,7 @@ async function replaceNote(
     };
   }
 
-  const written = await writeAndVerify(adapter, note.path, note.content, note.fingerprint, retries);
+  const written = await writeAndVerify(adapter, note.path, note.content, note.fingerprint, retries, writeNote);
   if (!written.ok) {
     return {
       ok: false,
@@ -797,7 +806,8 @@ async function writeAndVerify(
   path: string,
   content: string,
   fingerprint: string,
-  retries: number
+  retries: number,
+  writeNote?: (path: string, content: string) => Promise<void>
 ): Promise<{ ok: true } | { ok: false; problem: string; got?: string; stop: boolean }> {
   const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   let lastGot = "";
@@ -807,7 +817,8 @@ async function writeAndVerify(
       if (parent && typeof adapter.mkdir === "function" && !(await adapter.exists(parent))) {
         await adapter.mkdir(parent);
       }
-      await adapter.write(path, content);
+      if (writeNote) await writeNote(path, content);
+      else await adapter.write(path, content);
     } catch (err) {
       return { ok: false, stop: false, problem: `the note could not be written (${messageOf(err)})` };
     }

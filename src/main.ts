@@ -3731,12 +3731,62 @@ export default class TradebookPlugin extends Plugin {
     this.writeHomeLayout(name || this.activeHomeLayoutName(), HOME_DEFAULT.map((t) => ({ ...t })));
   }
 
-  async saveSettings() {
+  /**
+   * Writes are queued behind one another.
+   *
+   * `saveData` replaces the whole file. Two calls racing — a settings change and a
+   * snapshot summary landing together — could interleave and leave whichever
+   * finished last, with the other change simply absent. A promise chain costs
+   * nothing and removes the race.
+   */
+  private _settingsWrite: Promise<void> = Promise.resolve();
+  /** True while this plugin is writing `data.json`, so a reload cannot race it. */
+  private _settingsWriteActive = false;
+
+  async saveSettings(): Promise<void> {
     setCurrencySymbol(this.settings.currency || "$");
     // Stamped at the write, not the load: this is what tells the next version
     // that an update is crossing the file.
     this.settings.writtenByVersion = this.manifest.version;
     this.applyTypePrefs();
-    await this.saveData(this.settings);
+    const snapshot = JSON.stringify(this.settings);
+    this._settingsWrite = this._settingsWrite
+      .catch(() => undefined)
+      .then(async () => {
+        this._settingsWriteActive = true;
+        try {
+          await this.saveData(JSON.parse(snapshot) as never);
+        } finally {
+          this._settingsWriteActive = false;
+        }
+      });
+    await this._settingsWrite;
+  }
+
+  /**
+   * Another device wrote `data.json` (Obsidian Sync, a second window).
+   *
+   * Without this the plugin keeps its own copy in memory and the next save
+   * overwrites the other device's change — the classic stale-device clobber. The
+   * reload is skipped while our own write is in flight, so it cannot race itself.
+   */
+  async onExternalSettingsChange(): Promise<void> {
+    if (this._settingsWriteActive) return;
+    try {
+      const saved = await this.loadData();
+      if (!isRecord(saved)) return;
+      const before = JSON.stringify(this.settings);
+      this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+      if (!Array.isArray(this.settings.propAccounts)) this.settings.propAccounts = [];
+      if (!Array.isArray(this.settings.archivedAccounts)) this.settings.archivedAccounts = [];
+      setCurrencySymbol(this.settings.currency || "$");
+      this.applyTypePrefs();
+      if (JSON.stringify(this.settings) !== before) {
+        this.clearTradeCache();
+        await this.reloadAllViews();
+      }
+    } catch (err) {
+      console.error("[tradebook] could not reload settings changed by another device", err);
+    }
   }
 }
