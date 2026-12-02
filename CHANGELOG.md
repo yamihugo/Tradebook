@@ -29,9 +29,9 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   saved without a P&L and then disappear from Home, search and every total.
 - Streaks and tilt: a decision copied to several accounts counts once, not once per account.
 - Accounts: the tag badge keeps its contrast in light mode.
-- R shows on every trade that has a risk. When the stop came from your risk rule the ratio is still
-  shown, marked `*` and explained in place, and the ledger and every average keep counting only
-  stops a trade records — so the number is visible without a rule masquerading as a measurement.
+- R shows on every trade that has a risk, in the same place and the same shape everywhere: no
+  markers, no messages, one look. The ledger and every average keep counting only stops a trade
+  records.
 - R is measured only against a risk the trade recorded. A stop supplied by the risk rule keeps
   its place in the Risk row, labelled "Risk (assumed)", but R and R (MAX) read a dash instead
   of a ratio built on it.
