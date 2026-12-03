@@ -30,7 +30,16 @@ const LINKS = {
 };
 const DISCORD_HANDLE = "@yamihugo29";
 
-type SettingsTabId = "root" | "general" | "journal" | "appearance" | "newtrades" | "review" | "imports" | "advanced";
+type SettingsTabId =
+  | "root"
+  | "general"
+  | "journal"
+  | "appearance"
+  | "newtrades"
+  | "review"
+  | "imports"
+  | "backup"
+  | "advanced";
 
 const SECTIONS: { id: SettingsTabId; title: string; desc: string; icon: string }[] = [
   { id: "general", title: "General", desc: "Currency, your name and how dates and times are shown.", icon: "settings" },
@@ -39,7 +48,8 @@ const SECTIONS: { id: SettingsTabId; title: string; desc: string; icon: string }
   { id: "newtrades", title: "New trades", desc: "What the Add Trade form starts with.", icon: "plus-circle" },
   { id: "review", title: "Review", desc: "The re-entry window and which tags the review suggests.", icon: "check-circle-2" },
   { id: "imports", title: "Imports", desc: "How imported trades are interpreted and matched.", icon: "import" },
-  { id: "advanced", title: "Advanced", desc: "Maintenance, diagnostics, snapshots and backup.", icon: "wrench" },
+  { id: "backup", title: "Backup", desc: "Two kinds of copy: snapshots kept inside this vault, and a file you keep somewhere else.", icon: "archive" },
+  { id: "advanced", title: "Advanced", desc: "When something looks wrong: rename notes, re-read the journal, send a report.", icon: "wrench" },
 ];
 
 export class SettingsTab extends PluginSettingTab {
@@ -185,6 +195,7 @@ export class SettingsTab extends PluginSettingTab {
     else if (this.active === "newtrades") this.renderNewTrades(content);
     else if (this.active === "review") this.renderReview(content);
     else if (this.active === "imports") this.renderImports(content);
+    else if (this.active === "backup") this.renderBackup(content);
     else this.renderAdvanced(content);
   }
 
@@ -1014,50 +1025,8 @@ export class SettingsTab extends PluginSettingTab {
     }
   }
 
-  renderAdvanced(containerEl: HTMLElement): void {
-    this.groupLabel(containerEl, "Maintenance");
-    this.settingRow(
-      containerEl,
-      "file-pen",
-      "Rename trade notes",
-      "Renames trade notes (and moves their chart images with them) to the current scheme: date, symbol, direction, entry time. The preview shows the first 80 — the rest are counted — and nothing moves until you confirm."
-    ).addButton((b) => {
-      b.setButtonText("Review…").onClick(async () => {
-        b.setDisabled(true);
-        b.setButtonText("Reading…");
-        try {
-          await openRenamePreview(this.plugin);
-        } catch (err) {
-          console.error("[tradebook] rename preview failed:", err);
-          new Notice("Could not read the trades folder — check the console.");
-        }
-        b.setButtonText("Review…");
-        b.setDisabled(false);
-      });
-    });
-    this.settingRow(
-      containerEl,
-      "refresh-cw",
-      "Re-read the journal",
-      "Reads every trade note again from the file. Slower on a big journal. Use it when a note changed outside Tradebook and the numbers still look old."
-    ).addButton((b) =>
-      b.setButtonText("Re-read").onClick(async () => {
-        b.setDisabled(true);
-        b.setButtonText("Reading…");
-        try {
-          this.plugin.clearTradeCache();
-          await this.plugin.reloadAllViews();
-          new Notice("Journal re-read.");
-        } catch (err) {
-          console.error("[tradebook] re-read failed:", err);
-          new Notice("Could not re-read the journal — check the console.");
-        } finally {
-          b.setButtonText("Re-read");
-          b.setDisabled(false);
-        }
-      })
-    );
-
+  /** The copies page: the one thing a trader comes here for, in two forms. */
+  renderBackup(containerEl: HTMLElement): void {
     this.groupLabel(containerEl, "Snapshots");
     containerEl.createEl("p", {
       cls: "tj-set-note",
@@ -1141,6 +1110,52 @@ export class SettingsTab extends PluginSettingTab {
     )
       .addButton((b) => b.setButtonText("Choose file…").onClick(() => this.pickBackupFile()))
       .addButton((b) => b.setButtonText("Undo last restore").onClick(() => void openSettingsRestore(this.plugin)));
+
+  }
+
+  renderAdvanced(containerEl: HTMLElement): void {
+    this.groupLabel(containerEl, "Maintenance");
+    this.settingRow(
+      containerEl,
+      "file-pen",
+      "Rename trade notes",
+      "Renames trade notes (and moves their chart images with them) to the current scheme: date, symbol, direction, entry time. The preview shows the first 80 — the rest are counted — and nothing moves until you confirm."
+    ).addButton((b) => {
+      b.setButtonText("Review…").onClick(async () => {
+        b.setDisabled(true);
+        b.setButtonText("Reading…");
+        try {
+          await openRenamePreview(this.plugin);
+        } catch (err) {
+          console.error("[tradebook] rename preview failed:", err);
+          new Notice("Could not read the trades folder — check the console.");
+        }
+        b.setButtonText("Review…");
+        b.setDisabled(false);
+      });
+    });
+    this.settingRow(
+      containerEl,
+      "refresh-cw",
+      "Re-read the journal",
+      "Reads every trade note again from the file. Slower on a big journal. Use it when a note changed outside Tradebook and the numbers still look old."
+    ).addButton((b) =>
+      b.setButtonText("Re-read").onClick(async () => {
+        b.setDisabled(true);
+        b.setButtonText("Reading…");
+        try {
+          this.plugin.clearTradeCache();
+          await this.plugin.reloadAllViews();
+          new Notice("Journal re-read.");
+        } catch (err) {
+          console.error("[tradebook] re-read failed:", err);
+          new Notice("Could not re-read the journal — check the console.");
+        } finally {
+          b.setButtonText("Re-read");
+          b.setDisabled(false);
+        }
+      })
+    );
 
     this.groupLabel(containerEl, "Diagnostics");
     containerEl.createEl("p", {
