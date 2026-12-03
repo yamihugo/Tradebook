@@ -978,7 +978,10 @@ export class SettingsTab extends PluginSettingTab {
    */
   private snapshotRowText(): string {
     const base = `${storedRunSentence(this.plugin.settings.lastSnapshotSummary)} Written to ${this.plugin.getBackupFolder()}.`;
-    const warnings = this.plugin.settings.lastSnapshotWarnings ?? [];
+    const raw = this.plugin.settings.lastSnapshotWarnings;
+    // data.json is editable and synced between builds: a string here used to
+    // throw inside the Advanced tab's render and blank the whole page.
+    const warnings = Array.isArray(raw) ? raw.filter((line): line is string => typeof line === "string") : [];
     if (!warnings.length) return base;
     // An incomplete copy is said out loud, on the row that reports the run — a
     // note left out of every snapshot is the loss this whole feature exists to stop.

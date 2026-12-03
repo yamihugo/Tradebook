@@ -397,3 +397,50 @@ test("Advanced shows Snapshots and Backup as two separate, plainly different thi
 
   tab.containerEl.remove();
 });
+
+test("the row says the cadence the engine keeps, and names an incomplete copy", async () => {
+  const { SettingsTab } = await bundleSettings();
+  const plugin = {
+    settings: {
+      tradesFolder: "Tradebook",
+      lastSnapshotSummary: "Snapshot saved: 190 notes, 160 KB, 09:14.",
+      snapshotCadence: "weekly",
+      lastSnapshotWarnings: ["1 note was open in an editor and was left out of the copy."],
+    },
+    getBackupFolder: () => "Tradebook/_tradebook/backups",
+    runSnapshotNow: async () => {},
+    app: {
+      vault: {
+        adapter: {
+          list: async () => ({ files: [] }),
+          stat: async () => ({ size: 2048 }),
+        },
+      },
+    },
+  };
+  const tab = new SettingsTab({}, plugin);
+  tab.active = "advanced";
+  dom.window.document.body.appendChild(tab.containerEl);
+  tab.display();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const rows = [...tab.containerEl.querySelectorAll(".setting-item")];
+  const nameOf = (row) => row.querySelector(".setting-item-name")?.textContent;
+  const descOf = (row) => row.querySelector(".setting-item-description")?.textContent ?? "";
+
+  const weekly = rows.find((r) => nameOf(r) === "Weekly snapshot");
+  assert.ok(weekly, "a weekly journal is told the truth: the row is not called Daily");
+  assert.equal(rows.some((r) => nameOf(r) === "Daily snapshot"), false, "and it does not claim daily");
+
+  // An incomplete copy is named on the row that reports the run — a note left out
+  // of every snapshot is the loss this feature exists to stop.
+  assert.match(descOf(weekly), /open in an editor and was left out/);
+
+  // A hand-edited data.json can put a string where the list belongs.
+  plugin.settings.lastSnapshotWarnings = "not an array";
+  tab.display();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(tab.containerEl.querySelectorAll(".setting-item").length > 0, "the tab still renders");
+
+  tab.containerEl.remove();
+});

@@ -10,7 +10,7 @@ import type {
   RestoreStorage,
   UndoResult,
 } from "../lib/backupRestore";
-import { verifySnapshotText } from "../lib/snapshots";
+import { SNAPSHOT_VERSION, verifySnapshotText } from "../lib/snapshots";
 import type { SnapshotVerification } from "../lib/snapshots";
 import {
   humanBytes,
@@ -19,6 +19,7 @@ import {
   restoreOutlook,
   snapshotWhenSentence,
   snapshotWording,
+  vaultCreateOnlyWriter,
   vaultNoteWriter,
 } from "../lib/snapshotLibrary";
 import type { NoteVault, SnapshotFile } from "../lib/snapshotLibrary";
@@ -213,7 +214,9 @@ class SnapshotRestoreModal extends Modal {
     }
 
     this.body.createDiv({ cls: "tj-snap-listlabel", text: "Snapshots in this vault" });
-    const list = this.body.createDiv({ cls: "tj-snap-list", attr: { role: "list" } });
+    // No role="list": its children are buttons, and a list of non-items is
+    // announced as an empty list. The label above names the group.
+    const list = this.body.createDiv({ cls: "tj-snap-list" });
     for (const file of this.files) {
       const chosen = file.path === this.selected?.path;
       const row = list.createEl("button", {
@@ -247,6 +250,12 @@ class SnapshotRestoreModal extends Modal {
     this.renderPreview(this.body);
   }
 
+  /** A file from a format older than this build — the case where "update" is absurd. */
+  private isOlderFormat(): boolean {
+    const version = this.verification?.version;
+    return typeof version === "number" && version < SNAPSHOT_VERSION;
+  }
+
   private renderPreview(parent: HTMLElement): void {
     if (this.unreadable) {
       parent.createEl("p", { cls: "tj-backup-error", text: `This snapshot could not be read (${this.unreadable}) — it may not be downloaded yet.` });
@@ -256,9 +265,12 @@ class SnapshotRestoreModal extends Modal {
     if (this.verification && !this.verification.ok) {
       parent.createEl("p", {
         cls: "tj-backup-error",
-        text: this.verification.state === "unsupported"
-          ? "This snapshot was made by a newer version of Tradebook. Update the plugin before restoring it."
-          : "This file is damaged, so it cannot be used. Pick another snapshot.",
+        text:
+          this.verification.state === "unsupported"
+            ? this.isOlderFormat()
+              ? "This snapshot was written by an older Tradebook that kept no way to check it. It is kept as a record and cannot be put back."
+              : "This snapshot was made by a newer version of Tradebook. Update the plugin before restoring it."
+            : "This file is damaged, so it cannot be used. Pick another snapshot.",
       });
       const details = parent.createDiv({ cls: "tj-snap-details" });
       for (const problem of this.verification.problems.slice(0, 4)) {
@@ -282,7 +294,7 @@ class SnapshotRestoreModal extends Modal {
     const meta: string[] = [`${plan.notes.length} note${plan.notes.length === 1 ? "" : "s"}`];
     if (this.selected?.bytes) meta.push(humanBytes(this.selected.bytes));
     if (plan.snapshot.vault) meta.push(`from “${plan.snapshot.vault}”`);
-    if (this.verification?.state === "unverified") meta.push("older format, no check to read");
+
     head.createDiv({ cls: "tj-snap-previewmeta", text: meta.join(" · ") });
 
     if (plan.remapped) {
@@ -454,6 +466,9 @@ class SnapshotRestoreModal extends Modal {
       const result = await applyRestore(this.adapter, plan, {
         settingsBefore: this.plugin.settings,
         useBackupText: this.replaceDiffers ? plan.differs : [],
+        // A missing note is created, never overwritten; a note being replaced is
+        // written through the Vault API so editors and the index see it.
+        createNote: vaultCreateOnlyWriter(this.plugin.app.vault as unknown as NoteVault),
         writeNote: vaultNoteWriter(this.plugin.app.vault as unknown as NoteVault),
       });
 

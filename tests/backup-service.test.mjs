@@ -400,3 +400,13 @@ test("the run's own bookkeeping is not a change to the journal", () => {
     journalFingerprint([{ path: "Tradebook/a.md", content: "edited\n" }], before, []),
   );
 });
+
+test("a weekly cadence waits seven days — the label is not a wish", () => {
+  const last = "2026-12-01T23:59:00.000Z";
+  assert.equal(shouldRunSnapshot(last, "2026-12-02T00:01:00.000Z", "daily", "weekly"), false, "one day later");
+  assert.equal(shouldRunSnapshot(last, "2026-12-07T09:00:00.000Z", "daily", "weekly"), false, "six days later");
+  assert.equal(shouldRunSnapshot(last, "2026-12-08T00:01:00.000Z", "daily", "weekly"), true, "seven days later");
+  // and daily is unchanged
+  assert.equal(shouldRunSnapshot(last, "2026-12-02T00:01:00.000Z", "daily", "daily"), true);
+  assert.equal(shouldRunSnapshot(last, "2026-12-01T23:59:30.000Z", "daily", "daily"), false, "same day");
+});
