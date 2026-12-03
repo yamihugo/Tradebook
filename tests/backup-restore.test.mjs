@@ -575,3 +575,54 @@ test("undo works when the snapshot came from a renamed journal folder", async ()
   assert.equal(undone.ok, true, undone.problems.join(" | "));
   assert.equal(files.has("Tradebook/2026/11/note.md"), false, "the note this restore created is gone");
 });
+
+test("a write that throws after writing part of the note removes our stub", async () => {
+  const { adapter, files } = memoryVault({});
+  const snapshot = snapshotWith([{ path: B, content: "wanted text\n" }]);
+  const planned = planRestore(snapshot, {}, { now: NOW });
+  const applied = await applyRestore(adapter, planned.plan, {
+    createNote: async (path, content) => {
+      files.set(path, content.slice(0, 5)); // a prefix of ours, then the disk fills
+      throw new Error("disk full");
+    },
+  });
+  assert.equal(applied.ok, false);
+  assert.equal(files.has(B), false, "our half-written note is not left looking like a note");
+});
+
+test("a file that is not ours is left alone, and the report says so", async () => {
+  const { adapter, files } = memoryVault({});
+  const snapshot = snapshotWith([{ path: B, content: "wanted text\n" }]);
+  const planned = planRestore(snapshot, {}, { now: NOW });
+  const applied = await applyRestore(adapter, planned.plan, {
+    createNote: async (path) => {
+      files.set(path, "the trader's own words\n");
+      throw new Error("File already exists.");
+    },
+  });
+  assert.equal(applied.ok, false);
+  assert.equal(files.get(B), "the trader's own words\n", "never deleted");
+  assert.match(applied.failed[0].problem, /left alone/);
+});
+
+test("the create path uses the create-only writer, not the overwriting one", async () => {
+  // The production overwriting writer would replace a note that Sync delivered in
+  // the gap, and report a successful restore. The engine must call `createNote`.
+  const { adapter, files } = memoryVault({});
+  const snapshot = snapshotWith([{ path: B, content: "from the snapshot\n" }]);
+  const planned = planRestore(snapshot, {}, { now: NOW });
+  const calls = [];
+  const applied = await applyRestore(adapter, planned.plan, {
+    writeNote: async (path, content) => {
+      calls.push(["write", path]);
+      files.set(path, content);
+    },
+    createNote: async (path, content) => {
+      calls.push(["create", path]);
+      if (files.has(path)) throw new Error("a note is already at this path");
+      files.set(path, content);
+    },
+  });
+  assert.equal(applied.ok, true, applied.failed.map((f) => f.problem).join(" | "));
+  assert.deepEqual(calls, [["create", B]], "a missing note is created, never written over");
+});

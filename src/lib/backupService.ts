@@ -480,7 +480,13 @@ function utcDay(date: Date): string {
 export function shouldRunSnapshot(
   lastRunIso: string | null | undefined,
   nowIso: Date | string,
-  trigger: "daily" | "manual"
+  trigger: "daily" | "manual",
+  /**
+   * How often the scheduled run is meant to happen. The engine says "weekly" for a
+   * big journal to keep the files small; if the label says weekly and the code
+   * still runs daily, the label is a lie with a friendly font.
+   */
+  cadence: "daily" | "weekly" = "daily"
 ): boolean {
   if (trigger === "manual") return true;
 
@@ -491,7 +497,12 @@ export function shouldRunSnapshot(
   const last = typeof lastRunIso === "string" && lastRunIso ? new Date(lastRunIso) : null;
   if (!last || Number.isNaN(last.getTime())) return true;
 
-  return utcDay(now) > utcDay(last);
+  // Whole days apart, counted on the date itself so a run at 23:59 and one at
+  // 00:01 are one day apart, not zero.
+  const days = Math.round(
+    (Date.parse(`${utcDay(now)}T00:00:00Z`) - Date.parse(`${utcDay(last)}T00:00:00Z`)) / 86_400_000
+  );
+  return cadence === "weekly" ? days >= 7 : days > 0;
 }
 
 // ---------------------------------------------------------------------------

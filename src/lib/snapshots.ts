@@ -19,9 +19,10 @@ import type { TradebookSettings } from "../main";
  *  - `notes`    — how many notes the array holds;
  *  - `noteChars`— the sum of every note's `content.length`.
  *
- * A file bearing a snapshot name either verifies or does not exist (design I1).
- * The one exception is a v1 file, which has no block to check: it is read as
- * "unverified, older format" and never as a v2 snapshot.
+ * A file bearing a snapshot name either verifies or is refused (design I1). A v1
+ * file has no block to check, so it is listed as a record and cannot be restored —
+ * "restore anyway" on a file nothing has checked is how a snapshot stops being
+ * evidence.
  *
  * This module is framework-free on purpose: it takes the five adapter calls it
  * needs and nothing else, so the write path can be tested against an in-memory
@@ -86,12 +87,14 @@ export interface TradebookSnapshot {
   integrity: SnapshotIntegrity;
 }
 
-export type SnapshotState = "verified" | "unverified" | "unreadable" | "damaged" | "unsupported" | "not-a-snapshot";
+export type SnapshotState = "verified" | "unreadable" | "damaged" | "unsupported" | "not-a-snapshot";
 
 export interface SnapshotVerification {
-  /** True when the file is safe to use: verified, or a v1 file with no block to check. */
+  /** True only when every check passed. Nothing else is restorable. */
   ok: boolean;
   state: SnapshotState;
+  /** The format version the file declares, when it declares one. */
+  version?: number;
   /** Every failed check, in the order they ran. */
   problems: string[];
   /** The first problem, for a one-line message. */
@@ -341,6 +344,7 @@ export function verifySnapshotText(raw: string): SnapshotVerification {
   const noteCount = notes.length;
   const chars = noteCharTotal(notes);
 
+  const declaredVersion = version;
   if (version < 2) {
     // v1 kept no block to check — no fingerprint, no byte count, no note count.
     // It is listed so the trader can see the file exists, and it is not restorable:
@@ -352,6 +356,7 @@ export function verifySnapshotText(raw: string): SnapshotVerification {
       problems: ["this copy was written by an older TradeBook that kept no way to check it, so it is listed but not restored"],
       problem: "this copy was written by an older TradeBook that kept no way to check it, so it is listed but not restored",
       bytes,
+      version: declaredVersion,
     };
   }
 
@@ -388,8 +393,15 @@ export function verifySnapshotText(raw: string): SnapshotVerification {
     problems.push(`incomplete: counts.trades says ${counts.trades}, the notes list holds ${noteCount}`);
   }
 
-  if (problems.length) return { ok: false, state: "damaged", problems, problem: problems[0], bytes };
-  return { ok: true, state: "verified", problems: [], bytes, snapshot: data as unknown as TradebookSnapshot };
+  if (problems.length) return { ok: false, state: "damaged", problems, problem: problems[0], bytes, version: declaredVersion };
+  return {
+    ok: true,
+    state: "verified",
+    problems: [],
+    bytes,
+    version: declaredVersion,
+    snapshot: data as unknown as TradebookSnapshot,
+  };
 }
 
 /** Read a file and verify it. A read failure is `unreadable`, never `damaged`. */

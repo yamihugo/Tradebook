@@ -235,6 +235,25 @@ export interface NoteVault {
  * adapter for its own files (the snapshot and the pre-restore record); only a
  * note goes through here.
  */
+/**
+ * `applyRestore`'s `createNote`: create, and refuse if anything is already there.
+ *
+ * The difference from `vaultNoteWriter` is the whole point: an overwriting writer
+ * turns the Sync race into a silent loss — the trader's note replaced by the
+ * snapshot's text and reported as a successful restore, and an undo would then
+ * delete it because the bytes match what we wrote.
+ */
+export function vaultCreateOnlyWriter(vault: NoteVault): (path: string, content: string) => Promise<void> {
+  return async (path, content) => {
+    if (vault.getAbstractFileByPath(path)) {
+      throw new Error("a note is already at this path");
+    }
+    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    if (parent && !vault.getAbstractFileByPath(parent)) await vault.createFolder(parent);
+    await vault.create(path, content);
+  };
+}
+
 export function vaultNoteWriter(vault: NoteVault): (path: string, content: string) => Promise<void> {
   return async (path, content) => {
     const existing = vault.getAbstractFileByPath(path);

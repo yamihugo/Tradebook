@@ -289,6 +289,10 @@ export function planRestore(
     problems.push("The backup has no version number. Nothing was changed.");
   } else if (version > 2) {
     problems.push(`That backup was made by a newer version (v${version}). Update TradeBook first.`);
+  } else if (version < 2) {
+    // v1 kept no fingerprint, byte count or note count. Refusing here too keeps the
+    // module's contract true for any caller, not only the screen.
+    problems.push("That snapshot was written by an older TradeBook that kept no way to check it. Nothing was changed.");
   }
 
   if (!plainObject(data.settings)) problems.push("The backup has no settings inside. Nothing was changed.");
@@ -549,6 +553,13 @@ export interface RestoreApplyOptions {
    * framework-free tests do.
    */
   writeNote?: (path: string, content: string) => Promise<void>;
+  /**
+   * How a MISSING note is created. The writer must fail if the path exists rather
+   * than replace it: between the plan's existence check and this call, Sync can
+   * deliver the trader's note, and an overwriting writer would replace it with the
+   * snapshot's text and report a successful restore.
+   */
+  createNote?: (path: string, content: string) => Promise<void>;
 }
 
 export interface RestoreFailure {
@@ -720,7 +731,14 @@ export async function applyRestore(
       continue;
     }
 
-    const outcome = await writeAndVerify(adapter, note.path, note.content, note.fingerprint, retries, options.writeNote);
+    const outcome = await writeAndVerify(
+      adapter,
+      note.path,
+      note.content,
+      note.fingerprint,
+      retries,
+      options.createNote ?? options.writeNote,
+    );
     if (outcome.ok) result.created.push(note.path);
     else {
       result.failed.push({ path: note.path, problem: outcome.problem, expected: note.fingerprint, got: outcome.got });
@@ -826,6 +844,8 @@ async function writeAndVerify(
 ): Promise<{ ok: true; wrote: true } | { ok: false; wrote: boolean; problem: string; got?: string; stop: boolean }> {
   const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   let lastGot = "";
+  /** True once any attempt got past its write call — bytes of ours may be on disk. */
+  let wroteAny = false;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -834,11 +854,31 @@ async function writeAndVerify(
       }
       if (writeNote) await writeNote(path, content);
       else await adapter.write(path, content);
+      wroteAny = true;
     } catch (err) {
-      // The write itself failed — a file that appeared between the existence check
-      // and this call, a permission problem, a full disk. Nothing of ours is on
-      // disk, and whatever IS at that path may be the user's (Sync delivered it).
-      return { ok: false, wrote: false, stop: false, problem: `the note could not be written (${messageOf(err)})` };
+      // A throw does not prove nothing landed: a retry can throw after an earlier
+      // attempt wrote, and a single write can throw after writing part of the
+      // text. Look at what is actually there.
+      let onDisk: string | null = null;
+      try {
+        onDisk = (await adapter.exists(path)) ? await adapter.read(path) : null;
+      } catch {
+        onDisk = null;
+      }
+      if (onDisk === null) {
+        // Nothing there: nothing to clean up.
+        return { ok: false, wrote: wroteAny, stop: false, problem: `the note could not be written (${messageOf(err)})` };
+      }
+      // Empty, or a prefix of what we were writing: this is our own half-write.
+      // Anything else arrived from somewhere else, and is not ours to remove.
+      const ours = onDisk === "" || content.startsWith(onDisk);
+      const suffix = ours ? "" : "; a different file appeared at this path and was left alone";
+      return {
+        ok: false,
+        wrote: ours || wroteAny,
+        stop: false,
+        problem: `the note could not be written (${messageOf(err)})${suffix}`,
+      };
     }
 
     let back: string;

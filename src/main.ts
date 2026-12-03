@@ -92,6 +92,7 @@ import {
 } from "./lib/backup";
 import { keepCopy, keepUnreadable, preUpdateName, shouldSnapshotBeforeUpdate, snapshotStamp } from "./lib/settingsSafety";
 import { describeLastRun, runSnapshot, shouldRunSnapshot } from "./lib/backupService";
+import { mergeSettingsDelta, settingsChangedElsewhere } from "./lib/settingsMerge";
 import { collectNoteReferencedPrintPaths } from "./lib/printReferences";
 import { setTypePrefs } from "./lib/accountTypes";
 import { setCurrencySymbol } from "./tz";
@@ -152,8 +153,10 @@ export interface TradebookSettings {
   /** Which plugin version last wrote this file — the trigger for the pre-update copy. */
   writtenByVersion?: string;
   // ---- Snapshots (the scheduled backup) ----
-  /** ISO 8601 instant of the last completed snapshot attempt. Also the
-   *  once-per-UTC-day key, so a failure is not retried on every reload. */
+  /** ISO 8601 instant of the last run that PRODUCED a snapshot, and the key for
+   *  the once-a-day (or once-a-week) rule. A failed or aborted run does not stamp
+   *  it, so the next launch tries again — the "nothing changed" rule still keeps
+   *  duplicate files out. */
   lastSnapshotAt?: string;
   /** The engine's own sentences about an incomplete copy, shown under the row. */
   lastSnapshotWarnings?: string[];
@@ -2488,12 +2491,17 @@ export default class TradebookPlugin extends Plugin {
       const produced = report.status === "written";
       if (produced) this.settings.lastSnapshotAt = at.toISOString();
       this.settings.snapshotCadence = report.cadence;
-      if (report.status !== "failed") this.settings.lastSnapshotSummary = describeLastRun(report);
+      // The summary always describes THIS run: keeping the previous run's "saved"
+      // sentence beside a failure produced "Snapshot saved: … The snapshot was not
+      // saved …" on the one row a trader reads to know whether their journal is
+      // being copied.
+      this.settings.lastSnapshotSummary = describeLastRun(report);
       // The engine computes the sentences that explain an incomplete copy — a note
       // open in an editor, a file it would not touch, a snapshot it left in place.
       // They were thrown away, which is how a note can be missing from every copy
       // and never mentioned.
-      this.settings.lastSnapshotWarnings = Array.isArray(report.warnings) ? [...report.warnings] : [];
+      this.settings.lastSnapshotWarnings =
+        report.status === "written" && Array.isArray(report.warnings) ? [...report.warnings] : [];
       await this.saveSettings();
     } catch (err) {
       // The engine already reports its own failures; reaching here means the
@@ -2510,7 +2518,8 @@ export default class TradebookPlugin extends Plugin {
    */
   async maybeRunDailySnapshot(): Promise<void> {
     try {
-      if (!shouldRunSnapshot(this.settings.lastSnapshotAt, new Date(), "daily")) return;
+      const cadence = this.settings.snapshotCadence === "weekly" ? "weekly" : "daily";
+      if (!shouldRunSnapshot(this.settings.lastSnapshotAt, new Date(), "daily", cadence)) return;
       await this.runSnapshotNow("daily");
     } catch (err) {
       console.error("[tradebook] daily snapshot failed:", err);
@@ -3366,6 +3375,9 @@ export default class TradebookPlugin extends Plugin {
     // known to be an object, so a string or an array cannot spill index keys
     // into the settings that get written out again.
     this.settings = Object.assign({}, DEFAULT_SETTINGS, isRecord(saved) ? saved : {});
+    // What this session loaded. A write compares the file on disk against this to
+    // tell "my change" from "another device's change".
+    this._settingsAsLoaded = JSON.stringify(isRecord(saved) ? saved : {});
     // A hand-edited or half-synced file can carry a scalar where an array belongs;
     // the migrations below push into these, so they are arrays before anything runs.
     if (!Array.isArray(this.settings.propAccounts)) this.settings.propAccounts = [];
@@ -3757,6 +3769,8 @@ export default class TradebookPlugin extends Plugin {
   private _settingsWriteActive = false;
   /** Another device changed the file while we were writing: reload when we stop. */
   private _settingsReloadPending = false;
+  /** The `data.json` this session last read or wrote, for the write-time merge. */
+  private _settingsAsLoaded = "";
 
   async saveSettings(): Promise<void> {
     setCurrencySymbol(this.settings.currency || "$");
@@ -3770,7 +3784,23 @@ export default class TradebookPlugin extends Plugin {
       .then(async () => {
         this._settingsWriteActive = true;
         try {
-          await this.saveData(JSON.parse(snapshot) as never);
+          // Read the file immediately before writing it. If another device changed
+          // it since this session loaded, keep their fields and write only ours —
+          // otherwise our whole-object save silently reverts their change.
+          let toWrite: Record<string, unknown> = JSON.parse(snapshot) as Record<string, unknown>;
+          if (this._settingsAsLoaded) {
+            try {
+              const disk = await this.loadData();
+              if (isRecord(disk) && settingsChangedElsewhere(disk, this._settingsAsLoaded)) {
+                toWrite = mergeSettingsDelta(disk, JSON.parse(this._settingsAsLoaded), toWrite);
+                this.settings = Object.assign({}, DEFAULT_SETTINGS, toWrite) as typeof this.settings;
+              }
+            } catch (err) {
+              console.error("[tradebook] could not read data.json before writing it", err);
+            }
+          }
+          await this.saveData(toWrite as never);
+          this._settingsAsLoaded = JSON.stringify(toWrite);
         } finally {
           this._settingsWriteActive = false;
           if (this._settingsReloadPending) {
@@ -3802,6 +3832,7 @@ export default class TradebookPlugin extends Plugin {
       if (!isRecord(saved)) return;
       const before = JSON.stringify(this.settings);
       this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+      this._settingsAsLoaded = JSON.stringify(saved);
       if (!Array.isArray(this.settings.propAccounts)) this.settings.propAccounts = [];
       if (!Array.isArray(this.settings.archivedAccounts)) this.settings.archivedAccounts = [];
       setCurrencySymbol(this.settings.currency || "$");
