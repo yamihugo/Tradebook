@@ -182,7 +182,15 @@ interface FolderListing {
   snapshots: FolderSnapshot[];
   /** Names that are neither snapshots nor in-flight temps (R4: never touched). */
   others: string[];
+  /** Our own pre-restore records, newest first. Ours, so never "left alone". */
+  manifests: Array<{ name: string; path: string }>;
 }
+
+/** The name `applyRestore` gives its own undo record. */
+const PRE_RESTORE_PREFIX = "pre-restore-";
+
+/** How many undo records to keep. Only the newest is offered in the screen. */
+const MANIFESTS_KEPT = 5;
 
 function baseName(path: string): string {
   const slash = path.lastIndexOf("/");
@@ -202,12 +210,21 @@ async function listFolder(adapter: SnapshotFolderStorage, folder: string): Promi
   const files = Array.isArray(listing?.files) ? listing.files : [];
   const snapshots: FolderSnapshot[] = [];
   const others: string[] = [];
+  const manifests: Array<{ name: string; path: string }> = [];
 
   for (const entry of files) {
     if (typeof entry !== "string" || !entry) continue;
     const name = baseName(entry);
     // A `.part` is an in-flight temp, not a file a user would see as a snapshot.
     if (name.endsWith(".part")) continue;
+    // A pre-restore record is written by this plugin (by a restore). Counting it
+    // as a foreign file told the trader "1 other file was left alone (not written
+    // by this version)" about our own file, and left it in their sync folder for
+    // ever.
+    if (name.startsWith(PRE_RESTORE_PREFIX) && name.endsWith(".json")) {
+      manifests.push({ name, path: entry });
+      continue;
+    }
     const takenAt = parseSnapshotName(name);
     if (!takenAt) {
       others.push(name);
@@ -226,7 +243,9 @@ async function listFolder(adapter: SnapshotFolderStorage, folder: string): Promi
   // Newest first. The name breaks a tie so "-2.json" (a second snapshot in the
   // same second) sorts after the first, and so two callers see one order.
   snapshots.sort((a, b) => b.takenAt.getTime() - a.takenAt.getTime() || compareStrings(b.name, a.name));
-  return { snapshots, others };
+  // Newest first by name: the stamp is fixed-width and sorts as text.
+  manifests.sort((a, b) => compareStrings(b.name, a.name));
+  return { snapshots, others, manifests };
 }
 
 // ---------------------------------------------------------------------------
@@ -701,6 +720,17 @@ export async function runSnapshot(deps: SnapshotRunDeps): Promise<SnapshotRunRep
       warnings: [...warnings, `The snapshot was saved, but the folder could not be read for clean-up: ${messageOf(error)}.`],
       ...cadenceOf(written.bytes, options),
     };
+  }
+
+  // ---- Our own undo records: keep the newest few, say nothing --------------
+  // They are ours, so they are not "left alone", and they are not forever: each
+  // one holds the whole settings object and every note's path.
+  for (const old of after.manifests.slice(MANIFESTS_KEPT)) {
+    try {
+      await deps.adapter.remove(old.path);
+    } catch (error) {
+      console.error(`[tradebook] could not remove an old pre-restore record (${old.name})`, error);
+    }
   }
 
   const entries: RetentionEntry[] = after.snapshots.map((file) => ({
