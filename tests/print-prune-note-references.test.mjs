@@ -306,3 +306,61 @@ test("Clear all also keeps a print a note references", async () => {
     assert.ok(existsSync(path.join(dir, notePath)), "the note itself is untouched");
   });
 });
+
+test("a path that already names the journal folder is not doubled", async () => {
+  // Seen on a real vault: the note stores "Tradebook/print-inbox/…", the collector
+  // added the root again, and the snapshot recorded "Tradebook/Tradebook/…". The
+  // restore screen then told the trader 21 images were missing. They were all there.
+  await withTempDir(async (dir) => {
+    const { app } = setupView(dir);
+    const image = "Tradebook/print-inbox/2026-11-06/shot.png";
+    await fsPromises.mkdir(path.dirname(path.join(dir, image)), { recursive: true });
+    await fsPromises.writeFile(path.join(dir, image), "png");
+
+    const notePath = "Tradebook/2026/11/trades/a.md";
+    await writeNote(dir, notePath, tradeNoteMarkdown({ date: PAST, screenshot: image }));
+
+    const found = await vq.collectNoteReferencedPrintPaths({ app, getTradesFolder: () => "Tradebook" });
+    assert.deepEqual([...found], [image], "exactly the real path, once");
+    assert.equal([...found].some((p) => p.startsWith("Tradebook/Tradebook/")), false, "no doubled folder");
+  });
+});
+
+test("a bare filename resolves beside the note, and a genuinely missing print is named once", async () => {
+  await withTempDir(async (dir) => {
+    const { app } = setupView(dir);
+    const notePath = "Tradebook/2026/11/trades/b.md";
+    const beside = "Tradebook/2026/11/trades/beside.png";
+    await fsPromises.mkdir(path.dirname(path.join(dir, beside)), { recursive: true });
+    await fsPromises.writeFile(path.join(dir, beside), "png");
+    await writeNote(dir, notePath, tradeNoteMarkdown({ date: PAST, screenshot: "beside.png" }));
+
+    const found = await vq.collectNoteReferencedPrintPaths({ app, getTradesFolder: () => "Tradebook" });
+    assert.deepEqual([...found], [beside], "the file next to the note, and nothing else");
+
+    const missing = "Tradebook/2026/11/trades/gone.png";
+    await writeNote(dir, "Tradebook/2026/11/trades/c.md", tradeNoteMarkdown({ date: PAST, screenshot: "gone.png" }));
+    const second = await vq.collectNoteReferencedPrintPaths({ app, getTradesFolder: () => "Tradebook" });
+    const gone = [...second].filter((p) => p.endsWith("gone.png"));
+    assert.equal(gone.length, 1, `one entry for a missing print, got ${JSON.stringify(gone)}`);
+    assert.ok(missing.endsWith(gone[0]), "and it is the path beside the note");
+  });
+});
+
+test("a bare filename found in the year's attachments folder is not called missing", async () => {
+  // The real vault case: the note says "… print 14.png", the file lives in
+  // Tradebook/2026/attachments/, and the restore screen listed it as missing.
+  await withTempDir(async (dir) => {
+    const { app } = setupView(dir);
+    const beside = `Tradebook/2026/attachments/20-10-2026 MNQ SHORT 0911 print 14.png`;
+    await fsPromises.mkdir(path.dirname(path.join(dir, beside)), { recursive: true });
+    await fsPromises.writeFile(path.join(dir, beside), "png");
+    await writeNote(dir, "Tradebook/2026/10/trades/20-10-2026 MNQ SHORT 0911.md", tradeNoteMarkdown({
+      date: "2026-10-20",
+      screenshot: "20-10-2026 MNQ SHORT 0911 print 14.png",
+    }));
+
+    const found = await vq.collectNoteReferencedPrintPaths({ app, getTradesFolder: () => "Tradebook" });
+    assert.deepEqual([...found], [beside], "the attachment in the year folder, once");
+  });
+});

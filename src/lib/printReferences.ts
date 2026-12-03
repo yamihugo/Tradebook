@@ -85,11 +85,41 @@ export function tradeReferencedPrintPaths(host: PrintReferenceHost, trade: Scree
       if (link) links.add(link);
     }
   }
+  const noteFolder = trade.id.includes("/") ? trade.id.slice(0, trade.id.lastIndexOf("/")) : "";
+  const exists = (path: string): boolean => {
+    try {
+      return !!host.app?.vault?.getAbstractFileByPath?.(path);
+    } catch {
+      return false;
+    }
+  };
+
   for (const link of links) {
     const target = tradeScreenshotTarget(link);
     if (target) {
-      paths.add(normalized(target));
-      if (root) paths.add(normalized(`${root}/${target}`));
+      const given = normalized(target);
+      const candidates = new Set<string>([given]);
+      // A note may already carry the journal folder ("Tradebook/print-inbox/…").
+      // Adding the root again produced "Tradebook/Tradebook/…" — a path nothing
+      // can ever be found at, reported back to the trader as a missing image.
+      if (root && !given.startsWith(`${normalized(root)}/`)) candidates.add(normalized(`${root}/${target}`));
+      if (noteFolder) candidates.add(normalized(`${noteFolder}/${target}`));
+      // A bare filename is also how older notes point at the year's attachment
+      // folder ("2026/attachments/…"). Not trying it reported a print that is
+      // sitting right there as missing.
+      if (!given.includes("/") && root) {
+        const year = /^(\d{4})-/.exec(trade.date || "")?.[1];
+        if (year) {
+          candidates.add(normalized(`${root}/${year}/attachments/${target}`));
+          candidates.add(normalized(`${root}/${year}/prints/${target}`));
+        }
+      }
+
+      // Keep the ones that are actually here. If none is, keep the literal path so
+      // a genuinely missing print is still named once, not three times.
+      const here = [...candidates].filter(exists);
+      if (here.length) for (const path of here) paths.add(path);
+      else paths.add(given);
     }
     const resolved = resolveTradeScreenshotFile(resolver, trade, link);
     if (resolved) paths.add(normalized(resolved.path));
