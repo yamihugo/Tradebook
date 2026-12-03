@@ -44,6 +44,7 @@ const modalStub = `
     constructor(app) {
       this.app = app;
       this.contentEl = document.createElement("div");
+    this.modalEl = document.createElement("div");
       document.body.appendChild(this.contentEl);
     }
     open() { void this.onOpen(); }
@@ -214,4 +215,20 @@ test("a snapshot whose notes are all still here says there is nothing to put bac
   assert.equal(go.disabled, true, "the button cannot be pressed when there is no change to make");
 
   [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")?.click();
+});
+
+test("the width is set on the modal box, not on its content", async () => {
+  // The bug the owner saw: the class was on the content, which was 720px inside a
+  // ~560px Obsidian modal — so every line was clipped at the right edge and the
+  // buttons sat off-screen. The class must be on the box that Obsidian sizes.
+  const modal = new screen.SnapshotRestoreModal({
+    settings: {},
+    getBackupFolder: () => "Tradebook/_tradebook/backups",
+    getTradesFolder: () => "Tradebook",
+    app: { vault: { adapter: { list: async () => ({ files: [] }), stat: async () => ({ size: 0 }) }, getFiles: () => [] } },
+  });
+  await modal.onOpen();
+  assert.ok(modal.modalEl.classList.contains("tj-snap-modal"), "the modal box carries the class");
+  assert.ok(modal.contentEl.classList.contains("tj-snap-content"), "the content is the scrolling part");
+  assert.equal(modal.contentEl.classList.contains("tj-snap-modal"), false, "and it does not size itself");
 });
