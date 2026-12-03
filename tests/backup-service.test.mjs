@@ -410,3 +410,29 @@ test("a weekly cadence waits seven days — the label is not a wish", () => {
   assert.equal(shouldRunSnapshot(last, "2026-12-02T00:01:00.000Z", "daily", "daily"), true);
   assert.equal(shouldRunSnapshot(last, "2026-12-01T23:59:30.000Z", "daily", "daily"), false, "same day");
 });
+
+test("our own pre-restore records are not foreign files, and they do not pile up", async () => {
+  const folder = memoryFolder();
+  // Seven undo records, as if the trader had restored seven times.
+  const names = [];
+  for (let i = 1; i <= 7; i++) {
+    const name = `pre-restore-2026-12-0${i}-1200${String(i).padStart(2, "0")}Z.json`;
+    names.push(name);
+    folder.files.set(`${FOLDER}/${name}`, JSON.stringify({ kind: "tradebook-pre-restore", version: 1, willCreate: [] }));
+  }
+  const notes = { "Tradebook/a.md": "hello\n" };
+
+  const report = await runSnapshot(makeDeps(folder, notes));
+
+  // Nothing may call our own file "left alone (not written by this version)".
+  assert.equal(
+    report.warnings.some((line) => /other file/i.test(line) && /left alone/i.test(line)),
+    false,
+    report.warnings.join(" | "),
+  );
+  // The newest five stay, the two oldest go.
+  const left = [...folder.files.keys()].filter((path) => path.includes("pre-restore-"));
+  assert.equal(left.length, 5, left.join(", "));
+  assert.ok(left.some((path) => path.endsWith(names[6])), "the newest record is kept");
+  assert.equal(left.some((path) => path.endsWith(names[0])), false, "the oldest is gone");
+});
