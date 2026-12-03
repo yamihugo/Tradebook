@@ -4,6 +4,13 @@ A short page for anyone — human or agent — who opens this repository. It is 
 a futures trading journal that keeps its data in the vault as plain notes, plus a `data.json` for
 settings and accounts.
 
+## Read this first
+
+`docs/UI-CONVENTIONS.md` holds the rules every change is measured against: Obsidian's plugin
+guidelines, WCAG 2.2 AA, and the interaction rules this product keeps (one page, one question; every
+sentence true of the code; "backup" means a file kept outside the vault). If a change breaks one of
+those rules, it is a defect.
+
 ## What you need
 
 - **Node 22** (the release workflow uses it; older versions may work but are not tested)
