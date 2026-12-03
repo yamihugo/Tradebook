@@ -368,14 +368,22 @@ test("Advanced shows Snapshots and Backup as two separate, plainly different thi
   assert.doesNotMatch(descOf(daily), /\bBackup paused\b/, "the in-vault copy is never called a backup");
   assert.match(descOf(daily), /Tradebook\/_tradebook\/backups/);
 
-  const putBack = row("Put notes back from a snapshot");
+  const putBack = row("Restore from a snapshot");
   assert.ok(putBack, "one press opens the restore screen");
   assert.match(descOf(putBack), /Latest: .*2026.* · 2 KB/);
 
   const save = row("Save a backup file");
   assert.ok(save, "the manual export is its own row");
   assert.equal(save.querySelector("button").textContent, "Save…");
-  assert.match(descOf(save), /written to the backup folder so you can copy it anywhere else/);
+  assert.match(descOf(save), /7 newest are kept/);
+
+  // One restore row, two buttons: the file, and the undo of that restore. The undo
+  // used to be a third peer row that claimed to undo "an import".
+  const restoreRow = row("Restore from a backup file");
+  assert.ok(restoreRow, "the file restore is one row");
+  const buttonLabels = [...restoreRow.querySelectorAll("button")].map((b) => b.textContent);
+  assert.deepEqual(buttonLabels, ["Choose file…", "Undo last restore"]);
+  assert.doesNotMatch(descOf(restoreRow), /before an import/, "it never pointed at a CSV import");
 
   assert.ok(row("Restore from a backup file"), "the file import is its own row");
 
@@ -386,11 +394,12 @@ test("Advanced shows Snapshots and Backup as two separate, plainly different thi
 
   const backupNote = [...tab.containerEl.querySelectorAll(".tj-set-note")]
     .map((el) => el.textContent)
-    .find((text) => /One file with your journal in it/.test(text));
+    .find((text) => /One file with your notes and settings/.test(text));
   // The button writes into this vault's backup folder. The group may say it is the
   // copy to keep elsewhere, and must say that it only counts once it is elsewhere.
   assert.match(backupNote, /only protects you once you copy it out of this vault/);
   assert.doesNotMatch(backupNote, /survives losing this vault/, "a file written inside the vault does not survive losing it");
+  assert.match(backupNote, /chart images stay in the vault/, "the file does not carry the prints, and says so");
 
   putBack.querySelector("button").click();
   assert.deepEqual(opened, [plugin], "the Restore… button opens the snapshots screen");

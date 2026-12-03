@@ -72,7 +72,9 @@ export class SnapshotRestoreModal extends Modal {
   private busy = false;
   private unreadable = "";
   private replaceDiffers = false;
-  private restoreSettings = true;
+  // Off by default: a button that says "Put my notes back" must not revert
+  // accounts and payouts as a side effect. The box is one click away.
+  private restoreSettings = false;
   private applied?: AppliedState;
   private undone?: UndoneState;
   private body!: HTMLElement;

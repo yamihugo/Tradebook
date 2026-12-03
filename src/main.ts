@@ -2638,7 +2638,12 @@ export default class TradebookPlugin extends Plugin {
     try {
       await this.app.vault.adapter.write(snapshot, JSON.stringify(this.settings, null, 2));
     } catch (err) {
-      console.error("[tradebook] could not write the pre-import snapshot", err);
+      // The row promises "your settings are saved as a safety copy first". If that
+      // copy cannot be written, the promise is false at the moment it matters, so
+      // the restore stops here with nothing changed.
+      throw new Error(
+        `Your settings could not be saved as a safety copy (${err instanceof Error ? err.message : String(err)}), so nothing was restored.`
+      );
     }
 
     // Replace, do not merge: a restore means "this is what my journal was".
@@ -2713,14 +2718,17 @@ export default class TradebookPlugin extends Plugin {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("that file is not a settings snapshot");
     }
-    // Snapshot the current settings first, so this restore is undoable too.
+    // Snapshot the current settings first, so this restore is undoable too. If it
+    // cannot be written, stop: an undo that does not exist is not an undo.
     try {
       await adapter.write(
         normalizePath(`${this.pluginDataDir()}/data.pre-import-${Date.now()}.json`),
         JSON.stringify(this.settings, null, 2)
       );
     } catch (err) {
-      console.error("[tradebook] could not snapshot before a settings restore", err);
+      throw new Error(
+        `Your settings could not be saved as a safety copy (${err instanceof Error ? err.message : String(err)}), so nothing was changed.`
+      );
     }
     this.settings = { ...DEFAULT_SETTINGS, ...(parsed as Partial<TradebookSettings>) };
     this.applyTypePrefs();

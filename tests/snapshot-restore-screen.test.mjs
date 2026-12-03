@@ -232,3 +232,19 @@ test("the width is set on the modal box, not on its content", async () => {
   assert.ok(modal.contentEl.classList.contains("tj-snap-content"), "the content is the scrolling part");
   assert.equal(modal.contentEl.classList.contains("tj-snap-modal"), false, "and it does not size itself");
 });
+
+test("'Put my notes back' does not touch accounts or payouts unless you ask", async () => {
+  // The checkbox defaulted to ON, so a button named "Put my notes back" also
+  // reverted accounts and payouts to the snapshot's state — a payout recorded after
+  // the snapshot would vanish from the journal.
+  const modal = new screen.SnapshotRestoreModal({
+    settings: {},
+    getBackupFolder: () => "Tradebook/_tradebook/backups",
+    getTradesFolder: () => "Tradebook",
+    app: { vault: { adapter: { list: async () => ({ files: [] }), stat: async () => ({ size: 0 }) }, getFiles: () => [] } },
+  });
+  await modal.onOpen();
+  const boxes = [...modal.contentEl.querySelectorAll("input[type=checkbox]")];
+  assert.equal(boxes.length, 0, "no snapshot chosen yet, so no options yet");
+  assert.equal(modal.restoreSettings, false, "the default is notes only");
+});
