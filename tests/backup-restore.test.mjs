@@ -646,3 +646,23 @@ test("a print that is genuinely gone is still named, once", async () => {
   assert.equal(planned.ok, true);
   assert.deepEqual(planned.plan.missingPrints, [gone]);
 });
+
+test("a bare filename in an older snapshot is found when exactly one file has it", async () => {
+  const name = "20-10-2026 MNQ SHORT 0911 print 14.png";
+  const real = `Tradebook/2026/attachments/${name}`;
+  const snapshot = snapshotWith([{ path: A, content: "same\n" }], { prints: [name] });
+  const planned = planRestore(snapshot, [{ path: A, content: "same\n" }, real], { now: NOW });
+  assert.deepEqual(planned.plan.missingPrints, [], "found by name");
+  assert.deepEqual(planned.plan.prints, [real]);
+});
+
+test("two files with the same name are not guessed between", async () => {
+  const name = "shot.png";
+  const snapshot = snapshotWith([{ path: A, content: "same\n" }], { prints: [name] });
+  const planned = planRestore(
+    snapshot,
+    [{ path: A, content: "same\n" }, `Tradebook/2026/a/${name}`, `Tradebook/2026/b/${name}`],
+    { now: NOW },
+  );
+  assert.deepEqual(planned.plan.missingPrints, [name], "ambiguous is reported, not guessed");
+});
