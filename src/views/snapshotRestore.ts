@@ -61,7 +61,7 @@ interface UndoneState {
   result: UndoResult;
 }
 
-class SnapshotRestoreModal extends Modal {
+export class SnapshotRestoreModal extends Modal {
   private files: SnapshotFile[] = [];
   private selected?: SnapshotFile;
   private verification?: SnapshotVerification;
@@ -83,7 +83,12 @@ class SnapshotRestoreModal extends Modal {
 
   async onOpen(): Promise<void> {
     const { contentEl } = this;
-    contentEl.addClass("tj-snap-modal");
+    // The width belongs to the modal box. Setting it on the content alone made the
+    // content wider than the box, so every line was clipped at the right edge and
+    // the buttons sat outside the visible area.
+    // `modalEl` is the box Obsidian sizes; a test host may not provide it.
+    this.modalEl?.addClass?.("tj-snap-modal");
+    contentEl.addClass("tj-snap-content");
     contentEl.createEl("h2", { text: "Restore from a snapshot" });
     this.body = contentEl.createDiv({ cls: "tj-snap-body" });
     await this.load();
