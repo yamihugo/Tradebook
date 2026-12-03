@@ -158,7 +158,7 @@ test("Settings shows the last run's sentence and the folder, and Snapshot now ta
     },
   };
   const tab = new SettingsTab({}, plugin);
-  tab.active = "advanced";
+  tab.active = "backup";
   dom.window.document.body.appendChild(tab.containerEl);
   tab.display();
 

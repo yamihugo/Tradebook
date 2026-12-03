@@ -347,7 +347,7 @@ test("Advanced shows Snapshots and Backup as two separate, plainly different thi
     },
   };
   const tab = new SettingsTab({}, plugin);
-  tab.active = "advanced";
+  tab.active = "backup";
   dom.window.document.body.appendChild(tab.containerEl);
   tab.display();
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -428,7 +428,7 @@ test("the row says the cadence the engine keeps, and names an incomplete copy", 
     },
   };
   const tab = new SettingsTab({}, plugin);
-  tab.active = "advanced";
+  tab.active = "backup";
   dom.window.document.body.appendChild(tab.containerEl);
   tab.display();
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -452,4 +452,36 @@ test("the row says the cadence the engine keeps, and names an incomplete copy", 
   assert.ok(tab.containerEl.querySelectorAll(".setting-item").length > 0, "the tab still renders");
 
   tab.containerEl.remove();
+});
+
+test("copies and repairs live on different pages", async () => {
+  // One page held three unrelated jobs (repair, copies, support) and a trader had to
+  // tell three restores apart. Snapshots and Backup sit together; Advanced is only
+  // "something looks wrong".
+  const { SettingsTab } = await bundleSettings();
+  const plugin = {
+    settings: { tradesFolder: "Tradebook" },
+    getBackupFolder: () => "Tradebook/_tradebook/backups",
+    runSnapshotNow: async () => {},
+    app: { vault: { adapter: { list: async () => ({ files: [] }), stat: async () => ({ size: 0 }) } } },
+  };
+
+  const backup = new SettingsTab({}, plugin);
+  backup.active = "backup";
+  dom.window.document.body.appendChild(backup.containerEl);
+  backup.display();
+  const backupGroups = [...backup.containerEl.querySelectorAll(".tj-set-group")].map((el) => el.textContent);
+  assert.deepEqual(backupGroups, ["Snapshots", "Backup"], "one page, two kinds of copy");
+
+  const advanced = new SettingsTab({}, plugin);
+  advanced.active = "advanced";
+  dom.window.document.body.appendChild(advanced.containerEl);
+  advanced.display();
+  const advancedGroups = [...advanced.containerEl.querySelectorAll(".tj-set-group")].map((el) => el.textContent);
+  assert.deepEqual(advancedGroups, ["Maintenance", "Diagnostics"], "nothing about copies here");
+  const advancedText = advanced.containerEl.textContent;
+  assert.doesNotMatch(advancedText, /Restore from a snapshot/, "the restore is not on this page");
+
+  backup.containerEl.remove();
+  advanced.containerEl.remove();
 });
