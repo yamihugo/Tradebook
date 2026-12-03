@@ -430,16 +430,27 @@ export function planRestore(
         if (typeof raw === "string") ignoredPrints.push(raw);
         continue;
       }
-      if (outsideProblem(raw, sourceRoot)) {
+      // A bare file name carries no folder, so there is nothing to be "outside";
+      // it is resolved against the vault below (one match only).
+      const bare = !raw.includes("/");
+      if (!bare && outsideProblem(raw, sourceRoot)) {
         ignoredPrints.push(raw);
         continue;
       }
-      const remapped = remap(raw, sourceRoot, root);
+      const remapped = bare ? raw : remap(raw, sourceRoot, root);
       // Snapshots written before the collector fix recorded paths with the journal
       // folder twice ("Tradebook/Tradebook/print-inbox/…"). Those files are here;
       // an older snapshot must not accuse the trader of missing images.
       const repaired = undoDoubledRoot(remapped, root);
-      const usable = present.has(remapped) ? remapped : present.has(repaired) ? repaired : remapped;
+      // A bare filename (older notes name a print without a folder) is resolved
+      // against the vault only when exactly one file carries that name — guessing
+      // between two same-named images would protect the wrong one.
+      const byName = !repaired.includes("/") ? uniqueBasename(present, repaired) : null;
+      const usable = present.has(remapped)
+        ? remapped
+        : present.has(repaired)
+          ? repaired
+          : byName ?? remapped;
       if (prints.includes(usable)) continue;
       prints.push(usable);
       if (!present.has(usable)) missingPrints.push(usable);
@@ -477,6 +488,18 @@ export function planRestore(
       conflictCopies,
     },
   };
+}
+
+/** The one vault path whose file name is exactly `name`, or null if none/several. */
+function uniqueBasename(present: ReadonlySet<string>, name: string): string | null {
+  const suffix = `/${name}`;
+  let found: string | null = null;
+  for (const path of present) {
+    if (!path.endsWith(suffix)) continue;
+    if (found) return null;
+    found = path;
+  }
+  return found;
 }
 
 /** "root/root/x" → "root/x", for snapshots written by the doubling collector. */
