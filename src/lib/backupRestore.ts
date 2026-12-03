@@ -435,9 +435,14 @@ export function planRestore(
         continue;
       }
       const remapped = remap(raw, sourceRoot, root);
-      if (prints.includes(remapped)) continue;
-      prints.push(remapped);
-      if (!present.has(remapped)) missingPrints.push(remapped);
+      // Snapshots written before the collector fix recorded paths with the journal
+      // folder twice ("Tradebook/Tradebook/print-inbox/…"). Those files are here;
+      // an older snapshot must not accuse the trader of missing images.
+      const repaired = undoDoubledRoot(remapped, root);
+      const usable = present.has(remapped) ? remapped : present.has(repaired) ? repaired : remapped;
+      if (prints.includes(usable)) continue;
+      prints.push(usable);
+      if (!present.has(usable)) missingPrints.push(usable);
     }
   }
 
@@ -472,6 +477,12 @@ export function planRestore(
       conflictCopies,
     },
   };
+}
+
+/** "root/root/x" → "root/x", for snapshots written by the doubling collector. */
+export function undoDoubledRoot(path: string, root: string): string {
+  const prefix = `${root}/${root}/`;
+  return path.startsWith(prefix) ? `${root}/${path.slice(prefix.length)}` : path;
 }
 
 function remap(path: string, from: string, to: string): string {

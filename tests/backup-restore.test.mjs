@@ -626,3 +626,23 @@ test("the create path uses the create-only writer, not the overwriting one", asy
   assert.equal(applied.ok, true, applied.failed.map((f) => f.problem).join(" | "));
   assert.deepEqual(calls, [["create", B]], "a missing note is created, never written over");
 });
+
+test("an older snapshot that recorded the folder twice does not accuse the trader of missing images", async () => {
+  // Real case: "Tradebook/Tradebook/print-inbox/…" in a snapshot written before the
+  // collector fix. The file is at "Tradebook/print-inbox/…" and always was.
+  const doubled = "Tradebook/Tradebook/print-inbox/2026-11-06/shot.png";
+  const real = "Tradebook/print-inbox/2026-11-06/shot.png";
+  const snapshot = snapshotWith([{ path: A, content: "same\n" }], { prints: [doubled] });
+  const planned = planRestore(snapshot, [{ path: A, content: "same\n" }, real], { now: NOW });
+  assert.equal(planned.ok, true, planned.problems?.join(" | "));
+  assert.deepEqual(planned.plan.missingPrints, [], "the image is here");
+  assert.deepEqual(planned.plan.prints, [real], "and the plan names the path that exists");
+});
+
+test("a print that is genuinely gone is still named, once", async () => {
+  const gone = "Tradebook/print-inbox/2026-11-06/gone.png";
+  const snapshot = snapshotWith([{ path: A, content: "same\n" }], { prints: [gone] });
+  const planned = planRestore(snapshot, [{ path: A, content: "same\n" }], { now: NOW });
+  assert.equal(planned.ok, true);
+  assert.deepEqual(planned.plan.missingPrints, [gone]);
+});
