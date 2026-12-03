@@ -1019,8 +1019,8 @@ export class SettingsTab extends PluginSettingTab {
     this.settingRow(
       containerEl,
       "file-pen",
-      "Fix file names",
-      "Rename every trade note (and its prints) to the current scheme: date · symbol · direction · time. You see the full list first — nothing moves until you confirm."
+      "Rename trade notes",
+      "Renames trade notes (and moves their chart images with them) to the current scheme: date, symbol, direction, entry time. The preview shows the first 80 — the rest are counted — and nothing moves until you confirm."
     ).addButton((b) => {
       b.setButtonText("Review…").onClick(async () => {
         b.setDisabled(true);
@@ -1035,11 +1035,26 @@ export class SettingsTab extends PluginSettingTab {
         b.setDisabled(false);
       });
     });
-    this.settingRow(containerEl, "refresh-cw", "Rebuild trade index", "Re-reads every trade note from scratch. Slower on a big journal, and the fix when a note was edited outside Tradebook.").addButton((b) =>
-      b.setButtonText("Rebuild").onClick(async () => {
-        this.plugin.clearTradeCache();
-        await this.plugin.reloadAllViews();
-        new Notice("Trade index rebuilt.");
+    this.settingRow(
+      containerEl,
+      "refresh-cw",
+      "Re-read the journal",
+      "Reads every trade note again from the file. Slower on a big journal. Use it when a note changed outside Tradebook and the numbers still look old."
+    ).addButton((b) =>
+      b.setButtonText("Re-read").onClick(async () => {
+        b.setDisabled(true);
+        b.setButtonText("Reading…");
+        try {
+          this.plugin.clearTradeCache();
+          await this.plugin.reloadAllViews();
+          new Notice("Journal re-read.");
+        } catch (err) {
+          console.error("[tradebook] re-read failed:", err);
+          new Notice("Could not re-read the journal — check the console.");
+        } finally {
+          b.setButtonText("Re-read");
+          b.setDisabled(false);
+        }
       })
     );
 
@@ -1076,7 +1091,7 @@ export class SettingsTab extends PluginSettingTab {
     const restoreRow = this.settingRow(
       containerEl,
       "history",
-      "Put notes back from a snapshot",
+      "Restore from a snapshot",
       "You see every note that changes before anything is written, and one press undoes the restore while the window is open."
     );
     restoreRow.addButton((b) => b.setButtonText("Restore…").onClick(() => openSnapshots(this.plugin)));
@@ -1085,19 +1100,29 @@ export class SettingsTab extends PluginSettingTab {
     this.groupLabel(containerEl, "Backup");
     containerEl.createEl("p", {
       cls: "tj-set-note",
-      // The button writes into this vault's backup folder; it cannot reach another
-      // drive by itself. Saying otherwise would be a promise a user can disprove
-      // by dragging one folder to the bin.
-      text: "One file with your journal in it, written to the backup folder below. It only protects you once you copy it out of this vault — to another drive, a cloud folder or a USB stick.",
+      // Says what is inside (notes and settings, not the chart images) and where it
+      // lands. A trader restoring on a new laptop must know the difference before
+      // they need it.
+      text: `One file with your notes and settings — chart images stay in the vault. It is written to ${this.plugin.getBackupFolder()} and only protects you once you copy it out of this vault: another drive, a cloud folder or a USB stick.`,
     });
-    this.settingRow(containerEl, "download", "Save a backup file", "One file with your settings, accounts, payouts and journal notes, written to the backup folder so you can copy it anywhere else.").addButton((b) =>
+    this.settingRow(
+      containerEl,
+      "download",
+      "Save a backup file",
+      "Notes and settings in one file, so you can copy it anywhere else. The 7 newest are kept; older ones are removed and named when that happens."
+    ).addButton((b) =>
       b.setButtonText("Save…").onClick(async () => {
         b.setDisabled(true);
         b.setButtonText("Writing…");
         try {
           const res = await this.plugin.exportEverything();
           const kb = Math.max(1, Math.round(res.bytes / 1024));
-          new Notice(`Backup saved: ${res.path} (${kb} KB · ${res.counts.trades} notes)`);
+          const removed = Array.isArray(res.pruned) ? res.pruned.length : 0;
+          // A file the trader asked for is never removed without being named.
+          new Notice(
+            `Backup saved: ${res.path} (${kb} KB · ${res.counts.trades} notes)` +
+              (removed ? ` · ${removed} older backup${removed === 1 ? "" : "s"} removed` : "")
+          );
         } catch (err) {
           console.error("[tradebook] backup failed", err);
           new Notice("Could not write the backup — check the console.");
@@ -1106,22 +1131,28 @@ export class SettingsTab extends PluginSettingTab {
         b.setDisabled(false);
       })
     );
-    this.settingRow(containerEl, "upload", "Restore from a backup file", "Shows what is inside the file before anything changes. Your current settings are saved as a safety copy first.").addButton((b) =>
-      b.setButtonText("Choose file…").onClick(() => this.pickBackupFile())
-    );
+    // One row, two buttons: the file you restore and the undo of that restore. As
+    // two peer rows they read as two more restores a trader has to tell apart.
     this.settingRow(
       containerEl,
-      "rotate-ccw",
-      "Restore previous settings",
-      "Puts back the settings (accounts, payouts, layouts, preferences) saved just before an import. Trade notes are left in the vault."
-    ).addButton((b) => b.setButtonText("Restore…").onClick(() => void openSettingsRestore(this.plugin)));
+      "upload",
+      "Restore from a backup file",
+      "Puts settings back and fills in notes your journal is missing — it never overwrites a note you have. Shows what is inside first, and saves your current settings as a safety copy; if that copy cannot be written, nothing is restored. Undo puts the settings from before the restore back."
+    )
+      .addButton((b) => b.setButtonText("Choose file…").onClick(() => this.pickBackupFile()))
+      .addButton((b) => b.setButtonText("Undo last restore").onClick(() => void openSettingsRestore(this.plugin)));
 
     this.groupLabel(containerEl, "Diagnostics");
     containerEl.createEl("p", {
       cls: "tj-set-note",
       text: "Versions, counts, the settings that shape the numbers, and the last error of this session. No note contents — copy it into a bug report, or attach the file.",
     });
-    this.settingRow(containerEl, "clipboard", "Copy or save diagnostics", "The same snapshot, two destinations: the clipboard to paste, or a .txt beside your backups to attach.").addButton((b) =>
+    this.settingRow(
+      containerEl,
+      "clipboard",
+      "Copy or save a report",
+      "The same report, two destinations: the clipboard to paste, or a .txt beside your backups to attach."
+    ).addButton((b) =>
       b.setButtonText("Copy").onClick(async () => {
         try {
           const text = await buildDiagnostics(this.plugin);
@@ -1134,7 +1165,7 @@ export class SettingsTab extends PluginSettingTab {
         }
       })
     ).addButton((b) =>
-      b.setButtonText("Save to vault").onClick(async () => {
+      b.setButtonText("Save report…").onClick(async () => {
         try {
           const res = await this.plugin.writeDiagnostics();
           new Notice(`Diagnostics written: ${res.path}`);
