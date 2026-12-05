@@ -15,7 +15,7 @@ import {
   type SettingsDeps,
   type SettingsRenderContext,
 } from "./settings/sections";
-import { SettingsAccordion } from "./settings/accordion";
+import { SettingsAccordion, findScroller } from "./settings/accordion";
 import wordmarkUrl from "../assets/brand/TradebookWordmark.png";
 
 /** External links shown on the settings home. */
@@ -41,6 +41,8 @@ export class SettingsTab extends PluginSettingTab {
   active = "root";
   /** The one open accordion card. Null on entry: every card starts closed. */
   private openCard: SettingsCardId | null = null;
+  /** The view rendered last, so a refresh can tell a re-render from a page change. */
+  private renderedActive: string | null = null;
 
   constructor(app: App, plugin: TradebookPlugin) {
     super(app, plugin);
@@ -55,6 +57,7 @@ export class SettingsTab extends PluginSettingTab {
   hide(): void {
     this.openCard = null;
     this.active = "root";
+    this.renderedActive = null;
   }
 
   getSettingDefinitions(): never[] {
@@ -68,6 +71,12 @@ export class SettingsTab extends PluginSettingTab {
 
   display(): void {
     const { containerEl } = this;
+    // `containerEl.empty()` collapses the scroller and clamps scrollTop to 0.
+    // A row-triggered refresh while a card is open should leave the reader
+    // where they were, so capture the position first — but only for a re-render
+    // of the same view; entering a different view starts at the top.
+    const scroller = findScroller(containerEl, true);
+    const keepScroll = this.renderedActive === this.active ? scroller?.scrollTop ?? 0 : 0;
     containerEl.empty();
     containerEl.addClass("tj-settings");
     containerEl.toggleClass("is-root", this.active === "root");
@@ -76,6 +85,8 @@ export class SettingsTab extends PluginSettingTab {
     } else {
       this.renderSection(containerEl);
     }
+    this.renderedActive = this.active;
+    if (scroller) scroller.scrollTop = keepScroll;
   }
 
   // ---------------------------------------------------------------- Root
