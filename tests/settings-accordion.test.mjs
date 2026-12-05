@@ -423,7 +423,9 @@ test("the header focus ring is painted inside the clipped card, not clipped by i
   assert.match(focusRule[0], /outline:\s*2px solid var\(--interactive-accent\)/);
   assert.match(focusRule[0], /outline-offset:\s*-\d+px/, "the ring is inset, so the card's overflow cannot clip it");
 
-  const cardRule = css.match(/\.tj-set-acc-item\s*\{[^}]*\}/s);
+  // Anchored at the start of a line: `.tj-set-acc > .tj-set-acc-item { … }` also
+  // contains the substring this pattern would otherwise match first.
+  const cardRule = css.match(/(?:^|\n)\.tj-set-acc-item\s*\{[^}]*\}/s);
   assert.ok(cardRule);
   assert.match(cardRule[0], /overflow:\s*hidden/, "the body is clipped, which is why the ring is inset");
 });
@@ -453,4 +455,16 @@ test("header text uses the host tokens and clears WCAG AA in light and dark", ()
   };
   assert.ok(contrast("#666666", "#ffffff") >= 4.5, "Light --text-muted on a white panel");
   assert.ok(contrast("#b3b3b3", "#1e1e1e") >= 4.5, "Dark --text-muted on the dark panel");
+});
+
+test("a settings header cannot be squeezed by the host's fixed button height", () => {
+  // Obsidian styles every <button> with a control height (~30 px). The accordion
+  // header carries a 34 px icon plus a name and a summary, so on vault-dev it
+  // rendered as a 24 px sliver with the icon cut in half. Measured against the
+  // host rule in Chromium: 30 px before, 62 px after.
+  const rules = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const head = rules.slice(rules.indexOf(".tj-set-acc-head {"), rules.indexOf(".tj-set-acc-head:hover"));
+  assert.match(head, /height:\s*auto\s*!important/, "the header refuses the host's fixed height");
+  assert.match(head, /min-height:\s*6\dpx/, "the header keeps room for a 34 px icon and two lines");
+  assert.match(rules, /\.tj-set-acc > \.tj-set-acc-item \{ flex: 0 0 auto; \}/, "a card may not shrink in a short pane");
 });

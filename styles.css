@@ -6259,6 +6259,9 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
    minmax(0, …) is required: a plain 0fr track keeps the content's minimum and
    the closed card never collapses. */
 .tj-set-acc { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 4px; }
+/* A flex column may shrink its children when the pane is shorter than the list;
+   a settings card must never be squeezed into a sliver. */
+.tj-set-acc > .tj-set-acc-item { flex: 0 0 auto; }
 .tj-set-acc-item {
   border: 1px solid var(--background-modifier-border);
   border-radius: 12px;
@@ -6275,6 +6278,13 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   gap: 12px;
   align-items: center;
   width: 100%;
+  /* The host styles every <button> with a fixed control height (~30px), which is
+     right for a button and wrong for a header that carries a name, a summary and
+     an icon. Without these two lines the six cards render as 24px slivers with
+     their icons cut off — seen in Obsidian 1.15.1, vault-dev, 2026-12-05. */
+  height: auto !important;
+  min-height: 62px;
+  flex: none;
   padding: 13px 14px;
   background: none !important;
   border: none !important;
