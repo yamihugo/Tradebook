@@ -8,7 +8,14 @@ import { openSettingsRestore } from "./views/settingsRestore";
 import { openSnapshots } from "./views/snapshotRestore";
 import { summariseBackup } from "./lib/backup";
 import { groupLabel } from "./settings/row";
-import { settingsSections, type SettingsDeps, type SettingsRenderContext } from "./settings/sections";
+import {
+  settingsSections,
+  settingsCards,
+  type SettingsCardId,
+  type SettingsDeps,
+  type SettingsRenderContext,
+} from "./settings/sections";
+import { SettingsAccordion } from "./settings/accordion";
 import wordmarkUrl from "../assets/brand/TradebookWordmark.png";
 
 /** External links shown on the settings home. */
@@ -32,10 +39,22 @@ const DISCORD_HANDLE = "@yamihugo29";
 export class SettingsTab extends PluginSettingTab {
   plugin: TradebookPlugin;
   active = "root";
+  /** The one open accordion card. Null on entry: every card starts closed. */
+  private openCard: SettingsCardId | null = null;
 
   constructor(app: App, plugin: TradebookPlugin) {
     super(app, plugin);
     this.plugin = plugin;
+  }
+
+  /**
+   * Closing the pane forgets the open card, so the next visit starts as the
+   * spec says it should: six headers, zero expanded. A refresh inside the
+   * pane keeps the card open (the row that was just changed stays in context).
+   */
+  hide(): void {
+    this.openCard = null;
+    this.active = "root";
   }
 
   getSettingDefinitions(): never[] {
@@ -70,37 +89,20 @@ export class SettingsTab extends PluginSettingTab {
       text: "Tradebook keeps your trades in your vault. Local, private, yours.",
     });
 
-    const list = containerEl.createDiv({ cls: "tj-set-list" });
-    for (const sec of settingsSections) {
-      const row = list.createDiv({
-        cls: "tj-set-item",
-        attr: {
-          role: "button",
-          tabindex: "0",
-          "aria-label": sec.title,
-          "aria-description": sec.summary(),
-        },
-      });
-      const icon = row.createDiv({ cls: "tj-set-item-icon" });
-      setIcon(icon, sec.icon);
-      const left = row.createDiv({ cls: "tj-set-item-left" });
-      left.createDiv({ cls: "tj-set-title", text: sec.title });
-      left.createDiv({ cls: "tj-set-desc", text: sec.summary() });
-      const chev = row.createDiv({ cls: "tj-set-chev" });
-      setIcon(chev, "chevron-right");
-      row.addEventListener("click", () => {
-        this.active = sec.id;
-        this.refresh();
-        this.containerEl.querySelector<HTMLButtonElement>(".tj-set-back")?.focus();
-      });
-      row.addEventListener("keydown", (event) => {
-        const key = (event as KeyboardEvent).key;
-        if (key !== "Enter" && key !== " " && key !== "Spacebar") return;
-        event.preventDefault();
-        row.click();
-      });
-    }
+    // Six cards, all closed on entry; the host bar remains the only navigation.
+    new SettingsAccordion(containerEl, settingsCards, this.renderContext(), {
+      openId: this.openCard,
+      onOpenChange: (id) => {
+        this.openCard = (id as SettingsCardId | null) ?? null;
+        containerEl.toggleClass("has-open", this.openCard !== null);
+      },
+    });
+    containerEl.toggleClass("has-open", this.openCard !== null);
     this.renderAbout(containerEl);
+    // Room at the end of the page so the LAST card can reach the middle. It
+    // lives after the support card, not between it and the list, so the
+    // accordion never opens a 38vh gap before the footer.
+    containerEl.createDiv({ cls: "tj-set-tail", attr: { "aria-hidden": "true" } });
   }
 
   /**
