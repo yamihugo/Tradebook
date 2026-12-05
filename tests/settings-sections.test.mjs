@@ -243,14 +243,16 @@ test("the six sections render the same rows the eight pages render today", async
   assert.equal(total, 27, "the move did not lose or duplicate a settings row");
 });
 
-test("the tab still opens the same eight pages, in the same order, with the same rows", async () => {
+test("the home shows the six cards, and every page still draws the rows it drew before", async () => {
   const p = plugin();
   const tab = new SettingsTab({}, p);
   dom.window.document.body.appendChild(tab.containerEl);
   tab.display();
 
-  const titles = [...tab.containerEl.querySelectorAll(".tj-set-title")].map((el) => el.textContent);
-  assert.deepEqual(titles, ["General", "Journal", "Appearance", "New trades", "Review", "Imports", "Backup", "Advanced"]);
+  const titles = [...tab.containerEl.querySelectorAll(".tj-set-acc-name")].map((el) => el.textContent);
+  assert.deepEqual(titles, ["You", "Your journal", "New trades", "Look", "Copies", "Advanced"]);
+  assert.equal(tab.containerEl.querySelectorAll(".tj-set-acc-item").length, 6, "one card per section");
+  assert.equal(tab.containerEl.querySelectorAll(".tj-set-acc-item.is-open").length, 0, "all closed on entry");
 
   const rowCounts = {};
   for (const id of ["general", "journal", "appearance", "newtrades", "review", "imports", "backup", "advanced"]) {
