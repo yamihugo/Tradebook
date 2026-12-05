@@ -1,0 +1,278 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { JSDOM } from "jsdom";
+import path from "node:path";
+
+/**
+ * The prefactor's contract: one module per section, one container that renders
+ * whatever list it is given, and not one row lost in the move.
+ *
+ * These checks pin the shape the five section cards depend on — the six card
+ * descriptors and the rows each owns — and the behaviour this card promises not
+ * to change: the tab still opens the same eight pages, in the same order, with
+ * the same number of rows on each.
+ */
+
+const root = path.resolve(import.meta.dirname, "..");
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { pretendToBeVisual: true });
+globalThis.document = dom.window.document;
+globalThis.window = dom.window;
+globalThis.HTMLElement = dom.window.HTMLElement;
+globalThis.KeyboardEvent = dom.window.KeyboardEvent;
+const proto = dom.window.HTMLElement.prototype;
+proto.createEl = function (tag, opts = {}) {
+  const el = this.ownerDocument.createElement(tag);
+  if (opts.cls) el.className = opts.cls;
+  if (opts.text !== undefined) el.textContent = opts.text;
+  for (const [key, value] of Object.entries(opts.attr ?? {})) {
+    if (value === true) el.setAttribute(key, "");
+    else if (value !== false && value !== undefined && value !== null) el.setAttribute(key, String(value));
+  }
+  this.appendChild(el);
+  return el;
+};
+proto.createDiv = function (opts = {}) { return this.createEl("div", opts); };
+proto.createSpan = function (opts = {}) { return this.createEl("span", opts); };
+proto.empty = function () { this.replaceChildren(); };
+proto.addClass = function (name) { this.classList.add(name); };
+proto.toggleClass = function (name, force) { this.classList.toggle(name, force); };
+proto.setAttr = function (name, value) { this.setAttribute(name, value); };
+proto.setText = function (text) { this.textContent = text; };
+proto.hasClass = function (name) { return this.classList.contains(name); };
+proto.setCssStyles = function () {};
+
+const settingStub = `
+export class Setting {
+  constructor(container) {
+    this.settingEl = document.createElement("div");
+    this.settingEl.className = "setting-item";
+    this.nameEl = document.createElement("div");
+    this.nameEl.className = "setting-item-name";
+    this.descEl = document.createElement("div");
+    this.descEl.className = "setting-item-description";
+    this.controlEl = document.createElement("div");
+    this.controlEl.className = "setting-item-control";
+    this.settingEl.append(this.nameEl, this.descEl, this.controlEl);
+    container.appendChild(this.settingEl);
+  }
+  setName(text) { this.nameEl.textContent = text; return this; }
+  setDesc(text) { this.descEl.textContent = text; return this; }
+  setHeading() { return this; }
+  addText(cb) {
+    const input = document.createElement("input");
+    this.controlEl.appendChild(input);
+    cb({ inputEl: input, setPlaceholder() { return this; }, setValue(v) { input.value = v; return this; }, onChange() { return this; } });
+    return this;
+  }
+  addToggle(cb) {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    this.controlEl.appendChild(input);
+    cb({ setValue(v) { input.checked = !!v; return this; }, onChange() { return this; } });
+    return this;
+  }
+  addButton(cb) {
+    const el = document.createElement("button");
+    const api = {
+      setButtonText(text) { el.textContent = text; return api; },
+      setDisabled(value) { el.disabled = value; return api; },
+      setWarning() { return api; },
+      setCta() { return api; },
+      onClick(fn) { el.addEventListener("click", () => void fn()); return api; },
+    };
+    cb(api);
+    this.controlEl.appendChild(el);
+    return this;
+  }
+}
+`;
+
+const stubs = {
+  "./tz": "export const TIMEZONE_OPTIONS = []; export const detectSystemZone = () => 'UTC';",
+  "../tz": "export const TIMEZONE_OPTIONS = []; export const detectSystemZone = () => 'UTC';",
+  "./lib/brandIcons": "export const BRAND_MARKS = {}; export const appendBrandMark = () => {};",
+  "./views/renamePreview": "export const openRenamePreview = async () => {};",
+  "./views/backupRestore": "export const openBackupSummary = () => {};",
+  "./views/settingsRestore": "export const openSettingsRestore = () => {};",
+  "./views/snapshotRestore": "export const openSnapshots = () => {};",
+  "./lib/diagnostics": "export const buildDiagnostics = async () => '';",
+  "./lib/backup": "export const summariseBackup = () => ({ ok: true });",
+  "../lib/backup": "export const summariseBackup = () => ({ ok: true });",
+  "./lib/numeric": "export const freeNumeric = () => {};",
+  "../lib/numeric": "export const freeNumeric = () => {};",
+  "./lib/dropdown": "export const mountDropdown = () => {};",
+  "../lib/dropdown": "export const mountDropdown = () => {};",
+  "./lib/tags": "export const MISTAKE_GROUPS = []; export const PSYCHOLOGY_TAGS = []; export const libraryFor = () => []; export const reviewOptions = () => [];",
+  "../lib/tags": "export const MISTAKE_GROUPS = []; export const PSYCHOLOGY_TAGS = []; export const libraryFor = () => []; export const reviewOptions = () => [];",
+  "./futures": "export const CORE_INSTRUMENTS = []; export const CORE_SYMBOLS = []; export const contractLabel = () => ''; export const futuresSpec = () => ({ pointValue: 1 }); export const DEFAULT_ACCOUNT_RULES = [];",
+  "../futures": "export const CORE_INSTRUMENTS = []; export const CORE_SYMBOLS = []; export const contractLabel = () => ''; export const futuresSpec = () => ({ pointValue: 1 }); export const DEFAULT_ACCOUNT_RULES = [];",
+  "./lib/accountTypes": "export const typeColor = () => ''; export const typeLabel = () => '';",
+  "../lib/accountTypes": "export const typeColor = () => ''; export const typeLabel = () => '';",
+  "./lib/snapshotLibrary": "export const humanBytes = () => ''; export const listSnapshotFiles = async () => []; export const snapshotWhenSentence = () => ''; export const storedRunSentence = () => 'No snapshot yet.';",
+  "../lib/snapshotLibrary": "export const humanBytes = () => ''; export const listSnapshotFiles = async () => []; export const snapshotWhenSentence = () => ''; export const storedRunSentence = () => 'No snapshot yet.';",
+};
+
+const result = await build({
+  entryPoints: [path.join(root, "src/settings.ts")],
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  loader: { ".png": "dataurl" },
+  write: false,
+  plugins: [{
+    name: "settings-sections-host",
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, (args) => {
+        if (args.path === "obsidian") return { path: "obsidian", namespace: "sections" };
+        if (stubs[args.path]) return { path: args.path, namespace: "sections" };
+        return null;
+      });
+      build.onLoad({ filter: /.*/, namespace: "sections" }, (args) => ({
+        contents: args.path === "obsidian"
+          ? `
+            export class App {}
+            export class Notice { constructor() {} }
+            export class PluginSettingTab { constructor(app, plugin) { this.app = app; this.plugin = plugin; this.containerEl = document.createElement('div'); } }
+            export const setIcon = () => {};
+            ${settingStub}
+          `
+          : stubs[args.path],
+        loader: "js",
+      }));
+    },
+  }],
+});
+const output = result.outputFiles.find((file) => file.path.endsWith("settings.js")) ?? result.outputFiles[0];
+const { SettingsTab, settingsCards } = await import(`data:text/javascript;base64,${Buffer.from(output.text).toString("base64")}`);
+
+function plugin() {
+  const settings = {
+    journalName: "Alex",
+    currency: "$",
+    dateFormat: "YYYY-MM-DD",
+    use24HourTime: false,
+    showSeconds: false,
+    weekStart: "monday",
+    tradesFolder: "Tradebook",
+    timeZone: "UTC",
+    importZone: "",
+    openHomeOnStartup: false,
+    tabBehavior: "replace",
+    defaultPeriod: "all",
+    animations: true,
+    privacyMode: false,
+    showWeekends: false,
+    defaultSymbol: "",
+    defaultRisk: 200,
+    reentryWindowMinutes: 15,
+    defaultRiskBySymbol: {},
+    accountMappings: {},
+    accountRules: [],
+    propAccounts: [],
+    reviewOptions: {},
+    lastSnapshotSummary: "",
+    snapshotCadence: "daily",
+  };
+  return {
+    manifest: { version: "1.1.2" },
+    settings,
+    saveSettings: async () => {},
+    reloadAllViews: async () => {},
+    restoreHomeFoundation: () => {},
+    loadTrades: async () => [],
+    getAccountRules: () => [],
+    mappedAccount: () => null,
+    resolveAccountType: () => "unknown",
+    getBackupFolder: () => "Tradebook/_tradebook/backups",
+    runSnapshotNow: async () => {},
+    exportEverything: async () => ({ bytes: 1024, path: "Tradebook/_tradebook/backups/x.json", pruned: [], counts: { trades: 0 } }),
+    writeDiagnostics: async () => ({ path: "Tradebook/_tradebook/backups/report.txt" }),
+    clearTradeCache: () => {},
+    app: { vault: { adapter: { list: async () => ({ files: [] }), stat: async () => ({ size: 0 }) } } },
+  };
+}
+
+function context(p) {
+  return {
+    plugin: p,
+    refresh: () => {},
+    deps: {
+      openRenamePreview: async () => {},
+      openBackupSummary: () => {},
+      openSettingsRestore: () => {},
+      openSnapshots: () => {},
+      buildDiagnostics: async () => "",
+      summariseBackup: () => ({ ok: true }),
+    },
+  };
+}
+
+test("the six section cards are there, in the order the redesign names them", () => {
+  assert.deepEqual(
+    settingsCards.map((card) => card.id),
+    ["you", "journal", "newTrades", "look", "copies", "advanced"],
+  );
+  assert.deepEqual(
+    settingsCards.map((card) => card.title),
+    ["You", "Your journal", "New trades", "Look", "Copies", "Advanced"],
+  );
+  for (const card of settingsCards) {
+    assert.equal(typeof card.summary, "function", `${card.id} has a summary`);
+    assert.equal(typeof card.value, "function", `${card.id} has a value`);
+    assert.equal(typeof card.rows, "function", `${card.id} renders rows`);
+    assert.ok(card.summary().length > 0, `${card.id} says what it governs`);
+    assert.ok(card.sections.length > 0, `${card.id} owns at least one page`);
+  }
+});
+
+test("the six sections render the same rows the eight pages render today", async () => {
+  const p = plugin();
+  const ctx = context(p);
+  const expected = { you: 6, journal: 6, newTrades: 2, look: 4, copies: 4, advanced: 5 };
+  const counts = {};
+  for (const card of settingsCards) {
+    const host = document.createElement("div");
+    card.rows(ctx, host);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    counts[card.id] = host.querySelectorAll(".tj-set-opt").length;
+  }
+  assert.deepEqual(counts, expected, "every card owns its rows");
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  assert.equal(total, 27, "the move did not lose or duplicate a settings row");
+});
+
+test("the tab still opens the same eight pages, in the same order, with the same rows", async () => {
+  const p = plugin();
+  const tab = new SettingsTab({}, p);
+  dom.window.document.body.appendChild(tab.containerEl);
+  tab.display();
+
+  const titles = [...tab.containerEl.querySelectorAll(".tj-set-title")].map((el) => el.textContent);
+  assert.deepEqual(titles, ["General", "Journal", "Appearance", "New trades", "Review", "Imports", "Backup", "Advanced"]);
+
+  const rowCounts = {};
+  for (const id of ["general", "journal", "appearance", "newtrades", "review", "imports", "backup", "advanced"]) {
+    tab.active = id;
+    tab.containerEl.empty();
+    tab.display();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    rowCounts[id] = tab.containerEl.querySelectorAll(".tj-set-opt").length;
+  }
+  assert.deepEqual(rowCounts, {
+    general: 6,
+    journal: 6,
+    appearance: 4,
+    newtrades: 2,
+    review: 2,
+    imports: 0,
+    backup: 4,
+    advanced: 3,
+  });
+  const total = Object.values(rowCounts).reduce((sum, n) => sum + n, 0);
+  assert.equal(total, 27, "the page render still draws the rows it drew before the split");
+
+  tab.containerEl.remove();
+  dom.window.close();
+});
