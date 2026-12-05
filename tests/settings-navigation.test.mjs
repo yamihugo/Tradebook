@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { test } from "node:test";
 
 const settingsPath = new URL("../src/settings.ts", import.meta.url).pathname;
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-const settingsSource = readFileSync(new URL("../src/settings.ts", import.meta.url), "utf8");
+const settingsSource = [
+  readFileSync(new URL("../src/settings.ts", import.meta.url), "utf8"),
+  ...readdirSync(new URL("../src/settings/", import.meta.url))
+    .filter((file) => file.endsWith(".ts"))
+    .sort()
+    .map((file) => readFileSync(new URL(`../src/settings/${file}`, import.meta.url), "utf8")),
+].join("\n");
 const stubModules = {
   "./tz": "export const TIMEZONE_OPTIONS = []; export const detectSystemZone = () => 'UTC';",
   "./lib/brandIcons": "export const BRAND_MARKS = {}; export const appendBrandMark = () => {};",
