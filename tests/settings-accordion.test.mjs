@@ -377,6 +377,20 @@ test("a card taller than the pane puts its header 8 px below the top", () => {
   assert.equal(pane.scrollTop + 8, 500, "the header sits 8 px from the top of the pane");
 });
 
+test("a refresh inside the pane keeps the reader's place, with the card still open", () => {
+  const { tab, pane } = mount({ reducedMotion: true });
+  const item = card(tab, "you");
+  setCardGeometry(item, { top: 500, innerHeight: 300 });
+  header(tab, "you").click();
+  assert.equal(pane.scrollTop, 297);
+
+  // A row calls ctx.refresh(); display() empties the container, which clamps
+  // scrollTop to 0 in Obsidian. The shell must put the reader back.
+  tab.display();
+  assert.equal(pane.scrollTop, 297, "the pane does not jump to the top");
+  assert.equal(header(tab, "you").getAttribute("aria-expanded"), "true", "the open card survives the refresh");
+});
+
 test("reduced motion sets scrollTop synchronously and turns the height transition off", () => {
   const { tab, pane } = mount({ reducedMotion: true });
   const item = card(tab, "you");
@@ -397,6 +411,28 @@ test("the motion contract is grid-template-rows minmax(0, 0fr) → minmax(0, 1fr
   assert.match(css, /\.tj-set-acc-item\.is-open \.tj-set-acc-panel \{ grid-template-rows: minmax\(0, 1fr\)/);
   assert.match(css, /transition: grid-template-rows 280ms cubic-bezier\(0\.2, 0\.7, 0\.2, 1\)/);
   assert.match(css, /\.tj-set-acc-item\.is-open \{[^}]*border-color: color-mix\(in srgb, var\(--interactive-accent\) 45%/);
+});
+
+test("the header focus ring is painted inside the clipped card, not clipped by it", () => {
+  // The card is `overflow: hidden` so its body can animate shut. A focus ring
+  // outside the header's border box is clipped away — invisible in Chromium on
+  // a closed card. The ring must sit inside the header (negative outline-offset)
+  // so the indicator actually paints (WCAG 2.4.7).
+  const focusRule = css.match(/\.tj-set-acc-head:focus-visible\s*\{[^}]*\}/s);
+  assert.ok(focusRule, "the header has a keyboard-focus rule");
+  assert.match(focusRule[0], /outline:\s*2px solid var\(--interactive-accent\)/);
+  assert.match(focusRule[0], /outline-offset:\s*-\d+px/, "the ring is inset, so the card's overflow cannot clip it");
+
+  const cardRule = css.match(/\.tj-set-acc-item\s*\{[^}]*\}/s);
+  assert.ok(cardRule);
+  assert.match(cardRule[0], /overflow:\s*hidden/, "the body is clipped, which is why the ring is inset");
+});
+
+test("the settings page opts out of browser scroll anchoring", () => {
+  // Chrome re-adjusts the scroll after the rAF centring run when a tall card
+  // opens below the viewport; the accordion owns that position, so anchoring
+  // must be off for the page.
+  assert.match(css, /\.tj-settings\s*\{[^}]*overflow-anchor:\s*none/s);
 });
 
 test("header text uses the host tokens and clears WCAG AA in light and dark", () => {

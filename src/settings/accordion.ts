@@ -307,9 +307,9 @@ export class SettingsAccordion {
 }
 
 /** The nearest scrollable ancestor: Obsidian's settings pane, or a test harness. */
-function findScroller(from: HTMLElement): HTMLElement | null {
+export function findScroller(from: HTMLElement, includeSelf = false): HTMLElement | null {
   const win = from.ownerDocument.defaultView;
-  let el: HTMLElement | null = from.parentElement;
+  let el: HTMLElement | null = includeSelf ? from : from.parentElement;
   while (el) {
     const overflow = win?.getComputedStyle(el).overflowY ?? "";
     if ((overflow === "auto" || overflow === "scroll") && el.clientHeight > 0) return el;

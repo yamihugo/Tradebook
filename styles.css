@@ -6249,6 +6249,11 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   cursor: pointer;
 }
 .tj-set-list .tj-set-item:last-child { border-bottom: none; }
+/* Chrome's scroll anchoring would re-adjust the centring scroll after the rAF
+   run ends (a taller card opening below the viewport is the trigger). The
+   accordion owns the scroll position while it animates, so exclude the whole
+   settings page from anchor selection. */
+.tj-settings { overflow-anchor: none; }
 /* Settings — the accordion (six cards, all closed on entry). The card body is
    a grid row so it can animate 0fr → 1fr without JS measuring heights.
    minmax(0, …) is required: a plain 0fr track keeps the content's minimum and
@@ -6280,9 +6285,13 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   cursor: pointer;
 }
 .tj-set-acc-head:hover { background: var(--background-modifier-hover) !important; }
+/* The card clips its body (`overflow: hidden`), so a ring outside the header's
+   border box is clipped away — especially on entry, when a closed card is just
+   the header. Paint the ring *inside* the header instead: it stays visible in
+   Chromium and still marks the control, not only the card. */
 .tj-set-acc-head:focus-visible {
   outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 .tj-set-acc-ico {
   display: flex; align-items: center; justify-content: center;
