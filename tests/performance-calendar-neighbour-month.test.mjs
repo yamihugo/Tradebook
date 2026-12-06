@@ -91,8 +91,17 @@ test("a neighbouring month's day that traded keeps its result, faded", () => {
 test("one week quotes one number, whichever month it is seen from", () => {
   const december = mount("2026-12-01").host;
   assert.equal(december.querySelector(".tj-pcal-wk .tj-pcal-wkpnl")?.textContent, "+$828");
+  // The row's week is the week of the year, and the same in both months.
+  assert.deepEqual(
+    [...december.querySelectorAll(".tj-pcal-wknum")].map((n) => n.textContent),
+    ["49", "50", "51", "52", "53"]
+  );
 
   const november = mount("2026-11-01").host;
+  assert.deepEqual(
+    [...november.querySelectorAll(".tj-pcal-wknum")].map((n) => n.textContent),
+    ["44", "45", "46", "47", "48", "49"]
+  );
   const weekTotals = [...november.querySelectorAll(".tj-pcal-wkpnl")].map((n) => n.textContent);
   assert.equal(weekTotals.at(-1), "+$828");
   assert.equal(cellFor(november, "1").querySelector(".tj-pcal-val")?.textContent, "+$256");

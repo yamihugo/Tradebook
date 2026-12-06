@@ -9,8 +9,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 ### Changed
 
 - Home: the calendar shows a neighbouring month's day when it traded — faded, with its
-  result, a hover card and a click through to that day — and the week column now totals the
+  result, a hover card and a click through to that day — and the week column totals the
   whole row, so the week that crosses a month boundary reads one number in both months.
+  The week column now numbers the week of the year (49, 50…) instead of counting weeks
+  inside the month, so the same week is not "week 5" in one month and "week 1" in the next.
   An empty day now answers "No trades" instead of nothing, and a day cell opens from the
   keyboard with its date and result read out.
 

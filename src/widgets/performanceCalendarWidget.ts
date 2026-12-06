@@ -13,6 +13,22 @@ import type { FinancialSummary } from "../lib/money";
 const WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
+/**
+ * The number of the ISO week a day falls in (1–53).
+ *
+ * Week 1 is the week that holds the year's first Thursday, so a week carries one
+ * number for all of it — including the week that straddles a month boundary,
+ * which the month grid used to number twice (WEEK 5 in November, WEEK 1 in
+ * December, for the same Monday-to-Friday).
+ */
+function isoWeekNumber(date: Date): number {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const weekday = d.getUTCDay() || 7; // Sunday is 7 in ISO numbering
+  d.setUTCDate(d.getUTCDate() + 4 - weekday); // the Thursday of this week
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
+}
+
 export interface PerfCalOpts {
   /**
    * Who is in, what a day is and what Net means: the view's shared financial
@@ -159,21 +175,9 @@ export class PerformanceCalendarWidget {
     const tm = today ? Number(today[2]) - 1 : new Date().getMonth();
     const td = today ? Number(today[3]) : new Date().getDate();
 
-    let rowsBefore = 0;
-    for (let r = 0; r < weeks; r++) {
-      let has = false;
-      for (let c = 0; c < cols; c++) {
-        const dn = r * 7 + c + 1 - lead;
-        if (dn >= 1 && dn <= daysInMonth) { has = true; break; }
-      }
-      if (has) break;
-      rowsBefore++;
-    }
-
     for (let w = 0; w < weeks; w++) {
       let weekPnl = 0;
       let weekHasData = false;
-      let weekHasMonth = false;
 
       for (let c = 0; c < cols; c++) {
         const dayNum = w * 7 + c + 1 - lead;
@@ -210,7 +214,6 @@ export class PerformanceCalendarWidget {
         });
 
         if (inMonth) {
-          weekHasMonth = true;
           if (ty === this.year && tm === this.month && td === dayNum) cell.addClass("today");
         }
 
@@ -236,10 +239,15 @@ export class PerformanceCalendarWidget {
         }
       }
 
-      // Week column — the label, and the whole row's Net result. The row is the
-      // week, so it adds up whatever month the days in it belong to.
+      // Week column — the week's number in the year, and the whole row's Net
+      // result. The row is the week, so it adds up whatever month the days in it
+      // belong to, and it is numbered the same way from either month.
       const wk = grid.createDiv({ cls: "tj-pcal-wk" });
-      if (weekHasMonth) wk.createDiv({ cls: "tj-pcal-wknum", text: String(w - rowsBefore + 1) });
+      const mondayDay = w * 7 + order.indexOf("MON") + 1 - lead;
+      wk.createDiv({
+        cls: "tj-pcal-wknum",
+        text: String(isoWeekNumber(new Date(this.year, this.month, mondayDay))),
+      });
       if (weekHasData) {
         const tone = weekPnl > 0 ? "tj-pos" : weekPnl < 0 ? "tj-neg" : "";
         wk.createDiv({ cls: "tj-pcal-wkpnl " + tone, text: fmtMoneyTier(weekPnl) });
