@@ -78,6 +78,18 @@ export function profitFactor(trades: Trade[]): number {
   return losses > 0 ? gains / losses : gains > 0 ? Infinity : 0;
 }
 
+/**
+ * How a profit factor is shown. `Infinity` means every result was a win — a real
+ * answer, shown as ∞. `0` means there was nothing to divide: no losing result and
+ * no winning one either, so there is no ratio, and a dash is the honest answer.
+ * One formatter, because a brand-new account used to read ∞ on its card and —
+ * on its own page.
+ */
+export function fmtProfitFactor(value: number): string {
+  if (Number.isFinite(value)) return value.toFixed(2);
+  return value > 0 ? "∞" : "—";
+}
+
 /** Gross profit factor: classify and sum the same pre-cost results. */
 export function grossProfitFactor(trades: Trade[]): number {
   const results = scoped(trades).map((trade) => trade.pnl);
@@ -347,7 +359,11 @@ export function isEligibleFinancialLeg(trade: Trade): boolean {
     !finiteMoney(fill.qty) || fill.qty <= 0 || !finiteMoney(fill.price)
   )) return false;
   const fills = fillSet(trade);
-  if (fills.explicit) return fills.exits.length > 0 && fills.openQty === 0;
+  // A partially closed position has realized money on the contracts that left,
+  // so it belongs in the population: refusing it dropped a real result from Net
+  // while the trade sat in the table. Only a ledger with no exit at all has
+  // nothing to count.
+  if (fills.explicit) return fills.exits.length > 0;
   return (finiteMoney(trade.exitPrice) && trade.exitPrice > 0) || validClock(trade.exitTime);
 }
 

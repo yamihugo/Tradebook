@@ -32,6 +32,7 @@ import { sessionOf } from "../lib/sessions";
 import { mountAutocomplete, mountDropdown, type AutocompleteItem, type DropdownItem } from "../lib/dropdown";
 import { openAccountWizard } from "./accountWizard";
 import { mountManualTimeInput } from "./manualTimeInput";
+import { focusablesOf, placeOf, restoreTargetOf } from "../lib/focusRestore";
 
 export interface AddTradePanelOptions {
   onSaveDone?: () => void;
@@ -176,11 +177,35 @@ export class AddTradePanel {
 
   renderBody(): void {
     if (!this.bodyEl) return;
+    // Picking an account, a contract or a strategy rebuilds every control below
+    // it, which used to drop focus to <body>. Take the reader's place first, hand
+    // it back after, and never guess: an unknown key means no focus rather than
+    // focus on the wrong field.
+    const caretOf = (el: HTMLElement): number | null => {
+      const v = el as HTMLInputElement;
+      return typeof v.selectionStart === "number" ? v.selectionStart : null;
+    };
+    const focusable = (): HTMLElement[] =>
+      Array.from(this.bodyEl!.querySelectorAll<HTMLElement>("input, select, textarea, button, [tabindex]"));
+    const active = document.activeElement as HTMLElement | null;
+    const place = placeOf(focusablesOf(focusable()), active && this.bodyEl.contains(active) ? active : null, caretOf);
+
     this.bodyEl.empty();
     const form = this.bodyEl.createDiv({ cls: "tj-add-form" });
     this.manualTrades.forEach((t, i) => this.renderTradeBlock(form, t, i));
     this.renderAccounts(form);
     this.renderFooter(form);
+
+    const target = restoreTargetOf(focusablesOf(focusable()), place);
+    if (target) {
+      target.focus({ preventScroll: true });
+      if (place?.caret !== null && place?.caret !== undefined) {
+        const v = target as HTMLInputElement;
+        if (typeof v.setSelectionRange === "function" && v.value?.length >= place.caret) {
+          v.setSelectionRange(place.caret, place.caret);
+        }
+      }
+    }
   }
 
   // ================================================================
@@ -294,7 +319,7 @@ export class AddTradePanel {
       if (knownFuturesSpec(symbol) === null) {
         symNote.createEl("b", { text: "Not a contract this journal prices. " });
         symNote.createSpan({
-          text: "The trade is recorded either way, but money per point stays a placeholder — set the risk yourself.",
+          text: "The trade cannot be saved until the symbol is one this journal prices, because its P&L would be unknown.",
         });
         return;
       }
@@ -678,12 +703,11 @@ export class AddTradePanel {
 
     // ---- Risk $ (editable: it and the Stop price derive from each other) ----
     const fRisk = mField("Risk $");
-    // Risk and stop are the same number in two directions. Typing here moves
-    // the stop, and the stop it writes is ASSUMED, not recorded \u2014 which is
-    // what the trade page later has to say out loud.
+    // Risk and stop are the same number in two directions. Typing here moves the
+    // stop to match, and the trade reads the same as any other afterwards.
     attachTip(fRisk.querySelector(".tj-add-f-lbl") as HTMLElement, {
       title: "Risk",
-      sub: "Type it and the stop moves to match. A stop written this way is marked assumed, not recorded \u2014 the journal says so wherever it shows.",
+      sub: "Type it and the stop moves to match.",
     });
     const riskInput = freeNumeric(
       fRisk.createEl("input", {
@@ -1076,6 +1100,20 @@ export class AddTradePanel {
         delete t.instantSource;
         delete t.sourceZone;
       }
+      // A contract the journal cannot price has no point value, so neither branch
+      // can compute money for it. This guard has to sit above the branch: it used
+      // to live in the single-exit arm only, so a trade with two exits on an
+      // unpriced symbol was saved with no pnl line at all — still in the ledger,
+      // gone from Home, search and every total. The hint on this screen already
+      // promises the refusal.
+      const pricedSpec = knownFuturesSpec(t.symbol);
+      if (!pricedSpec) {
+        new Notice(
+          `This journal cannot price "${t.symbol}", so it cannot work out the P&L. ` +
+            "Enter a contract it prices and the trade is saved with its money."
+        );
+        return;
+      }
       if (multiple) {
         const built = buildManualExitFills(t, exits, !multiple);
         if (!built.ok) {
@@ -1087,12 +1125,17 @@ export class AddTradePanel {
         const exit = exits[0];
         t.exitPrice = exit.price;
         t.exitTime = exit.time;
-        if (pins[0].status === "ok") t.exitInstant = pins[0].exitInstant;
-        else delete t.exitInstant;
-        const spec = knownFuturesSpec(t.symbol);
+        if (pins[0].status === "ok") {
+          t.exitInstant = pins[0].exitInstant;
+          // A clock that wrapped past midnight closed on the next civil day, and
+          // the note has to say so — same rule the correction path now applies.
+          const day = pins[0].exitDate;
+          if (day && day !== t.date) t.exitDate = day;
+          else delete t.exitDate;
+        } else delete t.exitInstant;
         const points = t.direction === "long" ? t.exitPrice - t.entryPrice : t.entryPrice - t.exitPrice;
         // pnl is the GROSS; commission and fees are recorded in their own fields.
-        t.pnl = spec ? Math.round(points * spec.pointValue * t.quantity * 100) / 100 : Number.NaN;
+        t.pnl = Math.round(points * pricedSpec.pointValue * t.quantity * 100) / 100;
         // Points are price distance — the quantity never multiplies them.
         t.pnlPoints = Math.round(points * 100) / 100;
       }

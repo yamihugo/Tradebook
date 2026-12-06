@@ -19,7 +19,9 @@ import { computeRecordedAccountMovement } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { tradeDayInZone } from "../lib/instant";
 import { trackingStartOf } from "../lib/tracking";
+import { activatable } from "../lib/a11y";
 import { mountDropdown } from "../lib/dropdown";
+import { CORE_SYMBOLS } from "../futures";
 import { attachTip } from "../lib/tip";
 import { netPnl } from "../lib/fees";
 import { confirmReplayWrites, importSummary, writeOutcome } from "../lib/importReport";
@@ -123,6 +125,12 @@ class ImportCsvModal extends Modal {
   // cash history for the same period.
   private tradeFiles: TradeImportFile[] = [];
   private replayMode = false;
+  /**
+   * The contract the trader chose for a Replay file whose name no longer says it.
+   * TradingView writes the market only into the generated filename, so a renamed
+   * ledger is valid but anonymous — this is the answer, not a guess.
+   */
+  private replaySymbolChoice = "";
   private replaySourceZone = "";
   private wantCosts = false;
   private cashName = "";
@@ -223,7 +231,7 @@ class ImportCsvModal extends Modal {
       const box = host.createDiv({ cls: "tj-import-costsbox" });
       box.createDiv({
         cls: "tj-import-costssub",
-        text: "Replay trades are imported with zero recorded costs only when the report's Net P&L matches the gross calculation. Nonzero or unreadable commission trades are held out for review.",
+        text: "Replay trades carry the commission the report states, and the report's Net P&L is checked against the gross before the trade is saved. A trade whose commission cannot be read is left out and counted for review rather than saved with a guessed cost.",
       });
       return;
     }
@@ -417,7 +425,8 @@ class ImportCsvModal extends Modal {
       attr: { accept: ".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
     });
     fileInput.setCssStyles({ display: "none" });
-    drop.addEventListener("click", () => fileInput.click());
+    // The drop zone is the control: click, Enter and Space all open the picker.
+    activatable(drop, () => fileInput.click());
     fileInput.addEventListener("change", () => {
       const files = fileInput.files ? Array.from(fileInput.files) : [];
       if (files.length) void this.handleFiles(files);
@@ -626,6 +635,9 @@ class ImportCsvModal extends Modal {
         this.markAllReviewed = false;
       }
       this.tradeFiles = this.replayMode ? replayFiles : csvFiles;
+      // A contract chosen for one anonymous Replay file must not leak into the
+      // next selection; the question is per batch, not a setting.
+      this.replaySymbolChoice = "";
       if (this.headSubEl) {
         this.headSubEl.setText(this.replayMode
           ? "TradingView Replay data is simulated. Choose the account you intend."
@@ -655,6 +667,37 @@ class ImportCsvModal extends Modal {
     this.cashCosts = parseCashHistoryCsv(text);
     this.renderCostsBlock();
     if (this.tradeFiles.length) await this.parseTrades();
+  }
+
+  /**
+   * TradingView writes the market into the filename only — nothing in the Replay
+   * ledger says ES or NQ. A renamed file is therefore valid but anonymous, so the
+   * trader names the contract here instead of the journal guessing one from the
+   * prices (ES, RTY, ZC, ZW, ZS and PL are all $50 a point, so a guess would
+   * misprice every trade in the file).
+   */
+  private renderReplaySymbolPicker(body: HTMLElement): void {
+    const box = body.createDiv({ cls: "tj-import-refused" });
+    box.createEl("h3", { text: "Which contract is this Replay file?" });
+    box.createDiv({
+      cls: "tj-error-detail",
+      text:
+        "This is a valid TradingView Replay ledger, but its filename no longer names the market. " +
+        "Choose the contract and the file imports as usual.",
+    });
+    const row = box.createDiv({ cls: "tj-import-symbolrow" });
+    const select = row.createEl("select", { cls: "tj-select", attr: { "aria-label": "Contract" } });
+    for (const symbol of CORE_SYMBOLS) select.createEl("option", { value: symbol, text: symbol });
+    select.value = this.replaySymbolChoice || CORE_SYMBOLS[0];
+    const use = row.createEl("button", {
+      cls: "tj-btn",
+      text: "Use this contract",
+      attr: { type: "button" },
+    });
+    use.addEventListener("click", () => {
+      this.replaySymbolChoice = select.value;
+      void this.parseTrades();
+    });
   }
 
   /** Fold the parsed results of every file into one batch view. */
@@ -768,9 +811,10 @@ class ImportCsvModal extends Modal {
     for (const file of this.tradeFiles) {
       let result: ParsedResult & Partial<Pick<TradingViewReplayParseResult, "heldForReview" | "unsupportedPatterns">>;
       if (file.kind === "tradingview-replay") {
+        const chosen = this.replaySymbolChoice || undefined;
         result = file.format === "xlsx"
-          ? parseTradingViewReplayWorkbook(file.bytes ?? new Uint8Array(), file.name, zones)
-          : parseTradingViewReplayCsv(file.text ?? "", file.name, zones);
+          ? parseTradingViewReplayWorkbook(file.bytes ?? new Uint8Array(), file.name, zones, chosen)
+          : parseTradingViewReplayCsv(file.text ?? "", file.name, zones, chosen);
       } else {
         result = parseTradeovateCsv(file.text ?? "", rules, zones, this.cashCosts ?? undefined);
       }
@@ -781,23 +825,43 @@ class ImportCsvModal extends Modal {
     body.empty();
 
     const combined = this.combineParsed(results, this.tradeFiles.map((file) => file.name));
+    // A valid Replay ledger whose filename lost the market: ask, do not guess.
+    const anonymousReplay = results.some(
+      (entry) => (entry.result as TradingViewReplayParseResult).needsSymbol === true,
+    );
+    if (anonymousReplay && !combined.trades.length) {
+      this.renderReplaySymbolPicker(body);
+      return;
+    }
     if (!combined.trades.length) {
       const err = body.createDiv({ cls: "tj-error" });
+      // A file whose every trade sits on a contract we do not price was read
+      // perfectly well — saying "no trades recognised" over it reads as "this is
+      // not a trade export", which is a different and wrong answer.
+      const refusedOnly = combined.warnings.some((w) => /not imported/i.test(w));
       err.createEl("h3", {
         text: this.replayMode
           ? (combined.heldForReview ? "No Replay trades ready to import" : "No supported Replay trades recognised")
-          : "No trades recognised",
+          : refusedOnly
+            ? "No trades this journal can price"
+            : "No trades recognised",
       });
       for (const warning of combined.warnings) err.createEl("p", { text: warning });
       const details = [
         combined.skipped ? `${combined.skipped} row(s) could not be read` : "",
         combined.unfilled ? `${combined.unfilled} order(s) never filled` : "",
-        combined.unpaired ? `${combined.unpaired} fill(s) still open` : "",
+        combined.unpaired ? `${combined.unpaired} contract(s) still open` : "",
         combined.heldForReview ? `${combined.heldForReview} Replay trade(s) held for review` : "",
         combined.unsupportedPatterns ? `${combined.unsupportedPatterns} unsupported Replay trade group(s)` : "",
       ].filter(Boolean).join(" · ");
       err.createDiv({
-        text: details || (this.replayMode ? "No supported complete trades were found in the Replay ledger." : "The files have no executions this journal can pair."),
+        text:
+          details ||
+          (refusedOnly
+            ? "The file was read: every trade in it is on a contract this journal does not price."
+            : this.replayMode
+              ? "No supported complete trades were found in the Replay ledger."
+              : "The files have no executions this journal can pair."),
         cls: "tj-error-detail",
       });
       if (this.replayMode) {
@@ -1262,8 +1326,10 @@ class ImportCsvModal extends Modal {
     const costLine = body.createDiv({ cls: "tj-import-costs" + (orphanCount > 0 ? " is-warn" : "") });
     setIcon(costLine.createSpan({ cls: "tj-import-costs-ico" }), "receipt");
     if (this.replayMode) {
+      const held = this.parsed.heldForReview ?? 0;
+      const heldText = held > 0 ? ` ${held} trade(s) with an unreadable commission are excluded and left for review.` : "";
       costLine.createSpan({
-        text: `Simulated Replay source. No commissions or fees are written; ${this.parsed.heldForReview ?? 0} trade(s) held for review are excluded.`,
+        text: `Simulated Replay source. The report's commission is recorded on each trade.${heldText}`,
       });
     } else if (!costs) {
       costLine.createSpan({
@@ -1336,6 +1402,14 @@ class ImportCsvModal extends Modal {
     const net = writable.reduce((s, x) => s + (Number.isFinite(x.pnl) ? netPnl(x) : 0), 0);
 
     this.stepHead(body, "Preview", { text: "Ready", tone: "ready" });
+    // A trade dropped because its contract is not priced has to say so where the
+    // count is read. It used to appear only in the receipt, after the import, so a
+    // file with two trades showed "1 trade" and no reason.
+    const refused = (this.parsed.warnings ?? []).filter((w) => /not imported/i.test(w));
+    if (refused.length) {
+      const note = body.createDiv({ cls: "tj-import-refused" });
+      for (const w of refused) note.createEl("p", { text: w });
+    }
     const box = body.createDiv({ cls: "tj-import-review" });
     const top = box.createDiv({ cls: "tj-import-reviewtop" });
     const detected = plan?.detected ?? t.length;
@@ -1384,7 +1458,7 @@ class ImportCsvModal extends Modal {
     if (this.parsed.unpaired) {
       const pill = top.createSpan({
         cls: "tj-import-pill is-warn",
-        text: `${this.parsed.unpaired} fill${this.parsed.unpaired === 1 ? "" : "s"} not paired`,
+        text: `${this.parsed.unpaired} contract${this.parsed.unpaired === 1 ? "" : "s"} still open`,
       });
       attachTip(pill, {
         title: "Fills not paired",

@@ -574,6 +574,9 @@ export function expandVirtualLegs(plugin: TradebookPlugin, physical: Trade[]): T
  */
 function legFills(base: Trade, legSymbol: string, legQty: number, legCost: number): TradeFill[] | undefined {
   if (!base.fills?.length || legQty <= 0) return undefined;
+  // Scaling fills across two contracts needs both point values; with one of them
+  // unpriced the leg's P&L would be built on a $1-a-point stand-in.
+  if (!knownFuturesSpec(base.symbol) || !knownFuturesSpec(legSymbol)) return undefined;
   const set = fillSet(base);
   if (!set.isMulti) return undefined;
   const factor = legQty / (set.positionSize || set.entryQty || legQty);
@@ -778,12 +781,20 @@ export async function generateLegs(
   return result;
 }
 
-/** Remove every generated leg of a base trade (imported legs are kept). */
+/**
+ * Remove every generated leg of a base trade.
+ *
+ * An imported leg is kept (it is the real fill). A leg that was already merged
+ * into an imported fill is history — `superseded_by` records what the journal
+ * modelled before the broker's fill arrived — and is kept too: deleting it erases
+ * the only record of the reconstruction, and it cannot be rebuilt.
+ */
 export async function deleteLegs(plugin: TradebookPlugin, baseKey: string): Promise<number> {
   const trades = await plugin.loadTrades();
   let removed = 0;
   for (const t of legsOf(trades, baseKey)) {
     if (t.copyOrigin === "imported") continue;
+    if (String(t.supersededBy ?? "").trim()) continue;
     await deleteTradeFile(plugin.app, t.id);
     removed++;
   }

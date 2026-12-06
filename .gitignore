@@ -20,3 +20,6 @@ data.json.bak*
 *.log
 .DS_Store
 
+
+# Dispatcher worktrees for in-flight cards — build artefacts, not source
+.worktrees/

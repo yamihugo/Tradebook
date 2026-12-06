@@ -30,7 +30,12 @@ export type RiskRules = Record<string, RiskRule>;
  * for every R (the ledger, Avg R, the score), so a made-up $1-a-point fallback
  * can never leak into a ratio that is shown as a fact.
  */
-export function recordedRisk(trade: Trade): number | null {
+export function recordedRisk(trade: Trade, options: { includeAssumed?: boolean } = {}): number | null {
+  // A stop this journal's risk rule supplied is a stand-in, not something the
+  // trade recorded. Per-trade surfaces show the ratio against it (displayRisk),
+  // because the dollars are real on that row; averages and scores read only
+  // recorded stops, because a mean of two different denominators is not a mean.
+  if (!options.includeAssumed && String(trade.stopSource ?? "").trim() === "assumed") return null;
   if (trade.direction !== "long" && trade.direction !== "short") return null;
   const spec = knownFuturesSpec(trade.symbol || "");
   const entry = Number(trade.entryPrice);
@@ -44,9 +49,26 @@ export function recordedRisk(trade: Trade): number | null {
   return risk > 0 ? risk : null;
 }
 
-export function maxExitR(trade: Trade): number | null {
+/**
+ * The dollars at risk *as shown on a trade*, and where they came from.
+ *
+ * A trader who can read "$400 at risk" on the row expects the ratio beside it, so
+ * every per-trade surface uses this. Aggregates do not: an average that mixes a
+ * recorded stop with a rule's stand-in is a ratio of two different denominators.
+ */
+export function displayRisk(trade: Trade): { dollars: number | null; assumed: boolean } {
+  return {
+    dollars: recordedRisk(trade, { includeAssumed: true }),
+    assumed: String(trade.stopSource ?? "").trim() === "assumed",
+  };
+}
+
+export function maxExitR(trade: Trade, riskOverride?: number | null): number | null {
   const points = maxExitPoints(trade);
-  const risk = recordedRisk(trade);
+  // The caller may pass the dollars it displayed at risk — Trade Detail shows the
+  // rule's figure, marked as assumed — so the two numbers on one screen cannot
+  // disagree. Everywhere else the recorded risk is the only denominator.
+  const risk = riskOverride === undefined ? recordedRisk(trade) : riskOverride;
   const spec = knownFuturesSpec(trade.symbol || "");
   const qty = Number(trade.quantity);
   if (!Number.isFinite(points) || risk === null || !Number.isFinite(risk) || !spec || !(spec.pointValue > 0) || !(qty > 0) || !Number.isFinite(qty)) return null;

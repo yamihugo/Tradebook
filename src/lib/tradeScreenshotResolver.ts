@@ -18,6 +18,16 @@ function targetOf(link: string): string {
   return inner.split("|")[0].split("#")[0].trim();
 }
 
+/**
+ * The vault target a trade note's screenshot link points at, with wikilink
+ * syntax, alias and heading stripped. Exposed so a caller that must reason
+ * about ownership (pruning) can compare the note's literal target even when the
+ * file itself is not resolvable yet.
+ */
+export function tradeScreenshotTarget(link: string): string {
+  return targetOf(link);
+}
+
 function fileNameOf(path: string): string {
   return path.split(/[\\/]/).pop() ?? "";
 }

@@ -99,6 +99,39 @@ test("summariseBackup refuses a file with no settings", () => {
   assert.match(empty.error, /no settings/);
 });
 
+test("summariseBackup refuses a notes list that is not an array", () => {
+  for (const notes of ["x", null, { path: "a.md", content: "x" }]) {
+    const summary = backup.summariseBackup({
+      kind: backup.BACKUP_KIND,
+      version: 1,
+      settings: {},
+      notes,
+    });
+    assert.equal(summary.ok, false, `notes: ${JSON.stringify(notes)} must be refused`);
+    assert.match(summary.error, /notes list/, "the message says which part of the file is wrong");
+  }
+});
+
+test("summariseBackup refuses a note without a path or without text", () => {
+  const noText = backup.summariseBackup({
+    kind: backup.BACKUP_KIND,
+    version: 1,
+    settings: {},
+    notes: [{ path: "Tradebook/2026/09/trades/a.md" }],
+  });
+  assert.equal(noText.ok, false);
+  assert.match(noText.error, /no text/);
+
+  const noPath = backup.summariseBackup({
+    kind: backup.BACKUP_KIND,
+    version: 1,
+    settings: {},
+    notes: [{ content: "---\ntype: trade\n---\n" }],
+  });
+  assert.equal(noPath.ok, false);
+  assert.match(noPath.error, /no path/);
+});
+
 test("summariseBackup falls back to the notes when counts are missing", () => {
   const summary = backup.summariseBackup({
     kind: backup.BACKUP_KIND,

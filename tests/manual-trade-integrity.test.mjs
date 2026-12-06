@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { test } from "node:test";
+import yaml from "js-yaml";
 
 // The manual-trade audit found three correctness bugs that no surface test
 // covered, because they live between the form and the note:
@@ -219,4 +220,146 @@ test("Strategy and Market context declarations round-trip without mixing dimensi
   assert.deepEqual(note.mistake_tags, []);
   assert.equal(note.exit_reason, "market/news context changed");
   assert.equal(note.rating, 4);
+});
+
+test("a tag that contains a comma survives the round trip as one tag", () => {
+  // The writer quotes values but the reader used to split on every comma, so
+  // "failed breakout, chased" came back as two tags on the next reload.
+  const note = roundTrip(
+    trade({ mistake: "failed breakout, chased", mistake_tags: ["failed breakout, chased"] })
+  );
+  assert.deepEqual(note.mistake_tags, ["failed breakout, chased"]);
+});
+
+test("several tags still round-trip, and a quote inside a tag is kept", () => {
+  const note = roundTrip(
+    trade({ mistake_tags: ["chased", 'said "one more"', "failed breakout, chased"] })
+  );
+  assert.deepEqual(note.mistake_tags, ["chased", 'said "one more"', "failed breakout, chased"]);
+});
+
+test("a stop the trader typed is recorded as manual, not as a broker fact", () => {
+  const note = roundTrip(trade({ stopLoss: 19990, stopSource: "manual" }));
+  assert.equal(note.stopSource, "manual", "a hand-typed stop must not masquerade as the broker's");
+  assert.equal(note.stopLoss, 19990);
+});
+
+test("a commission the broker confirmed as zero survives the reload", () => {
+  // A cash history that prints 0 commission is a fact, not a gap. The note used
+  // to drop the zero, so reopening the vault read the trade as "costs missing".
+  const note = roundTrip(trade({ commission: 0, fees: 0, costCoverage: { commission: true, fees: true } }));
+  assert.equal(note.commission, 0);
+  assert.equal(note.costCoverage.commission, true, "a printed zero is known, not missing");
+  assert.equal(note.costCoverage.fees, true);
+});
+
+test("a trade with no stated cost does not gain a confirmed zero", () => {
+  // No metadata: nobody said what the costs were, so a reload must keep saying so.
+  const note = roundTrip(trade({ commission: 0, fees: 0 }));
+  assert.equal(note.costCoverage.commission, false);
+  assert.equal(note.costCoverage.fees, false);
+});
+
+test("a known commission with unknown fees keeps them apart", () => {
+  const note = roundTrip(trade({ commission: 1.25, fees: 0, costCoverage: { commission: true, fees: false } }));
+  assert.equal(note.commission, 1.25);
+  assert.equal(note.costCoverage.commission, true);
+  assert.equal(note.costCoverage.fees, false);
+});
+
+// ---- the note must stay valid YAML, not just readable by us ----
+
+const frontmatterOf = (md) => {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md);
+  assert.ok(match, "note has no frontmatter");
+  return yaml.load(match[1]);
+};
+
+test("a tag with a quote or a comma is written as valid YAML and reads back unchanged", () => {
+  // The writer briefly used CSV-style doubling ("" for a quote). YAML rejects it,
+  // so Obsidian's Properties pane, its tag index and Dataview could not read the
+  // note at all — even though this plugin's own reader was happy.
+  const note = trade({
+    mistake_tags: ['said "one more"', "failed breakout, chased"],
+    setups: ["don't chase"],
+  });
+  const md = storage.tradeToMarkdown(note);
+  const fm = frontmatterOf(md);
+  assert.deepEqual(fm.mistake_tags, ['said "one more"', "failed breakout, chased"]);
+  assert.deepEqual(fm.setups, ["don't chase"]);
+  assert.deepEqual(storage.parseTradeFromMarkdown(md).mistake_tags, ['said "one more"', "failed breakout, chased"]);
+});
+
+test("a note written by 1.1.2 keeps its quoted tag when it is read again", () => {
+  // 1.1.2 wrote `["a \"b\" c"]`. Reading it must not silently strip the quotes.
+  const md = [
+    "---",
+    'type: trade',
+    'date: "2026-09-10"',
+    'symbol: "NQ"',
+    'account: "Apex"',
+    'direction: "long"',
+    "quantity: 1",
+    "entry_price: 20000",
+    "exit_price: 20050",
+    "pnl: 47",
+    "pnl_points: 50",
+    'mistake_tags: ["a \\"b\\" c", "x, y"]',
+    "---",
+    "",
+  ].join("\n");
+  assert.deepEqual(storage.parseTradeFromMarkdown(md).mistake_tags, ['a "b" c', "x, y"]);
+});
+
+test("an unquoted apostrophe does not swallow the rest of the list", () => {
+  // `[don't chase, breakout]` was read as ONE tag once an apostrophe counted as a
+  // quote delimiter — corrupting any note written or edited by hand.
+  const md = [
+    "---",
+    "type: trade",
+    'date: "2026-09-10"',
+    'symbol: "NQ"',
+    'account: "Apex"',
+    'direction: "long"',
+    "quantity: 1",
+    "entry_price: 20000",
+    "exit_price: 20050",
+    "pnl: 47",
+    "pnl_points: 50",
+    "mistake_tags: [don't chase, breakout]",
+    "---",
+    "",
+  ].join("\n");
+  assert.deepEqual(storage.parseTradeFromMarkdown(md).mistake_tags, ["don't chase", "breakout"]);
+});
+
+test("a backslash in a tag does not grow on every save", () => {
+  // The writer escapes a backslash; the reader unescaped only a quote, so each
+  // save doubled it again — a tag like C:\trade\x became C:\\\\trade\\\\x.
+  const note = trade({ setups: ["C:\\trade\\x"] });
+  const once = storage.tradeToMarkdown(note);
+  const back = storage.parseTradeFromMarkdown(once);
+  assert.deepEqual(back.setups, ["C:\\trade\\x"]);
+  const twice = storage.parseTradeFromMarkdown(storage.tradeToMarkdown(back));
+  assert.deepEqual(twice.setups, ["C:\\trade\\x"], "a second save must not grow the backslash");
+});
+
+test("a single-quoted array written by another tool reads as plain values", () => {
+  const md = [
+    "---",
+    "type: trade",
+    'date: "2026-09-10"',
+    'symbol: "NQ"',
+    'account: "Apex"',
+    'direction: "long"',
+    "quantity: 1",
+    "entry_price: 20000",
+    "exit_price: 20050",
+    "pnl: 47",
+    "pnl_points: 50",
+    "setups: ['Reversal', 'Opening range breakout']",
+    "---",
+    "",
+  ].join("\n");
+  assert.deepEqual(storage.parseTradeFromMarkdown(md).setups, ["Reversal", "Opening range breakout"]);
 });

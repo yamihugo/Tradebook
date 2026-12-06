@@ -4,7 +4,7 @@
 // to that day.
 
 import { Trade } from "../types";
-import { fmtMoney } from "../tz";
+import { fmtMoney, fmtMoneyTier } from "../tz";
 import { formatDate } from "../lib/dates";
 import { attachTip } from "../lib/tip";
 import type { FinancialSummary } from "../lib/money";
@@ -231,7 +231,7 @@ export class PerformanceCalendarWidget {
             // can give it a soft-neon treatment.
             cell.addClass(b.pnl > 0 ? "is-pos" : b.pnl < 0 ? "is-neg" : "is-flat");
             cell.style.setProperty("--tj-pcal-strength", (0.16 + Math.min(1, Math.abs(b.pnl) / maxAbs) * 0.34).toFixed(2));
-            cell.createDiv({ cls: "tj-pcal-val", text: fmtMoney(b.pnl, 0) });
+            cell.createDiv({ cls: "tj-pcal-val", text: fmtMoneyTier(b.pnl) });
             this.bindDayTip(cell, key, b);
           }
           if (ty === this.year && tm === this.month && td === dayNum) cell.addClass("today");
@@ -250,7 +250,7 @@ export class PerformanceCalendarWidget {
         wk.createDiv({ cls: "tj-pcal-wknum", text: String(w - rowsBefore + 1) });
         if (weekHasData) {
           const tone = weekPnl > 0 ? "tj-pos" : weekPnl < 0 ? "tj-neg" : "";
-          wk.createDiv({ cls: "tj-pcal-wkpnl " + tone, text: fmtMoney(weekPnl, 0) });
+          wk.createDiv({ cls: "tj-pcal-wkpnl " + tone, text: fmtMoneyTier(weekPnl) });
           wk.addClass(weekPnl > 0 ? "is-pos" : weekPnl < 0 ? "is-neg" : "is-flat");
         }
       }

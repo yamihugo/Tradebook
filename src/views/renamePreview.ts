@@ -34,7 +34,9 @@ class RenamePreviewModal extends Modal {
     // The class goes on the modal itself (like Add Trade / Import), so the width
     // rule sizes the box and the content wraps instead of being clipped.
     this.modalEl.addClass("tj-rename-modal");
-    contentEl.createEl("h2", { text: "Normalise file names" });
+    // Same words as the Settings row that opens it: a modal titled differently from
+    // its button makes a trader wonder whether they are in the right place.
+    contentEl.createEl("h2", { text: "Rename trade notes" });
 
     const total = this.plan.items.length;
     const prints = this.plan.items.reduce((sum, item) => sum + item.printMoves.length, 0);
