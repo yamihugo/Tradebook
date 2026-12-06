@@ -89,7 +89,10 @@ class BackupRestoreModal extends Modal {
         console.error("[tradebook] restore failed", err);
         go.disabled = false;
         go.textContent = "Try again";
-        contentEl.createEl("p", { text: "The restore failed — see the console for the reason.", cls: "tj-backup-error" });
+        contentEl.createEl("p", {
+          text: err instanceof Error ? err.message : "The restore failed. Nothing else was changed.",
+          cls: "tj-backup-error",
+        });
       }
     })());
   }

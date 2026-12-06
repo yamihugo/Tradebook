@@ -83,7 +83,7 @@ export const copiesSection: SettingsSection = {
           );
         } catch (err) {
           console.error("[tradebook] backup failed", err);
-          new Notice("Could not write the backup — check the console.");
+          new Notice(err instanceof Error ? err.message : "Could not write the backup. Nothing was saved.");
         }
         b.setButtonText("Save…");
         b.setDisabled(false);

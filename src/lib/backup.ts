@@ -313,15 +313,42 @@ export function buildBackup(args: {
 }
 
 /**
+ * Why a backup's path is not a journal note path, or `null`.
+ *
+ * The snapshot restore refuses absolute paths, `..`, and the reserved folder;
+ * the backup-file restore did none of that, so a hand-edited or crafted file
+ * could write a note anywhere in the vault. Both restores now answer with this
+ * one rule.
+ */
+function backupPathProblem(path: string, root?: string): string | null {
+  if (path.startsWith("/")) return "is an absolute path";
+  if (/^[A-Za-z]:/.test(path)) return "is a Windows absolute path";
+  if (path.includes("\\")) return "uses backslashes instead of forward slashes";
+  for (const segment of path.split("/")) {
+    if (!segment) return "has an empty path segment";
+    if (segment === "." || segment === "..") return "walks out of its folder with a '..' segment";
+  }
+  if (!root) return null;
+  const prefix = `${root}/`;
+  if (!path.startsWith(prefix)) return `is outside the journal folder (${prefix})`;
+  const rest = path.slice(prefix.length);
+  if (rest === "_tradebook" || rest.startsWith("_tradebook/")) {
+    return "is inside the reserved _tradebook folder, which holds backups and cache";
+  }
+  return null;
+}
+
+/**
  * Why a backup's notes list cannot be applied, or `null` when it can. The notes
  * are the only part of a restore that touches the vault, so one malformed entry
  * has to stop the whole restore before any settings are replaced. "Text" is the
  * note body the format calls `content`; both are checked, never guessed.
  */
-export function backupNotesProblem(notes: unknown): string | null {
+export function backupNotesProblem(notes: unknown, opts: { root?: string } = {}): string | null {
   if (!Array.isArray(notes)) {
     return "The backup's notes list is damaged (expected a list). Nothing was changed.";
   }
+  const seen = new Set<string>();
   for (let i = 0; i < notes.length; i++) {
     const note = notes[i] as Partial<BackupNote> | null;
     if (!note || typeof note !== "object" || Array.isArray(note)) {
@@ -333,6 +360,14 @@ export function backupNotesProblem(notes: unknown): string | null {
     if (typeof note.content !== "string") {
       return `The backup's note ${i + 1} has no text. Nothing was changed.`;
     }
+    const why = backupPathProblem(note.path, opts.root);
+    if (why) {
+      return `The backup's note ${i + 1} (${note.path}) ${why}. Nothing was changed.`;
+    }
+    if (seen.has(note.path)) {
+      return `The backup names ${note.path} twice. Nothing was changed.`;
+    }
+    seen.add(note.path);
   }
   return null;
 }
