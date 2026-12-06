@@ -114,6 +114,7 @@ import { PrintQueueView, PRINT_QUEUE_VIEW_TYPE } from "./views/printQueueView";
 import { openTradeModal } from "./views/tradeModal";
 import { openAccountPicker, openTradePicker } from "./views/gotoSuggest";
 import { openWhatsNewModal } from "./views/whatsNewModal";
+import { RELEASE_NOTES_TITLE } from "./views/whatsNewRender";
 import { WHATS_NEW_RELEASES, isEditingTarget, shouldAutoOpen } from "./lib/whatsNew";
 import { buildDiagnostics, diagnosticsFilename } from "./lib/diagnostics";
 import { allocatedKeys, netPnl } from "./lib/fees";
@@ -680,7 +681,7 @@ export default class TradebookPlugin extends Plugin {
     // next step only if discovery proves poor (decisions/…-whats-new-evidence).
     this.addCommand({
       id: "whats-new",
-      name: "what's new",
+      name: RELEASE_NOTES_TITLE.toLowerCase(),
       callback: () => this.openWhatsNew(),
     });
 

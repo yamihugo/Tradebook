@@ -385,7 +385,7 @@ test("the animation toggle off renders the dialog without the entrance class", (
 
 test("v1 has exactly two quiet entry points and no ribbon or status-bar surface", () => {
   const main = read("src/main.ts");
-  assert.match(main, /id: "whats-new",\s*\n\s*name: "what's new"/);
+  assert.match(main, /id: "whats-new",\s*\n\s*name: RELEASE_NOTES_TITLE\.toLowerCase\(\)/);
   assert.match(main, /this\.addSettingTab\(new SettingsTab/);
   assert.doesNotMatch(main, /addStatusBarItem/);
   assert.doesNotMatch(main, /addRibbonIcon\([^)]*whats/i);
@@ -394,7 +394,7 @@ test("v1 has exactly two quiet entry points and no ribbon or status-bar surface"
   const about = settings.slice(settings.indexOf("private renderAbout"), settings.indexOf("private supBtn"));
   assert.match(about, /tj-set-wn-row/);
   assert.match(about, /createDiv\(\{ cls: "tj-set-about-row tj-set-wn-row" \}\)/);
-  assert.match(about, /text: "What's new"/);
+  assert.match(about, /text: RELEASE_NOTES_TITLE/);
   assert.match(about, /openWhatsNew\(\)/);
 });
 
@@ -417,13 +417,30 @@ test("the seen version is persisted and a fresh install is seeded instead of ann
 
 test("Escape, focus restore, the disclosure and the preservation line live in the modal", () => {
   const modal = read("src/views/whatsNewModal.ts");
+  const render = read("src/views/whatsNewRender.ts");
   assert.match(modal, /this\.scope\.register\(\[\], "Escape"/);
   assert.match(modal, /restoreFocus/);
   assert.match(modal, /target\.focus\(\)/);
-  assert.match(modal, /Previous versions/);
-  assert.match(modal, /Your notes and screenshots were preserved\./);
   assert.match(modal, /adapter\.exists\(path\)/);
   assert.match(modal, /getResourcePath\(path\)/);
-  assert.match(modal, /img.*attr: \{ src, alt \}/s);
-  assert.doesNotMatch(modal, /https?:\/\//, "the modal never builds a remote image URL");
+  assert.match(render, /Previous versions/);
+  assert.match(render, /Your notes and screenshots were preserved\./);
+  assert.match(render, /img.*attr: \{ src, alt \}/s);
+  assert.doesNotMatch(render, /https?:\/\//, "the dialog never builds a remote image URL");
+  assert.doesNotMatch(modal + render, /https?:\/\//, "nothing in the release notes reaches the network");
+});
+
+test("the dialog is one named surface, sized by the frame, with the host's own close", () => {
+  const css = read("styles.css");
+  const start = css.indexOf("Release Brief (in-app release notes)");
+  const block = css.slice(start, start + 9000);
+  assert.ok(start > 0, "the release-notes block exists");
+  // Width belongs to .modal; a content-only width leaves the host frame small.
+  assert.match(block, /\.tj-wn-modal\.modal \{[^}]*width: min\(840px/);
+  assert.match(block, /\.tj-wn > \* \{ flex: 0 0 auto; \}/, "children cannot be shrunk by the scroll box");
+  // Colour comes from the host's tokens, not the product's dark ramp.
+  assert.doesNotMatch(block, /--tj-fg-[123]/, "the block must not use the dark-only text ramp");
+  assert.match(block, /--wn-fg: var\(--text-normal\)/);
+  assert.match(block, /prefers-reduced-motion/);
+  assert.match(read("src/views/whatsNewRender.ts"), /RELEASE_NOTES_TITLE = "Release Brief"/);
 });
