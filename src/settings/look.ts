@@ -1,4 +1,5 @@
 import { Notice } from "obsidian";
+import { confirmAction } from "../lib/confirm";
 import type { SettingsSection } from "./sections";
 import { groupLabel, select, settingRow } from "./row";
 
@@ -66,11 +67,17 @@ export const lookSection: SettingsSection = {
       b.setButtonText("Reset")
         .setWarning()
         .onClick(async () => {
-        // Names the blast radius first: this writes 13 settings across four cards
-        // plus the Home layout, and "reset" on its own is a gamble.
-        const ok = window.confirm(
-          "Reset how Tradebook looks and opens?\n\nPuts back: Home layout, columns, sidebar, animations, privacy, weekends, dates, times, week start, start page, tab behaviour and the new-trade defaults.\n\nYour trades, accounts, both time zones and your journal folder are not touched."
-        );
+        // Names the blast radius first, in the plugin's own dialog: this writes 13
+        // settings across four cards plus the Home layout, and "reset" on its own
+        // is a gamble.
+        const ok = await confirmAction(ctx.plugin.app, {
+          title: "Reset how it looks and opens?",
+          body:
+            "This puts back the Home layout, columns, sidebar, animations, privacy, weekends, dates, times, week start, start page, tab behaviour and the new trade defaults.\n\nYour trades, accounts, time zones and journal folder stay as they are.",
+          confirmLabel: "Reset",
+          cancelLabel: "Keep them",
+          destructive: true,
+        });
         if (!ok) return;
         ctx.plugin.restoreHomeFoundation();
         ctx.plugin.settings.homeGridCols = 24;

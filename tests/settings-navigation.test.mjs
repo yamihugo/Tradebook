@@ -115,6 +115,11 @@ const bundle = await build({
       build.onLoad({ filter: /^obsidian$/, namespace: "settings-test" }, () => ({
         contents: `
           export class App {}
+            export class Modal {
+              constructor(app) { this.app = app; this.contentEl = document.createElement('div'); this.titleEl = document.createElement('div'); this.contentEl.appendChild(this.titleEl); }
+              open() { document.body.appendChild(this.contentEl); this.onOpen && this.onOpen(); }
+              close() { this.onClose && this.onClose(); this.contentEl.remove(); }
+            }
           export class Notice { constructor() {} }
           export class PluginSettingTab { constructor(app, plugin) { this.app = app; this.plugin = plugin; this.containerEl = document.createElement('div'); } }
           ${settingStub}
