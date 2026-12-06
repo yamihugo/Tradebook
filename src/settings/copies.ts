@@ -88,6 +88,11 @@ export const copiesSection: SettingsSection = {
         b.setDisabled(false);
       })
     );
+    // The gap the owner named: the file is written inside the vault, and copying
+    // it out was a manual chore. Desktop only — a phone has no folder outside the
+    // vault to write to, so the row is absent there rather than failing on press.
+    if (canWriteOutsideVault(ctx)) renderSaveElsewhere(ctx, containerEl);
+
     // One row, two buttons: the file you restore and the undo of that restore. As
     // two peer rows they read as two more restores a trader has to tell apart.
     settingRow(
@@ -179,4 +184,53 @@ function pickBackupFile(ctx: SettingsRenderContext): void {
     })();
   });
   input.click();
+}
+
+/**
+ * Desktop vaults sit on a real filesystem, so the adapter can name the folder the
+ * vault lives in. A phone has no such path, so the row is absent there instead of
+ * offering a button that can only fail.
+ */
+function canWriteOutsideVault(ctx: SettingsRenderContext): boolean {
+  const adapter = (ctx.plugin.app?.vault?.adapter ?? {}) as { getBasePath?: () => string };
+  return typeof adapter.getBasePath === "function";
+}
+
+/**
+ * "Save a copy somewhere else": the same backup file, written to a folder the
+ * trader names. Remembered, so it is one press after the first time.
+ */
+function renderSaveElsewhere(ctx: SettingsRenderContext, containerEl: HTMLElement): void {
+  const row = settingRow(
+    containerEl,
+    "folder-down",
+    "Save a copy somewhere else",
+    "Writes the same file into a folder you choose — a drive, a synced folder or a USB stick. Desktop only."
+  );
+  row.addText((text) =>
+    text
+      .setPlaceholder("/home/you/Documents/tradebook")
+      .setValue(ctx.plugin.settings.backupElsewhereFolder ?? "")
+      .onChange(async (v) => {
+        ctx.plugin.settings.backupElsewhereFolder = v.trim();
+        await ctx.plugin.saveSettings();
+      })
+  );
+  row.addButton((b) =>
+    b.setButtonText("Save a copy").onClick(async () => {
+      const folder = (ctx.plugin.settings.backupElsewhereFolder ?? "").trim();
+      b.setDisabled(true);
+      b.setButtonText("Writing…");
+      try {
+        const res = await ctx.plugin.copyBackupElsewhere(folder);
+        new Notice(`Copy saved: ${res.to}`);
+      } catch (err) {
+        const problem = err instanceof Error ? err.message : "Could not write the copy.";
+        new Notice(problem);
+      } finally {
+        b.setButtonText("Save a copy");
+        b.setDisabled(false);
+      }
+    })
+  );
 }
