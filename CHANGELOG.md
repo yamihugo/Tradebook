@@ -129,6 +129,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   replaces the first, and the older exports are pruned by count.
 - Restore: the whole backup file is validated before anything is applied. A corrupt or partial file
   can no longer replace your accounts and payouts and then report that the restore failed.
+- Restore: if you ticked "Put my settings back too" and the restore stopped before the last note,
+  the result now says your settings were left alone, instead of dropping that half of the request.
+- Copies: when the newest snapshot cannot be opened, the Settings row says it is damaged and dates
+  the copy the restore screen will actually open, instead of naming a file nobody uses.
 - The trade pop-up reads the same money as Trade Detail: "Net P&L" when costs are recorded and
   "Gross P&L" with a line saying so when they are not, instead of a bare "P&L" over a gross figure.
   Its Costs chip reads a dash rather than $0.00 when nothing was recorded, and its Qty chip reads a

@@ -491,3 +491,69 @@ test("copies and repairs live on different pages", async () => {
   backup.containerEl.remove();
   advanced.containerEl.remove();
 });
+
+test("a damaged newest snapshot is named on the row, and the row points at one that opens", async () => {
+  // The row used to date the newest FILE; the screen behind it opens the newest
+  // copy that verifies. A corrupt newest copy meant an older one was restored in
+  // silence, under a date nobody used.
+  const { SettingsTab } = await bundleSettings();
+  const good = (takenAt) =>
+    JSON.stringify(
+      snapshots.buildSnapshot({
+        settings: { tradesFolder: "Tradebook" },
+        notes: [{ path: "Tradebook/a.md", content: "# a\n" }],
+        prints: [],
+        takenAt,
+        pluginVersion: "1.1.3",
+        device: "a1b2",
+        vault: "Test",
+        root: "Tradebook",
+      })
+    );
+  const dir = "Tradebook/_tradebook/backups";
+  const damaged = `${dir}/tradebook-snapshot-2026-12-02-091402Z-a1b2.json`;
+  const second = `${dir}/tradebook-snapshot-2026-12-01-091402Z-a1b2.json`;
+  const third = `${dir}/tradebook-snapshot-2026-11-30-091402Z-a1b2.json`;
+  const bodies = new Map([
+    [damaged, '{"kind":"tradebook-backup","version":2,"notes":[{"path"'],
+    [second, good("2026-12-01T09:14:02.113Z")],
+    [third, good("2026-11-30T09:14:02.113Z")],
+  ]);
+
+  const plugin = {
+    settings: { tradesFolder: "Tradebook" },
+    getBackupFolder: () => dir,
+    runSnapshotNow: async () => {},
+    app: {
+      vault: {
+        adapter: {
+          list: async () => ({ files: [damaged, second, third] }),
+          stat: async () => ({ size: 2048 }),
+          read: async (path) => {
+            if (!bodies.has(path)) throw new Error("no such file");
+            return bodies.get(path);
+          },
+        },
+      },
+    },
+  };
+
+  const tab = new SettingsTab({}, plugin);
+  tab.active = "backup";
+  dom.window.document.body.appendChild(tab.containerEl);
+  tab.display();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  const rows = [...tab.containerEl.querySelectorAll(".setting-item")];
+  const nameOf = (row) => row.querySelector(".setting-item-name")?.textContent;
+  const descOf = (row) => row.querySelector(".setting-item-description")?.textContent ?? "";
+  const putBack = rows.find((row) => nameOf(row) === "Restore from a snapshot");
+  assert.ok(putBack, "the row is there");
+
+  const said = descOf(putBack);
+  assert.match(said, /damaged/, "the damaged copy is named, not skipped in silence");
+  assert.match(said, /newest copy that can be opened is 1 December 2026/, "and the row dates the copy the screen will open");
+  assert.doesNotMatch(said, /one press undoes the restore/, "the calm sentence is not used for a copy that cannot be used");
+
+  tab.containerEl.remove();
+});

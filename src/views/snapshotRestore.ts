@@ -55,6 +55,8 @@ type SnapshotFolderAdapter = RestoreStorage & {
 interface AppliedState {
   result: RestoreApplyResult;
   settingsRestored: boolean;
+  /** The box was ticked when the restore ran, whether or not it was honoured. */
+  settingsAsked: boolean;
 }
 
 interface UndoneState {
@@ -380,6 +382,16 @@ export class SnapshotRestoreModal extends Modal {
     if (result.appeared.length) fact("Appeared while restoring", String(result.appeared.length));
     if (result.failed.length) fact("Could not be written", String(result.failed.length));
     if (state.settingsRestored) fact("Settings", "Put back");
+    else if (state.settingsAsked) {
+      // The box was ticked and honoured only if every note was written. Saying
+      // nothing here is the one thing this screen must not do: the trader asked
+      // for the settings back and would read "Partly done" as a note problem.
+      fact("Settings", "Left as they are");
+      parent.createEl("p", {
+        cls: "tj-backup-error",
+        text: "Your settings were not put back: they only go back when every note is written, and this restore stopped first.",
+      });
+    }
 
     if (result.replaced.length) {
       parent.createEl("p", {
@@ -480,15 +492,16 @@ export class SnapshotRestoreModal extends Modal {
       });
 
       let settingsRestored = false;
+      const settingsAsked = this.restoreSettings;
       if (result.applied) {
-        if (result.verified && this.restoreSettings) {
+        if (result.verified && settingsAsked) {
           settingsRestored = await this.putSettingsBack(plan.settings, plan.root);
         }
         this.plugin.clearTradeCache();
         await this.plugin.reloadAllViews();
       }
 
-      this.applied = { result, settingsRestored };
+      this.applied = { result, settingsRestored, settingsAsked };
       new Notice(
         result.ok
           ? `Snapshot put back: ${result.created.length} note${result.created.length === 1 ? "" : "s"}.`
