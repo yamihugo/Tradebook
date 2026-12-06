@@ -145,7 +145,13 @@ test("a picker whose panel redraws after an await still gets the keyboard back",
   const before = state.button;
   assert.equal(document.activeElement, before, "the old picker still holds the keyboard");
 
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  // Wait for the rebuild instead of assuming 40ms is enough: the suite runs
+  // files in parallel, and under load this assertion failed once in a while
+  // without anything being wrong. Bounded, so a real failure still reports.
+  const deadline = Date.now() + 2000;
+  while (state.button === before && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
   assert.notEqual(state.button, before, "the panel was rebuilt");
   assert.equal(document.activeElement, state.button, "the keyboard followed the picker");
 });
