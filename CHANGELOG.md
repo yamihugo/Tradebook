@@ -6,6 +6,12 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 
 ## [1.1.3] - 2026-12-06
 
+### Changed
+
+- Settings opens as six cards — you, your journal, new trades, look, copies and advanced — all closed
+  when the page opens, one open at a time, and the one you open sits in the middle of the pane. The
+  settings themselves are the ones you already had; nothing moved out of reach.
+
 ### Fixed
 
 - Replay import records the commission the report states, and checks its Net P&L against the
