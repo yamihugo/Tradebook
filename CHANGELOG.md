@@ -127,8 +127,14 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Backup: the file is written to a temporary name, read back, then renamed, so a failed write can
   no longer leave a truncated file under the good name; a second export on the same day no longer
   replaces the first, and the older exports are pruned by count.
-- Restore: the whole backup file is validated before anything is applied. A corrupt or partial file
-  can no longer replace your accounts and payouts and then report that the restore failed.
+- Restore: the whole backup file is checked before anything is applied — the notes list, every path
+  inside your journal folder, and duplicates. A corrupt or partial file can no longer replace your
+  accounts and payouts and then report that the restore failed, and a note that cannot be written
+  leaves your settings exactly as they were.
+- Backup: an export stops and names the file if any note cannot be read or comes back empty, and the
+  written file is read back before it is kept — so a backup that says it holds your journal does.
+- Notes: a tag list that Obsidian's own Properties pane wrote one-per-line is replaced whole, and a
+  tag containing a comma, a quote or a line break survives the save and the reload.
 - Restore: if you ticked "Put my settings back too" and the restore stopped before the last note,
   the result now says your settings were left alone, instead of dropping that half of the request.
 - Copies: when the newest snapshot cannot be opened, the Settings row says it is damaged and dates
