@@ -230,7 +230,7 @@ test("the six section cards are there, in the order the redesign names them", ()
 test("the six sections render the same rows the eight pages render today", async () => {
   const p = plugin();
   const ctx = context(p);
-  const expected = { you: 5, journal: 4, newTrades: 3, look: 6, copies: 4, advanced: 4 };
+  const expected = { you: 4, journal: 4, newTrades: 3, look: 6, copies: 4, advanced: 4 };
   const counts = {};
   for (const card of settingsCards) {
     const host = document.createElement("div");
@@ -243,7 +243,7 @@ test("the six sections render the same rows the eight pages render today", async
   }
   assert.deepEqual(counts, expected, "every card owns its rows");
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  assert.equal(total, 26, "the moves and merges account for every row: 27 before, one merged into another");
+  assert.equal(total, 25, "the moves and merges account for every row: 27 before, two removed as dead controls");
 });
 
 test("the home shows the six cards, and every page still draws the rows it drew before", async () => {
@@ -266,7 +266,7 @@ test("the home shows the six cards, and every page still draws the rows it drew 
     rowCounts[id] = tab.containerEl.querySelectorAll(".tj-set-opt:not(.tj-is-hidden)").length;
   }
   assert.deepEqual(rowCounts, {
-    general: 5,
+    general: 4,
     journal: 4,
     appearance: 6,
     newtrades: 3,
@@ -276,7 +276,7 @@ test("the home shows the six cards, and every page still draws the rows it drew 
     advanced: 3,
   });
   const total = Object.values(rowCounts).reduce((sum, n) => sum + n, 0);
-  assert.equal(total, 26, "the page render draws every row that is left");
+  assert.equal(total, 25, "the page render draws every row that is left");
 
   tab.containerEl.remove();
   dom.window.close();
@@ -291,8 +291,9 @@ test("one Time row, one contract picker, and the vocabulary behind a closed line
   await new Promise((r) => setTimeout(r, 0));
 
   const names = [...host.querySelectorAll(".tj-set-opt .setting-item-name")].map((el) => el.textContent);
-  assert.ok(names.includes("Time"), "the clock and the seconds are one row");
-  assert.ok(!names.includes("24-hour time") && !names.includes("Show seconds"), "the two switches are gone");
+  // The clock and the seconds are gone on purpose: nothing reads those two keys,
+  // so a control for them would change a stored value and nothing on screen.
+  assert.ok(!names.includes("Time") && !names.includes("24-hour time") && !names.includes("Show seconds"), "no dead time control");
 
   const trades = document.createElement("div");
   document.body.appendChild(trades);
