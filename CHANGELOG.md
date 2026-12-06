@@ -8,6 +8,12 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 
 ### Changed
 
+- Home: the calendar shows a neighbouring month's day when it traded — faded, with its
+  result, a hover card and a click through to that day — and the week column now totals the
+  whole row, so the week that crosses a month boundary reads one number in both months.
+  An empty day now answers "No trades" instead of nothing, and a day cell opens from the
+  keyboard with its date and result read out.
+
 - Settings opens as six cards — you, your journal, new trades, look, copies and advanced — all closed
   when the page opens, one open at a time, and the one you open sits in the middle of the pane.
 - Settings, tidied: "24-hour time" and "Show seconds" are one **Time** choice; **Open Home on startup**
