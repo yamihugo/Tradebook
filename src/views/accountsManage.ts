@@ -5,6 +5,7 @@ import { COPY_ALL_START, closeCopyPeriods, copierPresentation, startCopying, tod
 import { mountDropdown } from "../lib/dropdown";
 import { freeNumeric } from "../lib/numeric";
 import { formatDate, mountDateField } from "../lib/dates";
+import { activatable, bindPopover } from "../lib/a11y";
 import { attachTip } from "../lib/tip";
 import { fmtMoneyAbs } from "../tz";
 import { DEFAULT_COLORS, DEFAULT_LABELS, TYPE_COLOR_CHOICES, typeOrder } from "../lib/accountTypes";
@@ -1031,22 +1032,28 @@ class AccountsManageModal extends Modal {
         void this.apply().then(() => this.flashSaved());
       });
 
-      const dot = val.createDiv({ cls: "tj-mg-dot", attr: { "aria-label": "Pick a colour" } });
+      const dot = val.createDiv({
+        cls: "tj-mg-dot",
+        attr: { "aria-label": "Pick a colour", "aria-expanded": "false" },
+      });
       attachTip(dot, { title: "Pick a colour", sub: "Sixteen that read well on dark and light." });
       const current = s.accountTypeColors?.[t] ?? DEFAULT_COLORS[t];
       dot.style.background = current;
-      dot.addEventListener("click", (ev) => {
-        ev.stopPropagation();
+      activatable(dot, () => {
         const already = val.querySelector(".tj-mg-swatches");
         closeSwatches();
         if (already) return; // clicking the same dot closes it again
         const pop = val.createDiv({ cls: "tj-mg-swatches" });
+        bindPopover(dot, pop, closeSwatches);
         for (const c of TYPE_COLOR_CHOICES) {
           const sw = pop.createDiv({ cls: "tj-mg-swatch" + (c.toLowerCase() === current.toLowerCase() ? " on" : "") });
           sw.style.background = c;
           attachTip(sw, { title: c });
-          sw.addEventListener("click", (e) => {
-            e.stopPropagation();
+          // Picking a colour keeps the palette open, so the click must not
+          // reach the document listener that closes it.
+          sw.addEventListener("click", (e) => e.stopPropagation());
+          // A swatch is a control, not a coloured square with a click handler.
+          activatable(sw, () => {
             s.accountTypeColors = { ...(s.accountTypeColors ?? {}), [t]: c };
             dot.style.background = c;
             for (const other of Array.from(pop.querySelectorAll(".tj-mg-swatch"))) other.removeClass("on");

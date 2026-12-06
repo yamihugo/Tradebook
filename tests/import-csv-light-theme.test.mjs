@@ -13,7 +13,7 @@ test("Import CSV Light palette is scoped to its host modal and detached dropdown
   for (const token of [
     "--tj-fg-1: var(--text-normal)",
     "--tj-fg-2: var(--text-muted)",
-    "--tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary))",
+    "--tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary))",
     "--tj-tone-good: #187A43",
     "--tj-tone-mid: #805000",
     "--tj-tone-bad: #B3261E",

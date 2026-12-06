@@ -27,6 +27,7 @@ import {
   makePrintGroupDragPayload,
   PRINT_GROUP_MIME,
 } from "../lib/printGroupAttach";
+import { collectNoteReferencedPrintPaths, noteReferencesPrint } from "../lib/printReferences";
 import { dateInZone } from "../lib/periods";
 import { detectSystemZone, localToUtc, zoneShortLabel, zoneWallParts } from "../tz";
 
@@ -371,26 +372,43 @@ export class PrintQueueView extends ItemView {
       const base = "";
       // Confirmation can stay open while a group is filed elsewhere. Work from
       // current ownership, never the modal's original pending-group snapshot.
+      // A group sidecar is only a convenience: the note is the record, so a
+      // print any trade note references is owned and never cleared.
+      const referenced = await collectNoteReferencedPrintPaths(this.plugin);
       const groups = await listPrintGroups(this.plugin.app, base);
       const pendingGroups = groups.filter((group) => group.state !== "attached");
       const entries = await listPrintInboxEntries(this.plugin.app, this.plugin.getTradesFolder());
+      const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
       const pendingIds = new Set(pendingGroups.flatMap((group) => group.entryIds));
       const groupedIds = new Set(groups.flatMap((group) => group.entryIds));
       const attachedIds = new Set(groups.filter((group) => group.state === "attached").flatMap((group) => group.entryIds));
+      const queuedEntries = entries.filter((entry) =>
+        !attachedIds.has(entry.id)
+        && (pendingIds.has(entry.id) || !groupedIds.has(entry.id)));
+      const entriesToTrash = queuedEntries.filter((entry) => !noteReferencesPrint(referenced, entry.imagePath));
+      const keptCount = queuedEntries.length - entriesToTrash.length;
+      const trashedIds = new Set(entriesToTrash.map((entry) => entry.id));
       for (const group of pendingGroups) {
         for (const entryId of new Set(group.entryIds)) {
+          // A kept print (or an id with no readable entry) stays attached to
+          // its group; the group then survives, so the queue keeps telling the
+          // truth about what it holds.
+          if (!trashedIds.has(entryId) && entriesById.has(entryId)) continue;
           await removeEntryFromGroup(this.plugin.app, base, group.id, entryId);
         }
       }
-      for (const entry of entries) {
-        if (!attachedIds.has(entry.id) && (pendingIds.has(entry.id) || !groupedIds.has(entry.id))) {
-          await deletePrintInboxEntry(this.plugin.app, this.plugin.getTradesFolder(), entry);
-        }
+      for (const entry of entriesToTrash) {
+        await deletePrintInboxEntry(this.plugin.app, this.plugin.getTradesFolder(), entry);
       }
-      for (const group of pendingGroups) await deletePrintGroup(this.plugin.app, base, group.id);
+      for (const group of pendingGroups) {
+        const remaining = await loadPrintGroup(this.plugin.app, base, group.id);
+        if (remaining && remaining.entryIds.length === 0) await deletePrintGroup(this.plugin.app, base, group.id);
+      }
       this.selectedId = "";
       await this.refresh();
-      new Notice("Print Queue cleared.");
+      new Notice(keptCount > 0
+        ? `Print Queue cleared. ${keptCount} ${keptCount === 1 ? "print is" : "prints are"} kept because a trade note uses ${keptCount === 1 ? "it" : "them"}.`
+        : "Print Queue cleared.");
     } catch (error) {
       console.error("[tradebook] failed to clear print queue", error);
       new Notice("Could not clear the Print Queue.");
@@ -403,31 +421,47 @@ export class PrintQueueView extends ItemView {
       const today = dateInZone(this.journalTimeZone());
       // Re-read queue ownership when the confirmation is accepted. Items moved
       // to a current-day or attached group while the modal was open are spared.
+      // `print-groups/` is at the vault root and is absent from a backup, so it
+      // cannot be the only source of ownership: read every trade note first and
+      // treat a referenced print as owned whatever the sidecars say.
+      const referenced = await collectNoteReferencedPrintPaths(this.plugin);
       const groups = await listPrintGroups(this.plugin.app, base);
       const previousGroups = groups.filter((group) =>
         group.state !== "attached" && isJournalDate(group.journalDate) && group.journalDate < today);
       const entries = await listPrintInboxEntries(this.plugin.app, this.plugin.getTradesFolder());
+      const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
       const previousGroupIds = new Set(previousGroups.flatMap((group) => group.entryIds));
       const groupedIds = new Set(groups.flatMap((group) => group.entryIds));
       const attachedIds = new Set(groups.filter((group) => group.state === "attached").flatMap((group) => group.entryIds));
-      const entriesToTrash = entries.filter((entry) =>
+      const prunableEntries = entries.filter((entry) =>
         !attachedIds.has(entry.id)
         && (previousGroupIds.has(entry.id)
           || (!groupedIds.has(entry.id) && isJournalDate(entry.journalDate) && entry.journalDate < today)));
+      const entriesToTrash = prunableEntries.filter((entry) => !noteReferencesPrint(referenced, entry.imagePath));
+      const keptCount = prunableEntries.length - entriesToTrash.length;
       const trashedIds = new Set(entriesToTrash.map((entry) => entry.id));
 
       for (const group of previousGroups) {
         for (const entryId of new Set(group.entryIds)) {
+          // Only detach what is actually leaving the queue. A kept print stays
+          // in its group so the group is not emptied and then discarded while
+          // the note still points at the image.
+          if (!trashedIds.has(entryId) && entriesById.has(entryId)) continue;
           await removeEntryFromGroup(this.plugin.app, base, group.id, entryId);
         }
       }
       for (const entry of entriesToTrash) {
         await deletePrintInboxEntry(this.plugin.app, this.plugin.getTradesFolder(), entry);
       }
-      for (const group of previousGroups) await deletePrintGroup(this.plugin.app, base, group.id);
+      for (const group of previousGroups) {
+        const remaining = await loadPrintGroup(this.plugin.app, base, group.id);
+        if (remaining && remaining.entryIds.length === 0) await deletePrintGroup(this.plugin.app, base, group.id);
+      }
       if (trashedIds.has(this.selectedId)) this.selectedId = "";
       await this.refresh();
-      new Notice("Previous days cleared.");
+      new Notice(keptCount > 0
+        ? `Previous days cleared. ${keptCount} ${keptCount === 1 ? "print is" : "prints are"} kept because a trade note uses ${keptCount === 1 ? "it" : "them"}.`
+        : "Previous days cleared.");
     } catch (error) {
       console.error("[tradebook] failed to clear previous queue days", error);
       new Notice("Could not clear previous days.");

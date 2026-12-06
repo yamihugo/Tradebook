@@ -6,6 +6,7 @@ import { fmtPrice } from "./tz";
 import { parsePlannedNumber, type PlannedNumberField } from "./lib/review";
 import { buildManualExitFills, type ManualExitFillInput } from "./lib/manualTradeFills";
 import { fillSet } from "./lib/fills";
+import { tradeCostCoverage } from "./lib/money";
 import { pinManualInstants } from "./lib/instant";
 import { strategiesOf } from "./lib/strategySelection";
 import { applyExecutionEdits, executionSnapshot, type ExecutionEditCandidate } from "./lib/executionEdits";
@@ -67,7 +68,10 @@ function screenshotsLines(t: Trade): string[] {
  * scalar, so array fields go through here instead.
  */
 export function inlineArray(values?: string[]): string {
-  return `[${(values ?? []).map((x) => `"${String(x).replace(/"/g, '\\"')}"`).join(", ")}]`;
+  // A backslash escape, which is what YAML itself specifies inside a double-quoted
+  // scalar. Doubling the quote (CSV style) is not YAML: Obsidian's Properties,
+  // its tag index and Dataview all refuse the whole frontmatter block.
+  return `[${(values ?? []).map((x) => `"${String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(", ")}]`;
 }
 
 /** A `number[]` as a YAML inline array, and the reader that pairs with it. The
@@ -154,8 +158,16 @@ export function tradeToMarkdown(t: Trade): string {
     // without it a reload loses every cost the cash history brought, and the
     // fees card reads $0.00 on a trade that was charged. Replay retains known
     // zero costs so a later reimport can distinguish them from missing facts.
-    t.commission || (t.dataSource === "replay" && t.costCoverage?.commission !== false) ? num("commission", t.commission) : null,
-    t.fees || (t.dataSource === "replay" && t.costCoverage?.fees !== false) ? num("fees", t.fees) : null,
+    // A known figure is written even when it is zero: the note has to carry the
+    // difference between "the broker charged nothing" and "nobody said". Replay
+    // keeps its own rule — a simulated source that states zero costs writes them,
+    // so a later reimport can tell a proven zero from a missing fact.
+    tradeCostCoverage(t).commission || (t.dataSource === "replay" && t.costCoverage?.commission !== false)
+      ? num("commission", t.commission)
+      : null,
+    tradeCostCoverage(t).fees || (t.dataSource === "replay" && t.costCoverage?.fees !== false)
+      ? num("fees", t.fees)
+      : null,
     `entry_time: ${t.entryTime}`,
     `exit_time: ${t.exitTime}`,
     ...fillLines(t),
@@ -379,13 +391,64 @@ function bodySection(content: string, heading: string): string {
 
 /** Parse an inline YAML array like: ["a", "b"] or [] */
 function parseInlineArray(raw: string): string[] {
+  // Only a double quote delimits a value: an apostrophe is a character, and
+  // treating it as a quote made `[don't chase, breakout]` one tag.
+  // Escapes survive to here because array fields are read with getRaw().
   const s = (raw ?? "").trim();
   if (!s.startsWith("[") || !s.endsWith("]")) return [];
-  const inner = s.slice(1, -1).trim();
-  if (!inner) return [];
-  return inner
-    .split(",")
-    .map((x) => x.trim().replace(/^["']|["']$/g, "").trim())
+  const inner = s.slice(1, -1);
+  if (!inner.trim()) return [];
+  // Split on commas that are not inside quotes: a tag may itself contain one
+  // ("failed breakout, chased"), and splitting on every comma turned it into two
+  // tags on the next reload. A backslash escapes a quote inside a value.
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quoted) {
+      // The writer escapes both characters YAML needs escaped: `\\` for a
+      // backslash and `\"` for a quote. Unescaping only the quote made every save
+      // double a backslash again — a tag like C:\trade\x grew on each edit.
+      // `""` is tolerated so a note written by the brief CSV-style build still reads.
+      if (ch === "\\" && (inner[i + 1] === '"' || inner[i + 1] === "\\")) {
+        cur += inner[i + 1];
+        i++;
+        continue;
+      }
+      if (ch === '"' && inner[i + 1] === '"') {
+        cur += '"';
+        i++;
+        continue;
+      }
+      if (ch === '"') {
+        quoted = false;
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === '"') {
+      quoted = true;
+      continue;
+    }
+    if (ch === ",") {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out
+    .map((x) => {
+      const token = x.trim();
+      // 1.1.2 stripped a surrounding quote of either kind. Single-quoted arrays
+      // are valid YAML that other tools write, so `['a','b']` must not come back as
+      // "'a'","'b'" and then be saved with the quotes as part of the tag.
+      const single = /^'([\s\S]*)'$/.exec(token);
+      return single ? single[1].replace(/''/g, "'") : token;
+    })
     .filter((x) => x.length > 0);
 }
 
@@ -564,8 +627,18 @@ export function parseTradeFromMarkdown(content: string): Partial<Trade> {
       : "";
   };
   const has = (key: string): boolean => new RegExp(`^${key}[ \\t]*:`, "m").test(fm);
+  /**
+   * The raw value of a key, with only the outer quotes removed and escapes left
+   * alone. An inline array carries its own escaping, and `get()` resolves
+   * backslashes before anything can read them — so arrays are read from here and
+   * the array parser owns the unescaping.
+   */
+  const getRaw = (key: string): string => {
+    const match = fm.match(new RegExp(`^${key}:[ \\t]*(.*)$`, "m"));
+    return match ? match[1].trim() : "";
+  };
   const mistake = get("mistake") || bodySection(body, "Mistakes");
-  const legacyTags = parseInlineArray(get("tags"));
+  const legacyTags = parseInlineArray(getRaw("tags"));
   return {
     type: get("type"),
     date: get("date"),
@@ -597,9 +670,9 @@ export function parseTradeFromMarkdown(content: string): Partial<Trade> {
     fills: parseFills(fm),
     executionCorrection: parseExecutionCorrection(get("execution_correction")),
     setup: has("setup") ? get("setup") : bodySection(body, "Setup"),
-    setups: has("setups") ? parseInlineArray(get("setups")) : (get("setup") ? [get("setup")] : []),
-    market_context_timing: has("market_context_timing") ? parseInlineArray(get("market_context_timing")) : [],
-    market_context_effect: has("market_context_effect") ? parseInlineArray(get("market_context_effect")) : [],
+    setups: has("setups") ? parseInlineArray(getRaw("setups")) : (get("setup") ? [get("setup")] : []),
+    market_context_timing: has("market_context_timing") ? parseInlineArray(getRaw("market_context_timing")) : [],
+    market_context_effect: has("market_context_effect") ? parseInlineArray(getRaw("market_context_effect")) : [],
     market_context_ref: get("market_context_ref") || undefined,
     mistake,
     thesis: get("thesis") || bodySection(body, "Thesis"),
@@ -653,8 +726,8 @@ export function parseTradeFromMarkdown(content: string): Partial<Trade> {
     tags: legacyTags,
     // Read with fallbacks, never destructive: an untouched legacy note keeps its
     // old `tags`/`mistake` meaning until the review UI writes the new keys.
-    psychology_tags: has("psychology_tags") ? parseInlineArray(get("psychology_tags")) : legacyTags,
-    mistake_tags: has("mistake_tags") ? parseInlineArray(get("mistake_tags")) : mistake.trim() ? [mistake.trim()] : [],
+    psychology_tags: has("psychology_tags") ? parseInlineArray(getRaw("psychology_tags")) : legacyTags,
+    mistake_tags: has("mistake_tags") ? parseInlineArray(getRaw("mistake_tags")) : mistake.trim() ? [mistake.trim()] : [],
     psychologyAcknowledged: has("psychology_acknowledged") ? get("psychology_acknowledged") === "true" : undefined,
     mistakesAcknowledged: has("mistakes_acknowledged") ? get("mistakes_acknowledged") === "true" : undefined,
     isCopiedTrade: get("is_copied_trade") === "true" || get("isCopiedTrade") === "true",
@@ -704,22 +777,34 @@ export async function updateManualTradeExecutions(
     const wasScalarSingleFill = !fillSet(latest).explicit && exits.length === 1;
     const candidate: Trade = { ...latest, ...entry };
     const zone = latest.timezone || latest.sourceZone || "";
+    let closingDay: string | undefined;
     const pinned = exits.map((exit) => {
       const pin = pinManualInstants(latest.date, entry.entryTime, exit.time, zone);
       if (pin.status !== "ok" && pin.status !== "no-zone") throw new Error("The execution time is invalid or ambiguous in the recorded time zone.");
-      if (pin.status === "ok") candidate.entryInstant = pin.entryInstant;
-      else delete candidate.entryInstant;
+      if (pin.status === "ok") {
+        candidate.entryInstant = pin.entryInstant;
+        closingDay = pin.exitDate;
+      } else delete candidate.entryInstant;
       return { ...exit, instant: pin.status === "ok" ? pin.exitInstant : undefined };
     });
     const result = buildManualExitFills(candidate, pinned, true);
     if (!result.ok) throw new Error(result.error);
     const updated = result.trade;
+    // The last exit decides the day the trade closed. When the clock wrapped past
+    // midnight, that is the next civil day, and the note must say so.
+    if (closingDay) {
+      if (closingDay !== updated.date) updated.exitDate = closingDay;
+      else delete updated.exitDate;
+    }
     // Keep the established storage shape: one entry and one exit are represented
     // by scalar actuals, while multiple execution legs remain an explicit ledger.
     if (wasScalarSingleFill) delete updated.fills;
     const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
     if (!match) throw new Error("Trade frontmatter is missing.");
-    const fields = ["quantity", "entry_price", "exit_price", "entry_time", "exit_time", "entry_instant", "exit_instant", "pnl", "pnl_points"];
+    // exit_date belongs here: a correction that moves the exit past midnight
+    // changes the day the trade closed on, and leaving the old line behind makes
+    // the note say one date while its own instant says another.
+    const fields = ["quantity", "entry_price", "exit_price", "entry_time", "exit_time", "exit_date", "entry_instant", "exit_instant", "pnl", "pnl_points"];
     const old = match[1].split(/\r?\n/);
     const kept: string[] = [];
     for (let i = 0; i < old.length; i++) {
@@ -730,6 +815,7 @@ export async function updateManualTradeExecutions(
     const number = (key: string, value: number) => Number.isFinite(value) ? `${key}: ${value}` : null;
     const fresh = [number("quantity", updated.quantity), number("entry_price", updated.entryPrice), number("exit_price", updated.exitPrice),
       `entry_time: ${updated.entryTime}`, `exit_time: ${updated.exitTime}`,
+      updated.exitDate ? `exit_date: ${quoteYaml(updated.exitDate)}` : null,
       updated.entryInstant ? `entry_instant: ${quoteYaml(updated.entryInstant)}` : null,
       updated.exitInstant ? `exit_instant: ${quoteYaml(updated.exitInstant)}` : null,
       number("pnl", updated.pnl), number("pnl_points", updated.pnlPoints), ...fillLines(updated)].filter((x): x is string => x !== null);
@@ -860,13 +946,19 @@ export async function updateTradeExecutions(
 }
 
 function writeTradeFields(content: string, fields: Record<string, string | number | boolean>): string {
-  let out = content;
+  // Every edit here is a frontmatter edit. The regexes used to run over the whole
+  // file, so a body line that happened to start with a field name was rewritten
+  // or deleted — a pasted YAML snippet in a note lost a line for good.
+  const block = /^---(\r?\n)([\s\S]*?)\r?\n---/.exec(content);
+  if (!block) return content;
+  const eol = block[1];
+  let fm = block[2];
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) continue;
     // A trader writing `exit_reason` takes ownership of the value, so a
     // file-derived provenance line must not outlive the value it described.
     if (key === "exit_reason") {
-      out = out.replace(/^exit_reason_source:[ \t]*.*(?:\r?\n|$)/m, "");
+      fm = fm.replace(/^exit_reason_source:[ \t]*.*(?:\r?\n|$)/m, "");
     }
     const plannedFields: PlannedNumberField[] = ["review_planned_entry", "review_planned_stop", "review_planned_target", "review_planned_quantity"];
     if (plannedFields.includes(key as PlannedNumberField)) {
@@ -883,16 +975,10 @@ function writeTradeFields(content: string, fields: Record<string, string | numbe
           : "false"
         : quoteYaml(String(value));
     const re = new RegExp(`^(${key}:[ \\t]*).*$`, "m");
-    if (re.test(out)) {
-      out = out.replace(re, (_line, prefix: string) => prefix + raw);
-    } else {
-      const fm = out.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-      if (fm) {
-        out = out.replace(fm[0], () => fm[0].replace(/\n---\s*$/, () => `\n${key}: ${raw}\n---`));
-      }
-    }
+    if (re.test(fm)) fm = fm.replace(re, (_line, prefix: string) => prefix + raw);
+    else fm += `${eol}${key}: ${raw}`;
   }
-  return out;
+  return `---${eol}${fm}${eol}---` + content.slice(block[0].length);
 }
 
 export async function updateTradeFields(app: App, file: TFile, fields: Record<string, string | number | boolean>): Promise<void> {
@@ -940,9 +1026,10 @@ export async function renameTradeStrategy(app: App, file: TFile, from: string, t
  * `updateTradeFields` quotes every string, which would turn a list into one tag
  * named "[a, b]" — this keeps the YAML shape the parser expects.
  */
-export async function updateTradeArrayFields(app: App, file: TFile, fields: Record<string, string[]>): Promise<void> {
+/** The array-line rule, as text → text, so it can share one write with other edits. */
+function writeArrayLines(content: string, fields: Record<string, string[]>): string {
   const entries = Object.entries(fields).map(([key, values]) => [key, inlineArray(values)] as const);
-  await app.vault.process(file, (content) => {
+  {
     let out = content;
     for (const [key, raw] of entries) {
       const re = new RegExp(`^(${key}:[ \\t]*).*$`, "m");
@@ -954,7 +1041,43 @@ export async function updateTradeArrayFields(app: App, file: TFile, fields: Reco
       }
     }
     return out;
+  }
+}
+
+/** Rewrite `string[]` frontmatter fields as inline YAML arrays, in one write. */
+export async function updateTradeArrayFields(app: App, file: TFile, fields: Record<string, string[]>): Promise<void> {
+  await app.vault.process(file, (content) => writeArrayLines(content, fields));
+}
+
+/**
+ * One read-modify-write of an existing note.
+ *
+ * The reconciliation merge used to decide what to write from a copy read before
+ * the write. A note edited in between — by sync, a second pane, the trade pop-up —
+ * was replaced by the older text, and the merge reported success because it
+ * verified against its own stale expectation. Here the plan is applied to the
+ * content as it is at the moment of the write, and every edit lands in one
+ * adapter operation.
+ */
+export async function rewriteTradeNote(
+  app: App,
+  file: TFile,
+  plan: (live: Partial<Trade>) => {
+    fields?: Record<string, string | number | boolean>;
+    arrays?: Record<string, string[]>;
+    shots?: PrintEntry[] | null;
+  },
+): Promise<Trade> {
+  await app.vault.process(file, (content) => {
+    const live = parseTradeFromMarkdown(content);
+    const step = plan(live);
+    let out = content;
+    if (step.fields && Object.keys(step.fields).length) out = writeTradeFields(out, step.fields);
+    if (step.arrays && Object.keys(step.arrays).length) out = writeArrayLines(out, step.arrays);
+    if (step.shots) out = writeScreenshotFrontmatter(out, validScreenshotEntries(step.shots), file.path);
+    return out;
   });
+  return parseTradeFromMarkdown(await app.vault.read(file)) as Trade;
 }
 
 /**

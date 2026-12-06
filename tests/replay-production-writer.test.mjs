@@ -4,9 +4,10 @@ import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
+import os from "node:os";
 
 const root = path.resolve(import.meta.dirname, '..');
-const out = path.join(mkdtempSync(path.join(process.env.TMPDIR, 'replay-writer-')), 'main.cjs');
+const out = path.join(mkdtempSync(path.join(os.tmpdir(), 'replay-writer-')), 'main.cjs');
 await build({entryPoints:[path.join(root,'src/main.ts')],bundle:true,platform:'node',format:'cjs',outfile:out,loader:{'.png':'dataurl'},plugins:[{name:'obsidian',setup(b){
  b.onResolve({filter:/^obsidian$/},()=>({path:'obsidian',namespace:'stub'}));
  b.onLoad({filter:/.*/,namespace:'stub'},()=>({loader:'js',contents:`export class Modal {} export class Plugin {} export class ItemView {} export class PluginSettingTab {} export class Notice {} export class TFile {} export class TFolder {} export class Setting {} export class Menu {} export class MarkdownView {} export class FuzzySuggestModal {} export class SuggestModal {} export class Component {} export class View {} export class App {} export const normalizePath=x=>x, setIcon=()=>{}, addIcon=()=>{}, debounce=x=>x, requestUrl=()=>{}, apiVersion='1', Platform={}, MarkdownRenderer={};`}));

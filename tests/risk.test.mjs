@@ -28,7 +28,7 @@ const result = await build({
     },
   ],
 });
-const { applyAssumedRisk, assumedStop } = await import(
+const { applyAssumedRisk, assumedStop, recordedRisk, maxExitR } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
 );
 
@@ -147,4 +147,32 @@ test("the import reports what the rules did and what they left out", () => {
   assert.equal(res.withoutRuleCount, 2);
   assert.equal(trades[0].stopLoss, 19990);
   assert.equal(trades[2].stopLoss, 19900, "$200 on one MNQ is 100 points, not the 10 it is on an NQ");
+});
+
+// ---- an assumed stop is a stand-in, never an R basis ---------------------
+
+test("a stop the rule assumed gives no R", () => {
+  // NQ, 1 contract, entry 20000, assumed stop 19990 → $200 at risk, but the
+  // trader never recorded that stop, so R reads a dash instead of a number.
+  const t = trade({ stopLoss: 19990, stopSource: "assumed" });
+  assert.equal(recordedRisk(t), null);
+  assert.equal(maxExitR(t), null);
+});
+
+test("the same assumed stop still answers what the money at risk is, on request", () => {
+  const t = trade({ stopLoss: 19990, stopSource: "assumed" });
+  assert.equal(recordedRisk(t, { includeAssumed: true }), 200);
+});
+
+test("a stop the note recorded is an R basis, with or without the option", () => {
+  const recorded = trade({ stopLoss: 19990 });
+  assert.equal(recordedRisk(recorded), 200);
+  assert.equal(recordedRisk(recorded, { includeAssumed: true }), 200);
+  const broker = trade({ stopLoss: 19990, stopSource: "broker" });
+  assert.equal(recordedRisk(broker), 200);
+});
+
+test("an R (MAX) can never be built on an assumed stop", () => {
+  const t = trade({ stopLoss: 19990, stopSource: "assumed", exitPrice: 20050, pnl: 1000 });
+  assert.equal(maxExitR(t), null);
 });

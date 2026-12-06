@@ -71,7 +71,9 @@ Tradebook currently supports:
 
 - **Tradovate Orders and Fills**, with **Cash History** when you have it available for matching recorded costs.
 - **The TradeSea orders export**, one checked export per import batch. Its P&L is before costs: the importer does not apply the file's per-order commission.
-- **The TradingView Replay trade list.** Replay trades are labelled **TradingView Replay** and kept apart from your live and broker records. The file's commission and net P&L are held back until their treatment has been checked, so those trades arrive for review rather than being saved with a cost you didn't confirm.
+- **The TradingView Replay trade list.** Replay trades are labelled **TradingView Replay** and kept apart from your live and broker records. The file's commission is recorded on each trade and its Net P&L is checked against the gross, so a Replay trade arrives with the cost the report states. A trade whose commission cannot be read is left out and counted in the receipt rather than saved with a guessed cost.
+
+Only the contracts this journal prices can be imported. A trade on any other symbol is left out and named in the import receipt — nothing from it is recorded — because its money is worked out from the contract's point value, and a stand-in figure would be a number you could not trust. Ask for a contract to be added and the same file then imports cleanly.
 
 You can reimport a supported file without creating duplicate trades. Not every file or timestamp format is supported, so check [Known limitations](KNOWN-LIMITATIONS.md#import-formats) if an export is refused.
 
@@ -118,7 +120,9 @@ Your trade notes and image attachments are stored in your vault. They remain the
 
 Settings and account configuration live in the plugin's `data.json`. Disabling the plugin keeps that file. Uninstalling removes the plugin folder, including `data.json`, so export a settings backup before uninstalling.
 
-You can do that in **Settings → Tradebook → Advanced → Export**. Use **Import backup** in the same section to restore those settings. Keep a separate backup of your vault for the trade notes and screenshots; the settings backup does not replace it.
+You can do that in **Settings → Tradebook → Advanced → Backup → Save a backup file**. Use **Restore from a backup file** in the same group to read it back. Keep a separate backup of your vault for the trade notes and screenshots; the settings backup does not replace it.
+
+Two exports on the same day both survive: the file name carries the time, and older exports are pruned by count rather than overwritten. The file is written to a temporary name, read back, and only then renamed, so a failed write cannot leave a half-written backup under the good name. A restore reads the whole file first: anything that is not valid JSON, or not written by Tradebook, is refused before a single setting changes. The file format itself has no fingerprint, so a file that was edited but is still valid JSON cannot be told apart from one that was not — the daily **snapshots** carry a fingerprint and a note count, and are checked every time they are written and read.
 
 ## Limits and help
 

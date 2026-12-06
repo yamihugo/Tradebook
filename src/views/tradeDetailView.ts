@@ -1,6 +1,7 @@
 import { ItemView, Notice, TFile, normalizePath, setIcon, type WorkspaceLeaf } from "obsidian";
 import type TradebookPlugin from "../main";
 import type { Trade, TradeFill } from "../types";
+import { hasRecordedCosts } from "../lib/costs";
 import type { ExecutionEditCandidate } from "../lib/executionEdits";
 import { applyExecutionEdits } from "../lib/executionEdits";
 import { renderAppShell } from "../ui";
@@ -18,9 +19,6 @@ import { normalizeTags, reviewOptions, reviewTagGroups } from "../lib/tags";
  * The numbers are still computed from what is recorded \u2014 but they are a
  * floor, and the page has to say so rather than let a partial cost look final.
  */
-function hasRecordedCosts(t: Trade): boolean {
-  return Number.isFinite(t.commission) && Number.isFinite(t.fees);
-}
 
 function isScreenshotEntry(entry: { file?: unknown } | null | undefined): boolean {
   return typeof entry?.file === "string" && entry.file.trim().length > 0;
@@ -56,6 +54,7 @@ import { knownFuturesSpec } from "../futures";
 import { sessionOf } from "../lib/sessions";
 import { holdFmtOf } from "../lib/tradeTable";
 import { recordedRisk } from "../lib/risk";
+import { isTypingTarget, stepWithin } from "../lib/a11y";
 import { mountDropdown, mountMultiDropdown, DropdownItem, MultiDropdown } from "../lib/dropdown";
 import { mountManualTimeInput, parseManualTimeInput } from "./manualTimeInput";
 import { closeCalendar } from "../lib/calendar";
@@ -216,8 +215,25 @@ export class TradeDetailView extends ItemView {
   }
 
   private keydownHandler = (e: KeyboardEvent) => {
-    const target = e.target as HTMLElement;
-    if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+    // A modifier means the trader is using a shortcut (Ctrl+← is "word left"),
+    // and a text field means the arrows belong to the caret. The review editor
+    // and the annotation box are contenteditable, so the old INPUT/TEXTAREA test
+    // let ←/→ jump to another trade while a review was being written.
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    if (isTypingTarget(e.target)) return;
+    // A tag chip row is a group of buttons: ← and → walk it, and stop at its ends.
+    // Without this the same keys meant "previous/next trade" from inside a row of
+    // chips, so stepping through tags threw the reader out of the trade.
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const row = (e.target as HTMLElement | null)?.closest?.(".tj-td-tagchips");
+      const chips = row ? Array.from(row.querySelectorAll<HTMLElement>(".tj-td-tagchip")) : [];
+      if (chips.length) {
+        e.preventDefault();
+        const next = stepWithin(chips, e.target as HTMLElement, e.key === "ArrowRight" ? 1 : -1);
+        if (next) next.focus();
+        return;
+      }
+    }
     if (e.key === "ArrowLeft") {
       e.preventDefault();
       void this.prev();
@@ -561,10 +577,16 @@ export class TradeDetailView extends ItemView {
       metric.createSpan({ cls: "tj-td-hero-v" + (tone ? " " + tone : ""), text: value });
       return metric;
     };
+    // Deliberate, and pinned by tests/trade-review-metrics.test.mjs: the hero shows
+    // the FURTHEST exit — how far the trade ran — while the ledger keeps the
+    // realized total. The label says so, because "+140" beside a ledger "+49"
+    // reads as a contradiction unless one of them is named for what it is.
     const heroPts = maxExitPoints(t);
     const heroPtsStr = typeof heroPts === "number" && Number.isFinite(heroPts)
       ? `${heroPts >= 0 ? "+" : ""}${heroPts.toFixed(2)} pts`
       : "—";
+    // A single exit at a single price is also the furthest exit, so the two
+    // readings agree there; they diverge only when the trade was scaled out.
     // Net is the headline — what the trade actually made after recorded costs.
     // Gross and the costs stay as the secondary line, never hidden.
     const heroGross = t.pnl;
@@ -596,7 +618,7 @@ export class TradeDetailView extends ItemView {
       });
     }
     const pointsMetric = heroMetric(
-      "Points",
+      "Max points",
       heroPtsStr,
       Number.isFinite(heroPts) ? (heroPts >= 0 ? "pos" : "neg") : "",
     );
@@ -712,7 +734,16 @@ export class TradeDetailView extends ItemView {
 
     // The dollars at risk are derived, never stored: a stop and an entry are
     // all the note needs, and the risk follows from the symbol's point value.
-    const riskDollar = recordedRisk(t);
+    // Two questions, two answers: the dollars at risk may come from the rule
+    // (opt in, labelled), while R is only ever measured against a risk the
+    // trade actually recorded.
+    const riskDollar = recordedRisk(t, { includeAssumed: true });
+    // R is shown against the dollars actually at risk, whoever supplied them: a
+    // trader who can see "$400 at risk" on the row expects the ratio beside it.
+    // When the rule supplied the stop the value is marked, and the ledger's R
+    // column and every average still read only recorded stops — a rule is not a
+    // measurement, but it is not a reason to hide the number either.
+    const riskBasis = riskDollar;
 
     // ---- Entry → Exit (derived from authoritative executions) ----
     const eeRow = execFacts.createDiv({ cls: "tj-td-flip-row tj-td-exec-wide" });
@@ -731,10 +762,10 @@ export class TradeDetailView extends ItemView {
     exitButton.addEventListener("click", () => this.mountTopPriceEditor(exitButton, t, entrySideForEdit === "buy" ? "sell" : "buy"));
 
     // ---- Gross result and R (gross P&L over the recorded risk basis) ----
-    const rMultiple = Number.isFinite(t.pnl) && riskDollar !== null && riskDollar > 0 ? t.pnl / riskDollar : null;
+    const rMultiple = Number.isFinite(t.pnl) && riskBasis !== null && riskBasis > 0 ? t.pnl / riskBasis : null;
     const rTone = rMultiple !== null ? (rMultiple >= 0 ? "pos" : "neg") : "";
     row(execRisk, "Gross P&L", Number.isFinite(t.pnl) ? fmtMoney2(t.pnl) : "—", Number.isFinite(t.pnl) ? (t.pnl >= 0 ? "pos" : "neg") : "");
-    const maxR = maxExitR(t);
+    const maxR = maxExitR(t, riskBasis);
     const rRow = execRisk.createDiv({ cls: "tj-td-flip-row tj-td-r-pair" });
     rRow.dataset.execLabel = "R";
     rRow.createSpan({ cls: "tj-td-flip-key", text: "R (AVG) | R (MAX)" });
@@ -751,6 +782,7 @@ export class TradeDetailView extends ItemView {
       text: maxR !== null ? `${maxR >= 0 ? "+" : ""}${maxR.toFixed(2)}R` : "—",
     });
     attachTip(rRow, { title: "R (AVG) | R (MAX)", sub: "AVG: realized gross result / initial risk. MAX: furthest executed exit / initial risk distance." });
+
     execRisk.createDiv({ cls: "tj-td-exec-subseparator" });
 
     // ---- Contracts (derived) ----
@@ -763,7 +795,11 @@ export class TradeDetailView extends ItemView {
       const price = parseFloat(raw);
       if (Number.isFinite(price) && price > 0) {
         this.trade!.stopLoss = price;
-        await this.saveFields({ stop_loss: String(price) });
+        // Keep the in-memory trade in step: the render below reads stopSource, and
+        // leaving it "assumed" printed a dash R for a stop the trader just typed.
+        this.trade!.stopSource = "manual";
+        // The note now holds a price the trader typed, not one the broker filed.
+        await this.saveFields({ stop_loss: String(price), stop_source: "manual" });
         this.render();
       }
     }, { numeric: true });
@@ -777,7 +813,8 @@ export class TradeDetailView extends ItemView {
       const stop = t.direction === "short" ? entry + points : entry - points;
       if (!Number.isFinite(stop) || stop <= 0) return;
       this.trade!.stopLoss = stop;
-      await this.saveFields({ stop_loss: String(stop) });
+      this.trade!.stopSource = "manual";
+      await this.saveFields({ stop_loss: String(stop), stop_source: "manual" });
       this.render();
     }, { numeric: true });
 
@@ -1195,17 +1232,20 @@ export class TradeDetailView extends ItemView {
     {
       const exitReasonField = reviewCard.createDiv({ cls: "tj-td-field tj-td-review-exit" });
       exitReasonField.createDiv({ cls: "tj-td-field-label", text: "Why did I close?" });
+      // The id is what the note stores and what every existing note already
+      // holds; the label is only what the trader reads. Short labels are easier to
+      // scan in a list of eleven, and changing one can never move a stored value.
       const reasonChoices: DropdownItem[] = [
-        { id: "stop/invalidation reached", label: "Stop / invalidation reached" },
-        { id: "target/planned objective reached", label: "Target / planned objective reached" },
-        { id: "breakeven/scratch exit", label: "Breakeven / scratch exit" },
-        { id: "trailing/managed stop", label: "Trailing / managed stop" },
-        { id: "thesis/setup no longer valid", label: "Thesis / setup no longer valid" },
-        { id: "time/session ended", label: "Time / session ended" },
-        { id: "market/news context changed", label: "Market / news context changed" },
-        { id: "risk/comfort changed", label: "Risk / comfort changed" },
-        { id: "forced/external close", label: "Forced / external close" },
-        { id: "mixed/multiple reasons", label: "Mixed / multiple reasons" },
+        { id: "stop/invalidation reached", label: "Stop hit" },
+        { id: "target/planned objective reached", label: "Target hit" },
+        { id: "breakeven/scratch exit", label: "Breakeven" },
+        { id: "trailing/managed stop", label: "Trailing stop" },
+        { id: "thesis/setup no longer valid", label: "Thesis invalid" },
+        { id: "time/session ended", label: "Session ended" },
+        { id: "market/news context changed", label: "News / context" },
+        { id: "risk/comfort changed", label: "Risk changed" },
+        { id: "forced/external close", label: "Forced close" },
+        { id: "mixed/multiple reasons", label: "Mixed" },
         { id: "other", label: "Other" },
       ];
       const legacyExitLabels: Record<string, string> = {
@@ -1814,7 +1854,7 @@ export class TradeDetailView extends ItemView {
       row.createSpan({ cls: "tj-td-acctable-num", text: fmtPrice(set.avgEntry || r.entryPrice) });
       row.createSpan({
         cls: "tj-td-acctable-num " + toneClass(r.pnl),
-        text: r.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney(r.pnl),
+        text: r.pnl === 0 ? fmtMoney2(0) : fmtMoney(r.pnl),
       });
     }
     pop.createDiv({ cls: "tj-td-execs-note" })
@@ -1886,7 +1926,7 @@ export class TradeDetailView extends ItemView {
       row.createEl("td", { cls: "r", text: Number.isFinite(points) ? `${points >= 0 ? "+" : ""}${points.toFixed(2)}` : "—" });
       const pnlCell = row.createEl("td", { cls: "r tj-tbl-pnl" });
       if (!Number.isFinite(f.pnl)) pnlCell.setText("—");
-      else { pnlCell.addClass(toneClass(f.pnl)); pnlCell.setText(f.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney2(f.pnl as number)); }
+      else { pnlCell.addClass(toneClass(f.pnl)); pnlCell.setText(f.pnl === 0 ? fmtMoney2(0) : fmtMoney2(f.pnl as number)); }
       row.createEl("td", { cls: "r", text: f.fees ? `$${f.fees.toFixed(2)}` : "—" });
       const tag = row.createEl("td", { cls: "tj-td-execs-tag" });
       tag.createSpan({
@@ -1907,7 +1947,7 @@ export class TradeDetailView extends ItemView {
     const totalPnlCell = totals.createEl("td", { cls: "r tj-tbl-pnl" });
     if (Number.isFinite(t.pnl)) {
       totalPnlCell.addClass(toneClass(t.pnl));
-      totalPnlCell.setText(t.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney2(t.pnl));
+      totalPnlCell.setText(t.pnl === 0 ? fmtMoney2(0) : fmtMoney2(t.pnl));
     } else {
       totalPnlCell.setText("—");
     }
@@ -2051,7 +2091,7 @@ export class TradeDetailView extends ItemView {
         pnlCell.className = "r tj-tbl-pnl";
         if (Number.isFinite(fill.pnl)) {
           pnlCell.addClass(toneClass(fill.pnl));
-          pnlCell.setText(fill.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney2(fill.pnl as number));
+          pnlCell.setText(fill.pnl === 0 ? fmtMoney2(0) : fmtMoney2(fill.pnl as number));
         } else pnlCell.setText("—");
         row.cells[6].setText(fill.fees ? `$${fill.fees.toFixed(2)}` : "—");
         const label = row.cells[7].querySelector<HTMLElement>(".tj-tbl-fill-tag");
@@ -2070,7 +2110,7 @@ export class TradeDetailView extends ItemView {
       totalPnl.className = "r tj-tbl-pnl";
       if (Number.isFinite(preview.pnl)) {
         totalPnl.addClass(toneClass(preview.pnl));
-        totalPnl.setText(preview.pnl === 0 ? fmtMoneyAbs(0) : fmtMoney2(preview.pnl));
+        totalPnl.setText(preview.pnl === 0 ? fmtMoney2(0) : fmtMoney2(preview.pnl));
       } else totalPnl.setText("—");
       totals.cells[6].setText(`$${((preview.commission || 0) + (preview.fees || 0)).toFixed(2)}`);
       countNode.setText(`${previewSet.entries.length} in · ${previewSet.exits.length} out · draft`);

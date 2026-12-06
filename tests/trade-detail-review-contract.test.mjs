@@ -158,7 +158,10 @@ test("Execution and risk stay visible together without retired subheadings or di
   assert.match(detailSource, /text: "Entry → Exit"/);
   assert.match(detailSource, /row\(execRisk, "Gross P&L"/);
   assert.match(detailSource, /editableRow\(execRisk, "Stop"/);
+  // The Risk row is labelled from the note's own stop provenance: a recorded stop
+  // reads "Risk", a stand-in from the journal's risk rule reads "Risk (assumed)".
   assert.match(detailSource, /editableRow\(execRisk, "Risk"/);
+  assert.ok(!detailSource.includes('Risk (assumed)'), "every trade labels its risk the same way");
   assert.match(detailSource, /contenteditable: "true"/);
   assert.match(detailSource, /reviewHtmlToMarkdown\(area\)/);
   assert.match(detailSource, /document\.execCommand\(command, false, value\)/);
@@ -217,4 +220,20 @@ test("review labels and controls retain readable focus and placeholder contrast"
   assert.match(styleSource, /\.tj-td-star:focus-visible/);
   assert.match(styleSource, /\.tj-td-textarea::placeholder\s*\{[\s\S]*?opacity: 1/);
   assert.match(styleSource, /\.tj-td-field-label \.tj-td-char-count\s*\{[\s\S]*?opacity: 1/);
+});
+
+test("arrow-key navigation stands down while typing and with a modifier", () => {
+  // Verified bug: the handler was on window and only excluded INPUT/TEXTAREA/
+  // SELECT, so ArrowLeft inside the contenteditable review jumped to another
+  // trade instead of moving the caret.
+  assert.match(detailSource, /if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| e\.shiftKey\) return;/);
+  assert.match(detailSource, /if \(isTypingTarget\(e\.target\)\) return;/);
+});
+
+test("the hero's points are named for what they are", () => {
+  // The hero shows the furthest exit (a deliberate design, pinned in
+  // trade-review-metrics), while the ledger totals the realized points. Both are
+  // true; the label is what stops them reading as a contradiction.
+  assert.match(detailSource, /const heroPts = maxExitPoints\(t\)/);
+  assert.match(detailSource, /heroMetric\(\s*"Max points"/);
 });

@@ -52,7 +52,7 @@ test("importSummary lists every reason a file was left out, and none when clean"
     "1 already in the journal",
     "2 without an account",
     "2 order(s) never filled",
-    "1 fill(s) not paired",
+    "1 contract(s) still open",
     "3 row(s) unreadable",
     "4 timestamp(s) not pinned",
   ]);
