@@ -41,7 +41,7 @@ Two things worth knowing:
 
 - The suite bundles `src/**/*.ts` at run time and drives the real views in jsdom, so it needs
   `npm ci` first — you cannot run it from the release zip.
-- **Four tests are browser-only** and skip when no Chromium is available. They cover contrast and hit
+- **Five tests are browser-only** and skip when no Chromium is available. They cover contrast and hit
   areas measured in a real engine. Set `CHROMIUM_BIN=/path/to/chrome` to run them.
 
 ## How this repository is organised
