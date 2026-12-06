@@ -64,27 +64,6 @@ export const generalSection: SettingsSection = {
       },
       "This changes how dates are written and read everywhere in Tradebook. The dates themselves are never altered."
     );
-    // One row, one picker, two keys. "24-hour" and "Show seconds" were two
-    // switches that read as unrelated choices; they are one decision about how a
-    // time looks, and the pair only needs one line on the page.
-    const clock = (): ClockChoice => clockChoice(ctx.plugin.settings.use24HourTime === true, ctx.plugin.settings.showSeconds === true);
-    select(
-      settingRow(containerEl, "clock", "Time", "How times read everywhere: the clock, and whether seconds show."),
-      [
-        { id: "24s", label: "14:30:07", note: "24-hour · with seconds" },
-        { id: "24", label: "14:30", note: "24-hour" },
-        { id: "12s", label: "2:30:07 PM", note: "12-hour · with seconds" },
-        { id: "12", label: "2:30 PM", note: "12-hour" },
-      ],
-      clock(),
-      async (v) => {
-        const next = readClockChoice(v);
-        ctx.plugin.settings.use24HourTime = next.use24HourTime;
-        ctx.plugin.settings.showSeconds = next.showSeconds;
-        await ctx.plugin.saveSettings();
-        await ctx.plugin.reloadAllViews();
-      }
-    );
     select(
       settingRow(containerEl, "calendar-range", "Week starts on", "Sets where 'this week' begins, for the calendar and every weekly figure."),
       [{ id: "monday", label: "Monday" }, { id: "sunday", label: "Sunday" }],
@@ -95,5 +74,9 @@ export const generalSection: SettingsSection = {
         await ctx.plugin.reloadAllViews();
       }
     );
+    // "24-hour time" and "Show seconds" were removed rather than merged: nothing
+    // in the app reads those two keys, so any control for them would be a switch
+    // that changes a stored value and nothing on screen. Wiring them means
+    // reformatting every place a time is shown, which is its own piece of work.
   },
 };

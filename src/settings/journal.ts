@@ -30,8 +30,26 @@ export const journalSection: SettingsSection = {
     groupLabel(containerEl, "Opening");
     select(
       settingRow(containerEl, "calendar-clock", "Default period", "What Home and the Trade Log open with, before you pick another."),
-      [{ id: "all", label: "All time" }, { id: "thismonth", label: "This month" }, { id: "thisweek", label: "This week" }, { id: "today", label: "Today" }],
-      ctx.plugin.settings.defaultPeriod ?? "all",
+      // Every period the ledger can read, and no invented one. The old list had
+      // four entries and wrote "thismonth", which is not a PeriodId: the ledger
+      // calls the current month "1m", so a stored "thismonth" could not be read back.
+      [
+        { id: "today", label: "Today" },
+        { id: "yesterday", label: "Yesterday" },
+        { id: "thisweek", label: "This week" },
+        { id: "lastweek", label: "Last week" },
+        { id: "1m", label: "This month" },
+        { id: "lastmonth", label: "Last month" },
+        { id: "thisquarter", label: "This quarter" },
+        { id: "lastquarter", label: "Last quarter" },
+        { id: "thisyear", label: "This year" },
+        { id: "lastyear", label: "Last year" },
+        { id: "all", label: "All time" },
+      ],
+      // A journal that stored the old "thismonth" keeps working: it reads as "1m".
+      String(ctx.plugin.settings.defaultPeriod ?? "all") === "thismonth"
+        ? "1m"
+        : String(ctx.plugin.settings.defaultPeriod ?? "all"),
       async (v) => {
         ctx.plugin.settings.defaultPeriod = v as PeriodId;
         await ctx.plugin.saveSettings();
