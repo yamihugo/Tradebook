@@ -175,7 +175,18 @@ test(
       await evaluate(`document.head.appendChild(Object.assign(document.createElement('style'),{textContent:${JSON.stringify(hostCss)}}));`);
       await evaluate(bundle.outputFiles[0].text);
 
-      const widths = [320, 360, 375, 414, 430, 560, 1440];
+      // Every width from a small phone to a wide pane. The band between 431 and
+      // 559 is the one the three-column layout turns on in, so it is sampled
+      // densely: a rule that only fits at its endpoints still has to survive the
+      // transition in between. SETTINGS_LAYOUT_WIDTHS overrides this for local
+      // probing.
+      const widths = (
+        process.env.SETTINGS_LAYOUT_WIDTHS ||
+        "320,360,375,390,414,430,440,460,480,490,498,500,506,510,514,520,530,540,550,560,566,575,590,600,640,720,900,1200,1440"
+      )
+        .split(",")
+        .map(Number)
+        .filter(Number.isFinite);
       const results = [];
       for (const width of widths) {
         await cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -195,10 +206,39 @@ test(
         );
         // Gauges: a phone-width pane must report the stacked regime, a wide one
         // the side-by-side regime. The per-row assertions above fail if the CSS
-        // does not actually follow it.
-        assert.equal(result.stacked, width <= 430, `${width}: layout regime`);
+        // does not actually follow it. Widths inside the transition band are not
+        // pinned to one regime — only that whichever regime runs is safe.
+        if (width <= 430) {
+          assert.ok(result.stacked > 0, `${width}: phone pane stacks the control`);
+          assert.equal(result.beside, 0, `${width}: no phone-width row keeps its control beside the sentence`);
+          assert.ok(result.stackedDisclosure > 0, `${width}: phone pane stacks the disclosure value`);
+          assert.equal(result.besideDisclosure, 0, `${width}: no phone-width disclosure keeps its value beside the sentence`);
+        }
+        if (width >= 900) {
+          assert.equal(result.stacked, 0, `${width}: wide pane keeps the control beside the sentence`);
+          assert.ok(result.beside > 0, `${width}: wide pane has rows beside their controls`);
+          assert.equal(result.stackedDisclosure, 0, `${width}: wide pane keeps the disclosure value beside the sentence`);
+        }
       }
-      console.log(JSON.stringify({ artifacts: dir, widths: results.map((r) => ({ width: r.width, pageWidth: r.pageWidth, stacked: r.stacked, checks: r.checks })) }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            artifacts: dir,
+            widths: results.map((r) => ({
+              width: r.width,
+              pageWidth: r.pageWidth,
+              stacked: r.stacked,
+              beside: r.beside,
+              stackedDisclosure: r.stackedDisclosure,
+              besideDisclosure: r.besideDisclosure,
+              checks: r.checks,
+              failed: r.failedChecks,
+            })),
+          },
+          null,
+          2,
+        ),
+      );
     } finally {
       socket?.close();
       child.kill("SIGTERM");

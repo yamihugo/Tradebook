@@ -6415,11 +6415,15 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
      the control, whatever the host's own `.setting-item` rules say. Flex let a
      long sentence and a 190px picker overlap on "Which account a name belongs
      to" (seen in Obsidian 1.15.1, 2026-12-06).
-     The 140px floor on the text column is the narrowest a column can be before
-     an ordinary word ("wrote", "quarter") is wider than the line and paints
-     over the next column; below 480px the container query at the end of this
-     block stacks the control instead of squeezing the sentence. */
-  display: grid; grid-template-columns: 24px minmax(140px, 1fr) minmax(0, auto);
+     Both content columns carry a floor, and the control's floor is the picker's
+     own 190px measure. A `minmax(0, auto)` control track could be squeezed
+     narrower than the control inside it, and `justify-self:end` then painted
+     that control leftwards over the sentence — the 431–559px transition band in
+     the 1.1.3 review. With 190px as the track's minimum the row's own minimum is
+     24 + 12 + 140 + 12 + 190 = 378px: if a host ever hands this row less than
+     that, the row overflows the card instead of hiding one column under another,
+     and the container query below keeps that state out of the product. */
+  display: grid; grid-template-columns: 24px minmax(140px, 1fr) minmax(190px, auto);
   align-items: center; column-gap: 12px;
   padding: 12px 10px;
   border: none;
@@ -6466,9 +6470,13 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
 /* Narrow card: the sentence and a 190px picker no longer fit on one line. Keep
    the icon and text on the first line and give the control its own full-width
    line, so the picker stays usable and no word is ever painted underneath it.
-   480px leaves the three-column layout above it with a 149px text column — the
-   widest word on these rows is ~60px, so the sentence still wraps normally. */
-@container (max-width: 480px) {
+   The threshold is measured, not guessed: the row's columns need 378px, and a
+   483px pane already leaves a row less than that (Chromium, shipped sheet), so
+   the three-column layout only fits from about a 575px pane. The first pass
+   flipped at 500px — inside the band the review caught. Rows inside a folded
+   tool panel (`.tj-set-disclosure-panel`, 46px narrower) query that panel
+   instead, so they stay stacked until the panel itself is wide enough. */
+@container (max-width: 560px) {
   .tj-settings .setting-item.tj-set-opt {
     grid-template-columns: 24px minmax(0, 1fr);
     align-items: start;
@@ -6599,9 +6607,12 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-set-disclosure-btn {
   /* Grid for the same reason the option rows are: a long sentence and a value on
      the right overlapping is a flex consequence, not a content one. Seen on
-     "Review vocabulary" and "Broker account names" in Obsidian 1.15.1, 2026-12-06. */
+     "Review vocabulary" and "Broker account names" in Obsidian 1.15.1, 2026-12-06.
+     Same 378px row minimum as an option row (24 icon + 140 text + 162 value +
+     16 chevron + three 12px gaps), so the same container query below can stack it
+     before either column has to be squeezed. */
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 162px 16px;
+  grid-template-columns: 24px minmax(140px, 1fr) 162px 16px;
   align-items: center;
   column-gap: 12px;
   width: 100%;
@@ -6652,11 +6663,14 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   color: var(--text-normal);
 }
 /* The same measure as every other settings description, so the two tools carry
-   the same weight as the rows on General. */
+   the same weight as the rows on General. A long stored path ("Tradebook/
+   _tradebook/backups") has no space to wrap at, so let it break inside the
+   column instead of painting under the value. */
 .tj-set-disclosure-sub {
   font-size: var(--tj-fs-body);
   line-height: 1.4;
   color: var(--tj-fg-3);
+  overflow-wrap: anywhere;
 }
 /* The state is a value and it sits in the value slot: the same measure a control
    keeps and the same hairline under the words a picker draws. Without that the
@@ -6678,16 +6692,14 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-set-disclosure-btn:hover .tj-set-state {
   border-bottom-color: color-mix(in srgb, var(--interactive-accent) 55%, transparent);
 }
-/* A narrow pane cannot afford a full control column, so the value gives the
-   space back to the name instead of pushing the description onto four lines. */
-@media (max-width: 560px) {
-  .tj-set-disclosure-btn { grid-template-columns: 24px minmax(0, 1fr) 118px 16px; }
-}
-/* Phone-width card: 162px of value beside the sentence plus the chevron no
-   longer fits, so the value moves under the text and the chevron keeps the
-   icon's line. Wide panes keep the value on the right where it lines up with
-   the pickers on every other row. */
-@container (max-width: 480px) {
+/* Phone-width card: the value beside the sentence plus the chevron no longer
+   fits, so the value moves under the text and the chevron keeps the icon's
+   line. Wide panes keep the value on the right where it lines up with the
+   pickers on every other row. The breakpoint is the same 560px row minimum as
+   the option rows, and it is a container query, not a media query: a settings
+   pane can be narrow inside a wide window (the media rule that used to narrow
+   the value column keyed on the window and missed exactly that case). */
+@container (max-width: 560px) {
   .tj-set-disclosure-btn {
     grid-template-columns: 24px minmax(0, 1fr) 16px;
     align-items: start;
@@ -6700,9 +6712,11 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 }
 /* Engines without container queries (none in Obsidian 1.7.2+, which is the
    minimum this plugin declares) still get the stacked rows from the window
-   width rather than the bug. */
+   width rather than the bug. 700px is the page the 560px container threshold
+   corresponds to at a typical settings-pane width; erring wider only stacks a
+   little longer, it never brings the overlap back. */
 @supports not (container-type: inline-size) {
-  @media (max-width: 600px) {
+  @media (max-width: 700px) {
     .tj-settings .setting-item.tj-set-opt {
       grid-template-columns: 24px minmax(0, 1fr);
       align-items: start;
@@ -6744,6 +6758,13 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
    a 12px gap) and ending on its own right edge. The card is the floor — there is
    no second container, no grey wall and no new page underneath. */
 .tj-set-disclosure-panel {
+  /* Its own query container: the panel sits 46px further in than a top-level
+     row, so a row here needs the panel's width, not the page's, to decide when
+     its three columns fit. Without this a 500px pane turned the columns on and
+     the panel's sentence painted under its button (1.1.3 review, widths
+     431–559). The rows' queries are unnamed, so they resolve against the
+     nearest container — this one — instead of `.tj-settings` outside it. */
+  container-type: inline-size;
   padding: 10px 10px 14px 46px;
   border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
 }

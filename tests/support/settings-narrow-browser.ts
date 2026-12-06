@@ -135,7 +135,12 @@ export function runNarrowSettings(widths: number[]) {
     const checks: Check[] = [];
     const check = (ok: boolean, label: string, detail: unknown) => checks.push({ label, ok, detail });
     const pageWidth = host.getBoundingClientRect().width;
-    const stackedPage = pageWidth <= 480.5;
+    // Which regime each row actually laid out in, counted from geometry rather
+    // than assumed from the pane width: rows inside a folded tool panel query
+    // that panel's own width, so a single page-level breakpoint cannot describe
+    // them. The test asserts the phone and desktop regimes; the band between is
+    // allowed either layout as long as no word paints under a control.
+    const regime = { stackedOpt: 0, besideOpt: 0, stackedDisc: 0, besideDisc: 0 };
 
     for (const card of cards) {
       accordion.setOpen(card.id, { scroll: false, notify: false });
@@ -193,20 +198,10 @@ export function runNarrowSettings(widths: number[]) {
         }
 
         const lastLine = lines.reduce((bottom, line) => Math.max(bottom, line.bottom), 0);
-        const firstLine = lines.reduce((top, line) => Math.min(top, line.top), lines.length ? Infinity : 0);
-        if (stackedPage) {
-          check(
-            controlRect.top >= lastLine - 1.5,
-            `${label}: narrow pane puts the control below the sentence`,
-            { controlTop: +controlRect.top.toFixed(2), textBottom: +lastLine.toFixed(2) },
-          );
-        } else {
-          check(
-            controlRect.top < lastLine && controlRect.bottom > firstLine,
-            `${label}: wide pane keeps the control beside the sentence`,
-            { control: plain(controlRect), firstLine, lastLine },
-          );
-        }
+        // A control wholly below the painted sentence is the stacked regime;
+        // anything else shares its line with the text.
+        if (controlRect.top >= lastLine - 1.5) regime.stackedOpt++;
+        else regime.besideOpt++;
       };
 
       for (const row of optionRows) measureRow(row);
@@ -238,20 +233,8 @@ export function runNarrowSettings(widths: number[]) {
           check(!paintedOverlap(line, chevRect), `${label}: no word paints under the chevron`, { text: plain(line), chev: plain(chevRect) });
         }
         const lastLine = lines.reduce((bottom, line) => Math.max(bottom, line.bottom), 0);
-        if (stackedPage) {
-          check(
-            stateRect.top >= lastLine - 1.5,
-            `${label}: narrow pane puts the value below the sentence`,
-            { stateTop: +stateRect.top.toFixed(2), textBottom: +lastLine.toFixed(2) },
-          );
-        } else {
-          const firstLine = lines.reduce((top, line) => Math.min(top, line.top), Infinity);
-          check(
-            stateRect.top < lastLine && stateRect.bottom > firstLine,
-            `${label}: wide pane keeps the value beside the sentence`,
-            { state: plain(stateRect), firstLine, lastLine },
-          );
-        }
+        if (stateRect.top >= lastLine - 1.5) regime.stackedDisc++;
+        else regime.besideDisc++;
       };
 
       for (const btn of disclosures) measureDisclosure(btn);
@@ -271,7 +254,10 @@ export function runNarrowSettings(widths: number[]) {
     results.push({
       width,
       pageWidth: +pageWidth.toFixed(2),
-      stacked: stackedPage,
+      stacked: regime.stackedOpt,
+      beside: regime.besideOpt,
+      stackedDisclosure: regime.stackedDisc,
+      besideDisclosure: regime.besideDisc,
       checks: checks.length,
       failures: checks.filter((entry) => !entry.ok),
       failedChecks: checks.filter((entry) => !entry.ok).length,

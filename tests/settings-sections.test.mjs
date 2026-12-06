@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import { JSDOM } from "jsdom";
 import path from "node:path";
@@ -382,4 +383,26 @@ test("a row that writes a header value repaints the header after its save", asyn
   assert.equal(p.settings.privacyMode, true);
 
   assert.equal(refreshes, 6, "each write asked the shell to repaint the values once");
+});
+
+test("the option-row layout keeps the floors that stop a control painting over its sentence", () => {
+  // The layout itself is proven in Chromium by
+  // tests/settings-narrow-layout-browser.test.mjs, which measures painted line
+  // boxes from 320 to 1440px including the 431–559px transition band. These
+  // declarations are what make that guarantee structural rather than tuned: the
+  // control's track is floored at the picker's own 190px measure (a
+  // `minmax(0, auto)` track could be squeezed smaller than the control, and
+  // `justify-self:end` then painted it leftwards over the text — the 1.1.3
+  // review), and both row patterns stack below the 560px row minimum.
+  const css = readFileSync(path.join(root, "styles.css"), "utf8");
+  const optionRow = css.match(/\.tj-settings \.setting-item\.tj-set-opt \{[^}]*\}/s)?.[0] ?? "";
+  assert.match(optionRow, /grid-template-columns:\s*24px minmax\(140px, 1fr\) minmax\(190px, auto\)/, "the control's track keeps its 190px floor");
+  const disclosure = css.match(/\.tj-set-disclosure-btn \{[^}]*\}/s)?.[0] ?? "";
+  assert.match(disclosure, /grid-template-columns:\s*24px minmax\(140px, 1fr\) 162px 16px/, "the disclosure row has the same text floor");
+  const narrowStart = css.indexOf("@container (max-width: 560px) {");
+  const narrow = narrowStart < 0 ? "" : css.slice(narrowStart, css.indexOf("\n}\n", narrowStart));
+  assert.match(narrow, /\.tj-settings \.setting-item\.tj-set-opt \{/, "the option rows stack below the row's own minimum");
+  assert.match(narrow, /grid-column:\s*2 \/ -1/, "below the row minimum the control takes its own line");
+  const panel = css.match(/\.tj-set-disclosure-panel \{[^}]*\}/s)?.[0] ?? "";
+  assert.match(panel, /container-type:\s*inline-size/, "a row inside a tool panel measures the panel, not the page");
 });
