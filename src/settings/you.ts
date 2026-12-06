@@ -1,17 +1,6 @@
 import type { SettingsSection } from "./sections";
 import { groupLabel, select, settingRow } from "./row";
 
-/** The four ways a time can read: clock, and whether seconds show. */
-export type ClockChoice = "24s" | "24" | "12s" | "12";
-
-export function clockChoice(use24HourTime: boolean, showSeconds: boolean): ClockChoice {
-  return `${use24HourTime ? "24" : "12"}${showSeconds ? "s" : ""}` as ClockChoice;
-}
-
-export function readClockChoice(id: string): { use24HourTime: boolean; showSeconds: boolean } {
-  return { use24HourTime: id.startsWith("24"), showSeconds: id.endsWith("s") };
-}
-
 /** General: who you are, and how money, dates and times read. */
 export const generalSection: SettingsSection = {
   id: "general",
@@ -43,6 +32,7 @@ export const generalSection: SettingsSection = {
         ctx.plugin.settings.currency = v;
         await ctx.plugin.saveSettings();
         await ctx.plugin.reloadAllViews();
+        ctx.refreshValues?.();
       }
     );
 
@@ -61,6 +51,7 @@ export const generalSection: SettingsSection = {
         ctx.plugin.settings.dateFormat = v;
         await ctx.plugin.saveSettings();
         await ctx.plugin.reloadAllViews();
+        ctx.refreshValues?.();
       },
       "This changes how dates are written and read everywhere in Tradebook. The dates themselves are never altered."
     );

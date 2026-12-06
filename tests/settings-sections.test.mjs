@@ -63,14 +63,14 @@ export class Setting {
   addText(cb) {
     const input = document.createElement("input");
     this.controlEl.appendChild(input);
-    cb({ inputEl: input, setPlaceholder() { return this; }, setValue(v) { input.value = v; return this; }, onChange() { return this; } });
+    cb({ inputEl: input, setPlaceholder() { return this; }, setValue(v) { input.value = v; return this; }, onChange(fn) { input.__tjChange = fn; return this; } });
     return this;
   }
   addToggle(cb) {
     const input = document.createElement("input");
     input.type = "checkbox";
     this.controlEl.appendChild(input);
-    cb({ setValue(v) { input.checked = !!v; return this; }, onChange() { return this; } });
+    cb({ setValue(v) { input.checked = !!v; return this; }, onChange(fn) { input.__tjChange = fn; return this; } });
     return this;
   }
   addButton(cb) {
@@ -102,8 +102,8 @@ const stubs = {
   "../lib/backup": "export const summariseBackup = () => ({ ok: true });",
   "./lib/numeric": "export const freeNumeric = () => {};",
   "../lib/numeric": "export const freeNumeric = () => {};",
-  "./lib/dropdown": "export const mountDropdown = () => {};",
-  "../lib/dropdown": "export const mountDropdown = () => {};",
+  "./lib/dropdown": "export const mountDropdown = (host, items, value, onChange) => { host.__tjChange = onChange; };",
+  "../lib/dropdown": "export const mountDropdown = (host, items, value, onChange) => { host.__tjChange = onChange; };",
   "./lib/tags": "export const MISTAKE_GROUPS = []; export const PSYCHOLOGY_TAGS = []; export const libraryFor = () => []; export const reviewOptions = () => [];",
   "../lib/tags": "export const MISTAKE_GROUPS = []; export const PSYCHOLOGY_TAGS = []; export const libraryFor = () => []; export const reviewOptions = () => [];",
   "./futures": "export const CORE_INSTRUMENTS = []; export const CORE_SYMBOLS = []; export const contractLabel = () => ''; export const futuresSpec = () => ({ pointValue: 1 }); export const DEFAULT_ACCOUNT_RULES = [];",
@@ -241,10 +241,10 @@ test("the six sections render the same rows the eight pages render today", async
     const host = document.createElement("div");
     card.rows(ctx, host);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // A row that only applies while its toggle is on stays in the DOM so the
-    // toggle never re-renders the page; it is hidden, not absent, so it does not
-    // count as a visible setting here.
-    counts[card.id] = host.querySelectorAll(".tj-set-opt:not(.tj-is-hidden)").length;
+    // No row is conditionally hidden at HEAD: if one ever is, this count must
+    // stop being a lie rather than silently exclude it.
+    assert.equal(host.querySelectorAll(".tj-set-opt.tj-is-hidden").length, 0, `${card.id} has no hidden row`);
+    counts[card.id] = host.querySelectorAll(".tj-set-opt").length;
   }
   assert.deepEqual(counts, expected, "every card owns its rows");
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
@@ -268,7 +268,8 @@ test("the home shows the six cards, and every page still draws the rows it drew 
     tab.containerEl.empty();
     tab.display();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    rowCounts[id] = tab.containerEl.querySelectorAll(".tj-set-opt:not(.tj-is-hidden)").length;
+    assert.equal(tab.containerEl.querySelectorAll(".tj-set-opt.tj-is-hidden").length, 0, `${id} has no hidden row`);
+    rowCounts[id] = tab.containerEl.querySelectorAll(".tj-set-opt").length;
   }
   assert.deepEqual(rowCounts, {
     general: 4,
@@ -325,4 +326,60 @@ test("one Time row, one contract picker, and the vocabulary behind a closed line
   host.remove();
   trades.remove();
   advanced.remove();
+});
+
+test("a row that writes a header value repaints the header after its save", async () => {
+  const p = plugin();
+  let refreshes = 0;
+  const ctx = { ...context(p), refreshValues: () => { refreshes += 1; } };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const mount = (id) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    for (const sec of settingsCards.find((card) => card.id === id).sections) sec.rows(ctx, host);
+    return host;
+  };
+  const rowNamed = (host, name) => {
+    const row = [...host.querySelectorAll(".tj-set-opt")].find(
+      (candidate) => candidate.querySelector(".setting-item-name")?.textContent === name,
+    );
+    assert.ok(row, `row "${name}" is there`);
+    return row;
+  };
+  const pick = async (host, name, value) => {
+    const control = rowNamed(host, name).querySelector(".setting-item-control");
+    assert.equal(typeof control.__tjChange, "function", `${name} is a picker`);
+    control.__tjChange(value);
+    await tick();
+  };
+  const type = async (host, name, value) => {
+    const input = rowNamed(host, name).querySelector("input");
+    assert.equal(typeof input.__tjChange, "function", `${name} has a control`);
+    input.__tjChange(value);
+    await tick();
+  };
+
+  // The You header is "currency · date", so both pickers must repaint it.
+  const you = mount("you");
+  await pick(you, "Currency", "€");
+  assert.equal(p.settings.currency, "€");
+  await pick(you, "Date format", "D MMM YYYY");
+  assert.equal(p.settings.dateFormat, "D MMM YYYY");
+
+  // The journal header names the zone's city.
+  await pick(mount("journal"), "Journal time zone", "Europe/Lisbon");
+  assert.equal(p.settings.timeZone, "Europe/Lisbon");
+
+  // The New trades header is "contract · $risk", from two different controls.
+  const trades = mount("newTrades");
+  await pick(trades, "Default contract", "NQ");
+  assert.equal(p.settings.defaultSymbol, "NQ");
+  await type(trades, "Default risk", "150");
+  assert.equal(p.settings.defaultRisk, 150);
+
+  // The Look header is the privacy state.
+  await type(mount("look"), "Privacy mode", true);
+  assert.equal(p.settings.privacyMode, true);
+
+  assert.equal(refreshes, 6, "each write asked the shell to repaint the values once");
 });

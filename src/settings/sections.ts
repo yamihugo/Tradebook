@@ -47,6 +47,13 @@ export interface SettingsRenderContext {
   plugin: TradebookPlugin;
   /** Redraw the whole tab, for a section whose write changes its own rows. */
   refresh: () => void;
+  /**
+   * Repaint the accordion's right-hand values from live settings, without
+   * rebuilding the rows. A control that writes one of those values (currency,
+   * time zone, default contract) calls this after its save so the closed card
+   * headers never keep showing the previous state.
+   */
+  refreshValues?: () => void;
   deps: SettingsDeps;
 }
 

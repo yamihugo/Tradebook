@@ -27,6 +27,7 @@ export const lookSection: SettingsSection = {
           ctx.plugin.settings.privacyMode = v;
           await ctx.plugin.saveSettings();
           await ctx.plugin.reloadAllViews();
+          ctx.refreshValues?.();
         });
       });
     groupLabel(containerEl, "Opening");
@@ -91,8 +92,6 @@ export const lookSection: SettingsSection = {
         ctx.plugin.settings.tabBehavior = "replace";
         ctx.plugin.settings.dateFormat = "YYYY-MM-DD";
         ctx.plugin.settings.weekStart = "monday";
-        ctx.plugin.settings.use24HourTime = true;
-        ctx.plugin.settings.showSeconds = true;
         ctx.plugin.settings.defaultSymbol = "";
         ctx.plugin.settings.defaultRisk = 200;
         await ctx.plugin.saveSettings();
