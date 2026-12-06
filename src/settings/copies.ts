@@ -20,13 +20,11 @@ export const copiesSection: SettingsSection = {
   value: () => "",
   rows(ctx, containerEl) {
     groupLabel(containerEl, "Snapshots");
+    // Two sentences, because there are two things to know: what a snapshot is,
+    // and the one thing it cannot do.
     containerEl.createEl("p", {
       cls: "tj-set-note",
-      text: "Copies Tradebook takes of your journal inside this vault — once a day (once a week on a large journal), and whenever you press Snapshot now. They bring back a note you deleted or changed by mistake.",
-    });
-    containerEl.createEl("p", {
-      cls: "tj-set-note tj-set-warnnote",
-      text: "A snapshot sits in the same vault as your notes, so it cannot survive a lost disk, a deleted vault, or a wiped phone. Only a backup file kept somewhere else can.",
+      text: "A snapshot is a copy kept inside this vault, taken once a day and whenever you press Snapshot now. It brings back a note you deleted or changed by mistake — and it dies with the vault.",
     });
     // The scheduled copy: one sentence about the last run, in the words
     // `describeLastRun` wrote, and the button a person presses when they do not
@@ -61,10 +59,8 @@ export const copiesSection: SettingsSection = {
     groupLabel(containerEl, "Backup");
     containerEl.createEl("p", {
       cls: "tj-set-note",
-      // Says what is inside (notes and settings, not the chart images) and where it
-      // lands. A trader restoring on a new laptop must know the difference before
-      // they need it.
-      text: `One file with your notes and settings — chart images stay in the vault. It is written to ${ctx.plugin.getBackupFolder()} and only protects you once you copy it out of this vault: another drive, a cloud folder or a USB stick.`,
+      // What is inside, where it lands, and the one limit that matters: no images.
+      text: `Notes and settings in one file, written to ${ctx.plugin.getBackupFolder()}. Chart images stay in the vault — copy the file somewhere else (a drive, a cloud folder, a USB stick) and it survives the vault.`,
     });
     settingRow(
       containerEl,

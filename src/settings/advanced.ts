@@ -25,23 +25,27 @@ export const reviewSection: SettingsSection = {
   summary: () => "The re-entry window and which tags the review suggests.",
   value: () => "",
   rows(ctx, containerEl) {
-    groupLabel(containerEl, "Psychology");
-    select(
-      settingRow(containerEl, "timer-reset", "Re-entry window", "A trade opened within this many minutes of a losing exit on the same symbol reads as a re-entry after a loss. A heuristic, not a rule."),
-      [5, 10, 15, 30, 60].map((minutes) => ({ id: String(minutes), label: `${minutes} minutes` })),
-      String(ctx.plugin.settings.reentryWindowMinutes ?? 15),
-      async (v) => {
-        ctx.plugin.settings.reentryWindowMinutes = Number(v);
-        await ctx.plugin.saveSettings();
-        await ctx.plugin.reloadAllViews();
-      }
-    );
-    groupLabel(containerEl, "Tags");
-    containerEl.createEl("p", {
-      text: "Your own words for what happened. This list only changes which tags are suggested when you review — a tag already on a trade always stays.",
-      cls: "tj-set-note",
+    // The chips used to be the first thing on this page: three groups of mistakes
+    // and twelve states, all visible, above everything else. They are a library
+    // you set once, so they now live behind one line that says how many there are.
+    const total = libraryFor("mistakes").length + PSYCHOLOGY_TAGS.length;
+    const vocab = toolRow(containerEl, {
+      icon: "tags",
+      title: "Review vocabulary",
+      sub: "The mistakes and states the review offers. Your own tags on trades are never removed.",
     });
-    renderTags(ctx, containerEl);
+    vocab.state.setText(`${total} tags`);
+    vocab.panel.createEl("p", {
+      cls: "tj-set-note",
+      text: "Untick what you never use. A tag already on a trade stays on that trade.",
+    });
+    renderTags(ctx, vocab.panel);
+    vocab.btn.addEventListener("click", () => {
+      const open = vocab.panel.hasClass("is-hidden");
+      vocab.panel.toggleClass("is-hidden", !open);
+      vocab.btn.setAttr("aria-expanded", String(open));
+      vocab.btn.toggleClass("is-open", open);
+    });
   },
 };
 
@@ -134,11 +138,11 @@ export function renderImports(ctx: SettingsRenderContext, containerEl: HTMLEleme
     show(tools[index].panel.hasClass("is-hidden") ? index : -1);
   };
 
-  groupLabel(containerEl, "Import assumptions");
+  groupLabel(containerEl, "Imports");
   const risk = toolRow(containerEl, {
     icon: "sliders-horizontal",
     title: "Risk by symbol",
-    sub: "Used only when an imported trade has no stop of its own.",
+    sub: "The stop an import uses when the file has none of its own.",
   });
   tools.push(risk);
   const paintRiskState = (): void => {
@@ -155,11 +159,13 @@ export function renderImports(ctx: SettingsRenderContext, containerEl: HTMLEleme
   paintRiskState();
   risk.btn.addEventListener("click", () => toggle(tools.indexOf(risk)));
 
-  groupLabel(containerEl, "Account matching & repair");
+  // Still one tool, but named for the problem it solves rather than the
+  // mechanism: a file says "APEX-50K-1" and Tradebook has to know which account
+  // that is. Nobody opens this until an import lands on the wrong account.
   const match = toolRow(containerEl, {
     icon: "link",
-    title: "Which account a name belongs to",
-    sub: "Only needed when an import lands on the wrong account, or its name is unreadable.",
+    title: "Broker account names",
+    sub: "Teaches Tradebook which of your accounts a name in a file means.",
   });
   tools.push(match);
   const paintMatchState = (): void => {
@@ -522,12 +528,12 @@ export const advancedSection: SettingsSection = {
   summary: () => "When something looks wrong: rename notes, re-read the journal, send a report.",
   value: () => "",
   rows(ctx, containerEl) {
-    groupLabel(containerEl, "Maintenance");
+    groupLabel(containerEl, "Repair");
     settingRow(
       containerEl,
       "file-pen",
       "Rename trade notes",
-      "Renames trade notes (and moves their chart images with them) to the current scheme: date, symbol, direction, entry time. The preview shows the first 80 — the rest are counted — and nothing moves until you confirm."
+      "Renames notes to date, symbol, direction and entry time, and moves their chart images with them. Nothing moves until you confirm."
     ).addButton((b) => {
       b.setButtonText("Review…").onClick(async () => {
         b.setDisabled(true);
@@ -566,15 +572,11 @@ export const advancedSection: SettingsSection = {
     );
 
     groupLabel(containerEl, "Diagnostics");
-    containerEl.createEl("p", {
-      cls: "tj-set-note",
-      text: "Versions, counts, the settings that shape the numbers, and the last error of this session. No note contents — copy it into a bug report, or attach the file.",
-    });
     settingRow(
       containerEl,
       "clipboard",
-      "Copy or save a report",
-      "The same report, two destinations: the clipboard to paste, or a .txt beside your backups to attach."
+      "Report",
+      "Versions, counts, the settings that shape the numbers and the last error. No note contents — safe to paste into a message."
     ).addButton((b) =>
       b.setButtonText("Copy").onClick(async () => {
         try {

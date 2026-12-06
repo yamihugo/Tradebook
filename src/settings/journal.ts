@@ -24,23 +24,10 @@ export const journalSection: SettingsSection = {
     groupLabel(containerEl, "Time");
     renderTimezone(ctx, containerEl);
 
-    groupLabel(containerEl, "Behaviour");
-    settingRow(containerEl, "play", "Open Home on startup", "Automatically open Home when the plugin loads.")
-      .addToggle((tg) => {
-        tg.setValue(ctx.plugin.settings.openHomeOnStartup === true).onChange(async (v) => {
-          ctx.plugin.settings.openHomeOnStartup = v;
-          await ctx.plugin.saveSettings();
-        });
-      });
-    select(
-      settingRow(containerEl, "panels-top-left", "Open pages in", "Whether opening a Tradebook page replaces the tab or opens a new one."),
-      [{ id: "replace", label: "This tab" }, { id: "new", label: "A new tab" }],
-      ctx.plugin.settings.tabBehavior || "replace",
-      async (v) => {
-        ctx.plugin.settings.tabBehavior = v as "replace" | "new";
-        await ctx.plugin.saveSettings();
-      }
-    );
+    // "Open Home on startup" and "Open pages in" live in Look: they are about how
+    // the app opens, not about where the journal lives, and a trader looking for
+    // "why does it open a new tab" will never think to look here.
+    groupLabel(containerEl, "Opening");
     select(
       settingRow(containerEl, "calendar-clock", "Default period", "What Home and the Trade Log open with, before you pick another."),
       [{ id: "all", label: "All time" }, { id: "thismonth", label: "This month" }, { id: "thisweek", label: "This week" }, { id: "today", label: "Today" }],
