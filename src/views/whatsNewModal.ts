@@ -1,7 +1,8 @@
 import { Modal } from "obsidian";
 import type TradebookPlugin from "../main";
 import { WHATS_NEW_RELEASES, buildWhatsNew, shouldAutoOpen, whatsNewAssetPath, type WhatsNewView } from "../lib/whatsNew";
-import { renderWhatsNew } from "./whatsNewRender";
+import { renderWhatsNew, type WhatsNewHandle } from "./whatsNewRender";
+import { embeddedWhatsNewImage } from "../lib/whatsNewAssets";
 
 /**
  * Open the release notes for the running version.
@@ -37,6 +38,7 @@ class WhatsNewModal extends Modal {
   /** The element that had focus before the modal opened; refocused on close. */
   private restoreFocus: HTMLElement | null;
   private primary: HTMLButtonElement | null = null;
+  private handle: WhatsNewHandle | null = null;
 
   constructor(
     private readonly plugin: TradebookPlugin,
@@ -64,6 +66,16 @@ class WhatsNewModal extends Modal {
       event.preventDefault();
       this.close();
     });
+    // The brief is paged, so the two arrows walk it — the buttons remain the
+    // only control a mouse needs, and nothing new is claimed on the keyboard.
+    this.scope.register([], "ArrowRight", (event) => {
+      event.preventDefault();
+      this.handle?.go(1);
+    });
+    this.scope.register([], "ArrowLeft", (event) => {
+      event.preventDefault();
+      this.handle?.go(-1);
+    });
 
     this.render();
     // Focus lands on the one action, so Enter dismisses what was just read.
@@ -81,17 +93,22 @@ class WhatsNewModal extends Modal {
   }
 
   private render(): void {
-    const { primary } = renderWhatsNew(this.contentEl, this.view, {
+    this.handle = renderWhatsNew(this.contentEl, this.view, {
       animated: this.plugin.settings.animations !== false,
       manual: this.manual,
       onClose: () => this.close(),
       resolveScreenshot: (file) => this.resolveScreenshot(file),
     });
-    this.primary = primary;
+    this.primary = this.handle.primary;
   }
 
-  /** Path → resource URL, or "" when the file is not on this install. */
+  /**
+   * The picture that ships inside main.js first, then the file on disk for a dev
+   * checkout. "" means the item renders without one.
+   */
   private async resolveScreenshot(file: string): Promise<string> {
+    const embedded = embeddedWhatsNewImage(file);
+    if (embedded) return embedded;
     const path = whatsNewAssetPath(this.plugin.manifest.dir, file);
     if (!path) return "";
     const adapter = this.plugin.app.vault.adapter;

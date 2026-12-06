@@ -30,6 +30,9 @@ function makeEl() {
     toggleClass(name, on) { if (on) this.classes.add(name); else this.classes.delete(name); },
     empty() { this.children.length = 0; },
     setAttribute(key, value) { this.attrs[key] = value; },
+    removeAttribute(key) { delete this.attrs[key]; },
+    setText(text) { this.textContent = String(text); },
+    querySelector() { return null; },
     addEventListener() {},
     remove() { this.isConnected = false; },
     focus() {},
@@ -74,6 +77,8 @@ const result = await build({
   platform: "node",
   write: false,
   outdir: "bundle",
+  // The dialog's pictures are imported as data URIs, exactly as the plugin build does.
+  loader: { ".png": "dataurl" },
   plugins: [
     {
       name: "obsidian-test-stub",
@@ -90,7 +95,7 @@ const loadBundle = (name) => {
 };
 const [whatsNew, modalEntry] = await Promise.all([loadBundle("whatsNew"), loadBundle("whatsNewModal")]);
 
-const item = (group, n = 1) => ({ group, text: `${group} ${n}` });
+const item = (group, n = 1, extra = {}) => ({ group, text: `${group} ${n}`, ...extra });
 const release = (version, items, extra = {}) => ({ version, headline: `Headline ${version}`, items, ...extra });
 const groups = (n) => ["added", "improved", "fixed"].map((g) => item(g, n));
 
@@ -179,21 +184,35 @@ test("groups render in Added / Improved / Fixed order and empty groups are omitt
 
 // --------------------------------------------------------------- screenshots
 
-test("screenshots are capped at two, must have alt text, and cannot be remote", () => {
+test("pictures are capped at three, must have alt text, and cannot be remote", () => {
   const releaseWithShots = release("1.1.3", [item("added")], {
     screenshots: [
       { file: "one.png", alt: "One" },
       { file: "two.webp", alt: "Two" },
       { file: "three.jpg", alt: "Three" },
+      { file: "four.png", alt: "Four" },
       { file: "https://example.com/http.png", alt: "Remote" },
-      { file: "four.png", alt: "   " },
+      { file: "five.png", alt: "   " },
     ],
   });
   const view = whatsNew.buildWhatsNew([releaseWithShots], { currentVersion: "1.1.3", lastSeenVersion: "1.1.2" });
-  assert.deepEqual(view.current.screenshots.map((shot) => shot.file), ["one.png", "two.webp"]);
+  assert.deepEqual(view.current.screenshots.map((shot) => shot.file), ["one.png", "two.webp", "three.jpg"]);
 });
 
-test("at most two screenshots survive across the whole cumulative window", () => {
+test("an item's own picture shares the three-picture budget, and is a copy", () => {
+  const items = [
+    item("added", 1, { shot: { file: "a.png", alt: "A" } }),
+    item("improved", 1, { shot: { file: "b.png", alt: "B" } }),
+    item("fixed", 1, { shot: { file: "c.png", alt: "C" } }),
+    item("fixed", 1, { shot: { file: "d.png", alt: "D" } }),
+  ];
+  const one = release("1.1.3", items);
+  const view = whatsNew.buildWhatsNew([one], { currentVersion: "1.1.3", lastSeenVersion: "1.1.2" });
+  assert.deepEqual(view.current.items.map((entry) => entry.shot?.file ?? null), ["a.png", "b.png", "c.png", null]);
+  assert.equal(items[3].shot.file, "d.png", "the data file is not mutated by the budget");
+});
+
+test("at most three pictures survive across the whole cumulative window", () => {
   const newest = release("1.1.3", [item("added")], {
     screenshots: [
       { file: "one.png", alt: "One" },
@@ -205,8 +224,8 @@ test("at most two screenshots survive across the whole cumulative window", () =>
   });
   const view = whatsNew.buildWhatsNew([newest, older], { currentVersion: "1.1.3", lastSeenVersion: "1.1.1" });
   const total = view.current.screenshots.length + view.previous.reduce((sum, entry) => sum + entry.screenshots.length, 0);
-  assert.equal(total, 2);
-  assert.deepEqual(view.previous[0].screenshots, []);
+  assert.equal(total, 3, "three pictures for the whole update, not three per release");
+  assert.deepEqual(view.previous[0].screenshots.map((shot) => shot.file), ["three.png"]);
 });
 
 test("asset paths stay below the plugin's assets folder", () => {
@@ -425,7 +444,7 @@ test("Escape, focus restore, the disclosure and the preservation line live in th
   assert.match(modal, /getResourcePath\(path\)/);
   assert.match(render, /Previous versions/);
   assert.match(render, /Your notes and screenshots were preserved\./);
-  assert.match(render, /img.*attr: \{ src, alt \}/s);
+  assert.match(render, /createEl\("img", \{ attr: \{ src, alt: shot\.alt \} \}\)/);
   assert.doesNotMatch(render, /https?:\/\//, "the dialog never builds a remote image URL");
   assert.doesNotMatch(modal + render, /https?:\/\//, "nothing in the release notes reaches the network");
 });
@@ -436,8 +455,9 @@ test("the dialog is one named surface, sized by the frame, with the host's own c
   const block = css.slice(start, start + 9000);
   assert.ok(start > 0, "the release-notes block exists");
   // Width belongs to .modal; a content-only width leaves the host frame small.
-  assert.match(block, /\.tj-wn-modal\.modal \{[^}]*width: min\(840px/);
-  assert.match(block, /\.tj-wn > \* \{ flex: 0 0 auto; \}/, "children cannot be shrunk by the scroll box");
+  assert.match(block, /\.tj-wn-modal\.modal \{[^}]*width: min\(940px/);
+  assert.match(block, /\.tj-wn-page\[hidden\] \{ display: none; \}/, "only one page is shown at a time");
+  assert.match(block, /\.tj-wn-item-page\.is-text-only/, "an item without a picture still gets a page");
   // Colour comes from the host's tokens, not the product's dark ramp.
   assert.doesNotMatch(block, /--tj-fg-[123]/, "the block must not use the dark-only text ramp");
   assert.match(block, /--wn-fg: var\(--text-normal\)/);
