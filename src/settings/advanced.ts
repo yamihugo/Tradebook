@@ -6,7 +6,7 @@ import { CORE_INSTRUMENTS, CORE_SYMBOLS, contractLabel, futuresSpec, DEFAULT_ACC
 import { typeColor, typeLabel } from "../lib/accountTypes";
 import type { RiskRule } from "../lib/risk";
 import type { SettingsRenderContext, SettingsSection } from "./sections";
-import { groupLabel, select, settingRow } from "./row";
+import { groupLabel, settingRow } from "./row";
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
