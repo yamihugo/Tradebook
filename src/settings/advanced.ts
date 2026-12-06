@@ -5,6 +5,7 @@ import { CORE_INSTRUMENTS, CORE_SYMBOLS, contractLabel, futuresSpec } from "../f
 import type { RiskRule } from "../lib/risk";
 import type { SettingsRenderContext, SettingsSection } from "./sections";
 import { groupLabel, settingRow } from "./row";
+import { confirmAction } from "../lib/confirm";
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
@@ -93,12 +94,14 @@ function renderTags(ctx: SettingsRenderContext, containerEl: HTMLElement): void 
   settingRow(containerEl, "rotate-ccw", "Restore the suggested tags", "Puts back every suggestion you unticked. Your own tags on trades are never touched.")
     .addButton((b) =>
       b.setButtonText("Restore all").onClick(async () => {
-        // Says how many come back before anything changes: "restore all" on a
-        // vocabulary you spent time trimming should not be a surprise.
+        // Says how many come back, before anything changes.
         const count = libraryFor("mistakes").length + PSYCHOLOGY_TAGS.length;
-        const ok = window.confirm(
-          `Put back all ${count} suggested tags? Anything you unticked comes back. Your own tags on trades are not touched.`
-        );
+        const ok = await confirmAction(ctx.plugin.app, {
+          title: "Put the suggested tags back?",
+          body: `All ${count} come back, including the ones you unticked. Tags you put on trades yourself are not touched.`,
+          confirmLabel: "Put them back",
+          cancelLabel: "Leave them",
+        });
         if (!ok) return;
         delete s.reviewOptions;
         await ctx.plugin.saveSettings();
