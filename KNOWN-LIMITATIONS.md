@@ -108,6 +108,14 @@ If you use a platform not listed above and can share an **anonymized export samp
 - **Deleting a base trade deletes the generated copier legs** it created. An actual broker
   fill is never removed.
 
+## Snapshots and backup files
+
+- **A snapshot lives inside the vault it protects.** It holds your settings, every trade note and the paths of the prints those notes expect — never the image bytes. Deleting the vault, or losing the disk, takes the snapshots with it; keep a copy of the folder outside Obsidian if the journal matters.
+- **How many are kept is bounded.** Up to 7 daily, 4 weekly and 6 monthly snapshots survive inside a 100 MB budget, and the newest two are never deleted. When the budget is full the oldest go first; when only the floor is left, nothing more is deleted and the folder grows instead.
+- **A snapshot that fails its own check is refused.** Each one carries a checksum, a byte count, a note count and a character total over what it wrote. A file that does not verify is refused rather than restored, and a snapshot written before 1.1.3 has no check block — it is listed, but it cannot be restored.
+- **Restoring is per note, and it keeps what it replaces.** The note is written back from the snapshot, and the version it replaced is kept beside it as a pre-restore record, so a restore is not a one-way door.
+- **A backup file is the copy you keep elsewhere.** It carries settings and notes for moving a journal to another vault or device; the chart images stay where they are.
+
 ## Manual executions and review
 
 - Executions can be corrected, never silently rewritten. Trade Detail offers an inline
