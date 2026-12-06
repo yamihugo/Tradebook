@@ -69,7 +69,12 @@ export interface SettingsCard {
   icon: string;
   title: string;
   summary: () => string;
-  value: () => string;
+  /**
+   * The at-a-glance value on the right of the header. It reads the live
+   * settings at render time (the shell refreshes it on every interaction), so
+   * a changed currency or date format is never shown as a stale example.
+   */
+  value: (settings: TradebookPlugin["settings"] | undefined) => string;
   /** The pages that make up this card, in the order they render. */
   sections: SettingsSection[];
   /** Draw every page of the card into one container, in order. */
@@ -86,20 +91,58 @@ function card(
   icon: string,
   title: string,
   summary: string,
-  sections: SettingsSection[]
+  sections: SettingsSection[],
+  value: (settings: TradebookPlugin["settings"] | undefined) => string
 ): SettingsCard {
   const out: SettingsCard = {
     id,
     icon,
     title,
     summary: () => summary,
-    // The shell adds the live value in T2; empty here is honest.
-    value: () => "",
+    value,
     sections,
     rows: (ctx, containerEl) => renderCard(out, ctx, containerEl),
   };
   return out;
 }
+
+/** The sample date the "You" header uses, written the trader's way. */
+const SAMPLE_DATE = "2026-12-03";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function writtenDate(iso: string, format: string | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!match) return iso;
+  const [, year, month, day] = match;
+  switch (format) {
+    case "DD/MM/YYYY":
+      return `${day}/${month}/${year}`;
+    case "MM/DD/YYYY":
+      return `${month}/${day}/${year}`;
+    case "D MMM YYYY":
+      return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
+    default:
+      return `${year}-${month}-${day}`;
+  }
+}
+
+const currencyOf = (settings: TradebookPlugin["settings"] | undefined): string => settings?.currency || "$";
+
+// The header value is one glance, not a report: currency and today's shape for
+// You, the zone's city for the journal, the defaults a trade starts with, and
+// the privacy switch people look for by name.
+const cardValues: Record<SettingsCardId, (settings: TradebookPlugin["settings"] | undefined) => string> = {
+  you: (settings) => `${currencyOf(settings)} · ${writtenDate(SAMPLE_DATE, settings?.dateFormat)}`,
+  journal: (settings) => (settings?.timeZone || "").split("/").pop()?.replace(/_/g, " ") || "",
+  newTrades: (settings) =>
+    `${settings?.defaultSymbol || "No contract"} · ${currencyOf(settings)}${settings?.defaultRisk ?? 0}`,
+  look: (settings) => (settings?.privacyMode ? "Privacy on" : "Privacy off"),
+  copies: (settings) =>
+    settings?.lastSnapshotAt
+      ? `Last ${writtenDate(settings.lastSnapshotAt, settings.dateFormat)}`
+      : "No snapshot yet.",
+  advanced: () => "",
+};
 
 /** The eight pages the tab renders today, in their long-standing order. */
 export const settingsSections: SettingsSection[] = [
@@ -119,14 +162,14 @@ export const settingsSections: SettingsSection[] = [
  * own. None of this copy is on screen until T2 renders the accordion.
  */
 export const settingsCards: SettingsCard[] = [
-  card("you", "settings", "You", "Name, currency, dates and times", [generalSection]),
-  card("journal", "notebook-text", "Your journal", "Where it lives and how it reads time", [journalSection]),
-  card("newTrades", "plus-circle", "New trades", "What a new trade starts with", [newTradesSection]),
-  card("look", "palette", "Look", "Animations, privacy, the calendar", [lookSection]),
-  card("copies", "archive", "Copies", "Snapshots and backup files", [copiesSection]),
+  card("you", "settings", "You", "Name, currency, dates and times", [generalSection], cardValues.you),
+  card("journal", "notebook-text", "Your journal", "Where it lives and how it reads time", [journalSection], cardValues.journal),
+  card("newTrades", "plus-circle", "New trades", "What a new trade starts with", [newTradesSection], cardValues.newTrades),
+  card("look", "palette", "Look", "Animations, privacy, the calendar", [lookSection], cardValues.look),
+  card("copies", "archive", "Copies", "Snapshots and backup files", [copiesSection], cardValues.copies),
   card("advanced", "wrench", "Advanced", "Vocabulary, imports, repair", [
     reviewSection,
     importsSection,
     advancedSection,
-  ]),
+  ], cardValues.advanced),
 ];
