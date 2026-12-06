@@ -75,14 +75,19 @@ test("import-specific settings live on the Imports page, not in normal account s
   assert.match(advancedBody, /Repair/, "Advanced still owns the repair tools");
 });
 
-test("account matching stays available on the Imports page", () => {
+test("account names are matched automatically, and settings carries no repair tool for it", () => {
+  // The owner could not tell what "Broker account names" was for, which is the
+  // honest verdict on a back-office tool: an import binds the name it finds to the
+  // account of the same name as it reads the file. The screen is gone; the
+  // automatic binding stays, and this pins both halves.
   const settings = settingsSource();
-  assert.match(settings, /renderImportClassification/, "classification rules are reachable");
-  assert.match(settings, /renderAccountMapping/, "name binding is reachable");
-  assert.match(settings, /getAccountRules/, "the live rules are read");
+  assert.doesNotMatch(settings, /renderAccountMapping/, "no name-binding screen in settings");
+  assert.doesNotMatch(settings, /renderImportClassification/, "no classification screen in settings");
+  const main = read("src/main.ts");
+  assert.match(main, /accountMappings\[/, "an import still records which account a name means");
 });
 
-test("the Imports page folds both tools and opens one at a time", () => {
+test("the Imports page has one tool, folded, and opening it closes the other", () => {
   const settings = settingsSource();
   const page = settings.slice(settings.indexOf("export function renderImports("));
   const body = page.slice(0, page.indexOf("function toolRow("));
@@ -94,7 +99,7 @@ test("the Imports page folds both tools and opens one at a time", () => {
     "opening a tool closes whichever tool was open"
   );
   assert.match(body, /risk\.btn\.addEventListener/, "the risk tool opens from its own row");
-  assert.match(body, /match\.btn\.addEventListener/, "the matching tool opens from its own row");
+  assert.doesNotMatch(body, /match\.btn\.addEventListener/, "there is no second tool any more");
   assert.doesNotMatch(
     body,
     /const open = \w+\.panel\.hasClass/,
@@ -105,25 +110,9 @@ test("the Imports page folds both tools and opens one at a time", () => {
   // without opening anything.
   assert.match(body, /of \$\{CORE_SYMBOLS\.length\} set/, "the risk row says how many contracts are set");
   assert.match(body, /"Not set"/, "an empty risk editor says so");
-  assert.match(body, /"Automatic"/, "matching says when nothing needs binding");
-  assert.match(body, /names"} bound/, "matching says how many names are bound");
+  assert.doesNotMatch(body, /"Automatic"/, "the matching row and its state are gone");
 });
 
-test("an automatically decided name reads as a fact, not an unfinished field", () => {
-  const settings = settingsSource();
-  const page = settings.slice(settings.indexOf("async function renderAccountMapping"));
-  const body = page.slice(0, page.indexOf("function renderImportClassification"));
-
-  assert.match(body, /text: "Bound by you"/, "explicit bindings are their own list");
-  assert.match(body, /text: "Decided by the rules"/, "automatic names are labelled as facts");
-  // Exactly two pickers exist in this renderer: the one on a bound row and the
-  // one an explicit "Bind…" opens. A picker per resolved name is what made the
-  // closed journal look like a list of unanswered questions.
-  const pickers = body.match(/mountDropdown\(/g) || [];
-  assert.equal(pickers.length, 2, "no account picker is mounted on every automatic row");
-  assert.match(body, /text: "Bind…"/, "the override is a plain text action");
-  assert.match(body, /nothing to bind a name to/, "no accounts means an honest hint, not an empty picker");
-});
 
 test("the risk editor states a result only when there is one", () => {
   const settings = settingsSource();
@@ -148,7 +137,7 @@ test("the CSS the Imports editors replaced is gone, and no consumer was orphaned
     assert.ok(!css.includes(dead), `${dead} is dead CSS`);
   }
   const src = settingsSource();
-  for (const live of ["tj-set-riskgrid", "tj-set-riskfam", "tj-set-maprow", "tj-set-state", "tj-set-linkbtn", "tj-set-microhead", "tj-set-kwrow"]) {
+  for (const live of ["tj-set-riskgrid", "tj-set-riskfam", "tj-set-state"]) {
     assert.match(css, new RegExp(`\\.${live}[\\s:{.]`), `${live} is styled`);
     if (live !== "tj-set-state") assert.ok(src.includes(live), `${live} is rendered`);
   }
