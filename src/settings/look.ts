@@ -66,6 +66,12 @@ export const lookSection: SettingsSection = {
       b.setButtonText("Reset")
         .setWarning()
         .onClick(async () => {
+        // Names the blast radius first: this writes 13 settings across four cards
+        // plus the Home layout, and "reset" on its own is a gamble.
+        const ok = window.confirm(
+          "Reset how Tradebook looks and opens?\n\nPuts back: Home layout, columns, sidebar, animations, privacy, weekends, dates, times, week start, start page, tab behaviour and the new-trade defaults.\n\nYour trades, accounts, both time zones and your journal folder are not touched."
+        );
+        if (!ok) return;
         ctx.plugin.restoreHomeFoundation();
         ctx.plugin.settings.homeGridCols = 24;
         ctx.plugin.settings.tradeLog = {};

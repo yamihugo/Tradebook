@@ -6186,7 +6186,6 @@ textarea.tj-anno-textinput {
     .tj-import-net,
     .tj-payout-summary-value,
     .tj-pcal-val,
-    .tj-pcal-tip-val,
     .tj-pcal-wkpnl,
     .tj-tilt-impact-net,
     .tj-rv-impact-net
@@ -6217,7 +6216,6 @@ textarea.tj-anno-textinput {
     .tj-import-net,
     .tj-payout-summary-value,
     .tj-pcal-val,
-    .tj-pcal-tip-val,
     .tj-pcal-wkpnl,
     .tj-tilt-impact-net,
     .tj-rv-impact-net
@@ -6968,6 +6966,11 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 }
 .tj-pcal-cell:hover { border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border)); }
 .tj-pcal-cell.is-dim { opacity: 0.32; border-color: transparent; cursor: default; }
+/* A neighbouring month's day that traded: present, and clearly not this month's. */
+.tj-pcal-cell.is-other { opacity: 0.62; cursor: pointer; }
+.tj-pcal-cell.is-other:hover,
+.tj-pcal-cell.is-other:focus-visible { opacity: 0.92; }
+.tj-pcal-cell:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .tj-pcal-cell.is-weekend-empty { opacity: 0.55; }
 .tj-pcal-cell.today { outline: 1.5px solid color-mix(in srgb, var(--interactive-accent) 55%, transparent); outline-offset: -2px; }
 .tj-pcal-num { font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium); color: var(--tj-fg-3); line-height: 1; }
@@ -7048,8 +7051,6 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-pcal-cell.is-neg .tj-pcal-val { color: color-mix(in srgb, var(--tj-home-bad) 55%, var(--tj-fg-1)); }
 .tj-pcal-cell.is-pos .tj-pcal-num { color: color-mix(in srgb, var(--tj-home-good) 32%, var(--text-muted)); }
 .tj-pcal-cell.is-neg .tj-pcal-num { color: color-mix(in srgb, var(--tj-home-bad) 32%, var(--text-muted)); }
-.tj-pcal-tip-val.tj-pos { color: color-mix(in srgb, var(--tj-home-good) 55%, var(--tj-fg-1)); }
-.tj-pcal-tip-val.tj-neg { color: color-mix(in srgb, var(--tj-home-bad) 55%, var(--tj-fg-1)); }
 
 /* Dashboard: let the background pattern show through the widgets */
 .tj-dashboard .tj-app .tj-gridcard {
@@ -7079,18 +7080,8 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 /* Date line inside the chart hover card */
 .tj-eq-card-date { font-size: var(--tj-fs-small); color: var(--tj-fg-3); margin-top: 2px; }
 
-/* Calendar day hover card */
+/* Calendar day hover card — the shared tip, styled with the charts' card */
 .tj-pcal-cell:hover { filter: brightness(1.16); }
-.tj-pcal-tip {
-  position: fixed; z-index: 1000; pointer-events: none;
-  background: var(--background-secondary); border: 1px solid var(--background-modifier-border);
-  border-radius: 8px; padding: 7px 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  opacity: 0; transition: opacity 100ms ease; min-width: 92px;
-}
-.tj-pcal-tip.is-visible { opacity: 1; }
-.tj-pcal-tip-date { font-size: var(--tj-fs-small); color: var(--tj-fg-3); margin-bottom: 2px; }
-.tj-pcal-tip-val { font-size: var(--tj-fs-strong); font-weight: var(--tj-w-bold); }
-.tj-pcal-tip-sub { font-size: var(--tj-fs-small); color: var(--tj-fg-3); margin-top: 2px; }
 
 /* Seamless sidebar search — no field chrome, part of the sidebar */
 .tj-nav-search { padding: 2px 5px 8px; }
@@ -14401,6 +14392,9 @@ body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-mini.tj-del:hover { backgr
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-acc-passed-banner { animation-name: tjBreatheLight; }
 /* Keep out-of-month labels quiet without fading their glyphs into the surface. */
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-dim { opacity: 1; }
+body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-other { opacity: 0.8; }
+body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-other:hover,
+body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-other:focus-visible { opacity: 1; }
 /* Give radar reference geometry enough neutral contrast on a Light surface. */
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-radar-ring,
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-radar-axis {
@@ -14490,16 +14484,6 @@ body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acct-chart:hover) .tj-
   --color-red-bright: var(--tj-tone-bad);
   --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
 }
-body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip {
-  --tj-tone-good: #187A43;
-  --tj-tone-bad: #B3261E;
-  --tj-home-good: var(--tj-tone-good);
-  --tj-home-bad: var(--tj-tone-bad);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
-}
-body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip-val.tj-pos { color: var(--tj-tone-good); }
-body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip-val.tj-neg { color: var(--tj-tone-bad); }
-body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-flat:hover) .tj-pcal-tip-val.tj-pos { color: var(--text-normal); }
 
 /* Preserve the equity curve and reference-line colors; cash-flow marks stay neutral. */
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-eq-target { --color-green-bright: #1f633b; }
@@ -15067,7 +15051,6 @@ body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]),
    painted dark-theme greys (2.90:1) on their light panel. Same rule, same
    values. */
 body.theme-light > .tj-tip:not([style*="--tj-bg:"]),
-body.theme-light > .tj-pcal-tip:not([style*="--tj-bg:"]),
 body.theme-light > .tj-cal:not([style*="--tj-bg:"]),
 body.theme-light > .tj-td-price-editor:not([style*="--tj-bg:"]) {
   --tj-fg-1: var(--text-normal);

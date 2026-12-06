@@ -16,6 +16,10 @@ export function installElementHelpers(window) {
   proto.createDiv = function (options) { return this.createEl("div", options); };
   proto.setText = function (text) { this.textContent = text; };
   proto.addClass = function (...names) { this.classList.add(...names); };
+  proto.toggleClass = function (name, on) { this.classList.toggle(name, on === true); };
+  proto.createSpan = function (options) { return this.createEl("span", options); };
+  // Obsidian's `empty()` takes the children with it; jsdom has no equivalent.
+  proto.empty = function () { while (this.firstChild) this.removeChild(this.firstChild); };
 }
 
 export async function loadAnalyticsView() {

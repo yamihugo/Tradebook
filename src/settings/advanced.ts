@@ -90,9 +90,16 @@ function renderTags(ctx: SettingsRenderContext, containerEl: HTMLElement): void 
   const wrap = containerEl.createDiv({ cls: "tj-set-chips" });
   for (const tag of PSYCHOLOGY_TAGS) chip(wrap, "psychology", tag, psychology.has(tag));
 
-  settingRow(containerEl, "rotate-ccw", "Show the full library", "Restores every suggestion above; your own tags on trades are never touched.")
+  settingRow(containerEl, "rotate-ccw", "Restore the suggested tags", "Puts back every suggestion you unticked. Your own tags on trades are never touched.")
     .addButton((b) =>
       b.setButtonText("Restore all").onClick(async () => {
+        // Says how many come back before anything changes: "restore all" on a
+        // vocabulary you spent time trimming should not be a surprise.
+        const count = libraryFor("mistakes").length + PSYCHOLOGY_TAGS.length;
+        const ok = window.confirm(
+          `Put back all ${count} suggested tags? Anything you unticked comes back. Your own tags on trades are not touched.`
+        );
+        if (!ok) return;
         delete s.reviewOptions;
         await ctx.plugin.saveSettings();
         await ctx.plugin.reloadAllViews();
