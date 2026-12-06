@@ -230,7 +230,7 @@ test("the six section cards are there, in the order the redesign names them", ()
 test("the six sections render the same rows the eight pages render today", async () => {
   const p = plugin();
   const ctx = context(p);
-  const expected = { you: 6, journal: 6, newTrades: 2, look: 4, copies: 4, advanced: 5 };
+  const expected = { you: 5, journal: 4, newTrades: 3, look: 6, copies: 4, advanced: 4 };
   const counts = {};
   for (const card of settingsCards) {
     const host = document.createElement("div");
@@ -243,20 +243,7 @@ test("the six sections render the same rows the eight pages render today", async
   }
   assert.deepEqual(counts, expected, "every card owns its rows");
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  assert.equal(total, 27, "the move did not lose or duplicate a settings row");
-
-  // New trades: the Contract row exists even while the default symbol is off, and
-  // is hidden rather than missing — that is what makes flipping the toggle instant.
-  const host = document.createElement("div");
-  const offPlugin = plugin();
-  offPlugin.settings.defaultSymbol = "";
-  settingsCards.find((c) => c.id === "newTrades").rows(context(offPlugin), host);
-  const contract = [...host.querySelectorAll(".tj-set-opt")].find((el) =>
-    el.textContent.includes("Contract")
-  );
-  assert.ok(contract, "the contract row is in the DOM");
-  assert.ok(contract.classList.contains("tj-is-hidden"), "and hidden while the pre-fill is off");
-  assert.equal(contract.getAttribute("aria-hidden"), "true");
+  assert.equal(total, 26, "the moves and merges account for every row: 27 before, one merged into another");
 });
 
 test("the home shows the six cards, and every page still draws the rows it drew before", async () => {
@@ -279,18 +266,57 @@ test("the home shows the six cards, and every page still draws the rows it drew 
     rowCounts[id] = tab.containerEl.querySelectorAll(".tj-set-opt:not(.tj-is-hidden)").length;
   }
   assert.deepEqual(rowCounts, {
-    general: 6,
-    journal: 6,
-    appearance: 4,
-    newtrades: 2,
-    review: 2,
+    general: 5,
+    journal: 4,
+    appearance: 6,
+    newtrades: 3,
+    review: 1,
     imports: 0,
     backup: 4,
     advanced: 3,
   });
   const total = Object.values(rowCounts).reduce((sum, n) => sum + n, 0);
-  assert.equal(total, 27, "the page render still draws the rows it drew before the split");
+  assert.equal(total, 26, "the page render draws every row that is left");
 
   tab.containerEl.remove();
   dom.window.close();
+});
+
+test("one Time row, one contract picker, and the vocabulary behind a closed line", async () => {
+  const p = plugin();
+  const ctx = context(p);
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  for (const sec of settingsCards.find((c) => c.id === "you").sections) sec.rows(ctx, host);
+  await new Promise((r) => setTimeout(r, 0));
+
+  const names = [...host.querySelectorAll(".tj-set-opt .setting-item-name")].map((el) => el.textContent);
+  assert.ok(names.includes("Time"), "the clock and the seconds are one row");
+  assert.ok(!names.includes("24-hour time") && !names.includes("Show seconds"), "the two switches are gone");
+
+  const trades = document.createElement("div");
+  document.body.appendChild(trades);
+  for (const sec of settingsCards.find((c) => c.id === "newTrades").sections) sec.rows(ctx, trades);
+  await new Promise((r) => setTimeout(r, 0));
+  const tradeNames = [...trades.querySelectorAll(".tj-set-opt .setting-item-name")].map((el) => el.textContent);
+  assert.ok(tradeNames.includes("Default contract"), "one control for the contract");
+  assert.ok(!tradeNames.includes("Default symbol") && !tradeNames.includes("Contract"), "the switch and its second row are gone");
+  assert.ok(tradeNames.includes("Re-entry window"), "re-entry lives with the trade now");
+
+  const advanced = document.createElement("div");
+  document.body.appendChild(advanced);
+  for (const sec of settingsCards.find((c) => c.id === "advanced").sections) sec.rows(ctx, advanced);
+  await new Promise((r) => setTimeout(r, 0));
+  const advancedNames = [...advanced.querySelectorAll(".tj-set-opt .setting-item-name")].map((el) => el.textContent);
+  assert.ok(!advancedNames.includes("Re-entry window"), "it is not in Advanced any more");
+  const vocab = [...advanced.querySelectorAll(".tj-set-disclosure-btn")].find((b) =>
+    b.textContent.includes("Review vocabulary")
+  );
+  assert.ok(vocab, "the chips sit behind one line");
+  assert.equal(vocab.getAttribute("aria-expanded"), "false", "and it starts closed");
+  assert.match(advanced.querySelector(".tj-set-disclosure-panel").className, /is-hidden/);
+
+  host.remove();
+  trades.remove();
+  advanced.remove();
 });

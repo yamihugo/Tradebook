@@ -387,19 +387,20 @@ test("Advanced shows Snapshots and Backup as two separate, plainly different thi
 
   assert.ok(row("Restore from a backup file"), "the file import is its own row");
 
-  const snapshotNote = [...tab.containerEl.querySelectorAll(".tj-set-warnnote")]
+  const snapshotNote = [...tab.containerEl.querySelectorAll(".tj-set-note")]
     .map((el) => el.textContent)
-    .find((text) => /A snapshot sits in the same vault/.test(text));
-  assert.match(snapshotNote, /cannot survive a lost disk, a deleted vault, or a wiped phone/);
+    .find((text) => /copy kept inside this vault/.test(text));
+  assert.match(snapshotNote, /dies with the vault/, "the in-vault copy cannot survive the vault");
 
   const backupNote = [...tab.containerEl.querySelectorAll(".tj-set-note")]
     .map((el) => el.textContent)
-    .find((text) => /One file with your notes and settings/.test(text));
-  // The button writes into this vault's backup folder. The group may say it is the
-  // copy to keep elsewhere, and must say that it only counts once it is elsewhere.
-  assert.match(backupNote, /only protects you once you copy it out of this vault/);
+    .find((text) => /Notes and settings in one file/.test(text));
+  // The button writes into this vault's backup folder, and the file has no images.
+  // Both facts must be on the page, not only in the source.
+  assert.match(backupNote, /Chart images stay in the vault/);
+  assert.match(backupNote, /copy the file somewhere else/);
   assert.doesNotMatch(backupNote, /survives losing this vault/, "a file written inside the vault does not survive losing it");
-  assert.match(backupNote, /chart images stay in the vault/, "the file does not carry the prints, and says so");
+  assert.match(backupNote, /[Cc]hart images stay in the vault/, "the file does not carry the prints, and says so");
 
   putBack.querySelector("button").click();
   assert.deepEqual(opened, [plugin], "the Restore… button opens the snapshots screen");
@@ -478,7 +479,7 @@ test("copies and repairs live on different pages", async () => {
   dom.window.document.body.appendChild(advanced.containerEl);
   advanced.display();
   const advancedGroups = [...advanced.containerEl.querySelectorAll(".tj-set-group")].map((el) => el.textContent);
-  assert.deepEqual(advancedGroups, ["Maintenance", "Diagnostics"], "nothing about copies here");
+  assert.deepEqual(advancedGroups, ["Repair", "Diagnostics"], "nothing about copies here");
   const advancedText = advanced.containerEl.textContent;
   assert.doesNotMatch(advancedText, /Restore from a snapshot/, "the restore is not on this page");
 

@@ -1,6 +1,17 @@
 import type { SettingsSection } from "./sections";
 import { groupLabel, select, settingRow } from "./row";
 
+/** The four ways a time can read: clock, and whether seconds show. */
+export type ClockChoice = "24s" | "24" | "12s" | "12";
+
+export function clockChoice(use24HourTime: boolean, showSeconds: boolean): ClockChoice {
+  return `${use24HourTime ? "24" : "12"}${showSeconds ? "s" : ""}` as ClockChoice;
+}
+
+export function readClockChoice(id: string): { use24HourTime: boolean; showSeconds: boolean } {
+  return { use24HourTime: id.startsWith("24"), showSeconds: id.endsWith("s") };
+}
+
 /** General: who you are, and how money, dates and times read. */
 export const generalSection: SettingsSection = {
   id: "general",
@@ -11,7 +22,7 @@ export const generalSection: SettingsSection = {
   value: () => "",
   rows(ctx, containerEl) {
     groupLabel(containerEl, "You");
-    settingRow(containerEl, "user-round", "Your name", "Used in the Home greeting, e.g. 'Good morning, Alex'.")
+    settingRow(containerEl, "user-round", "Your name", "Used in the greeting on Home. Leave it empty if you would rather not see your name.")
       .addText((text) =>
         text
           .setPlaceholder("Your name")
@@ -53,24 +64,29 @@ export const generalSection: SettingsSection = {
       },
       "This changes how dates are written and read everywhere in Tradebook. The dates themselves are never altered."
     );
-    settingRow(containerEl, "clock", "24-hour time", "Write times as 14:30 instead of 2:30 PM, everywhere they appear.")
-      .addToggle((tg) => {
-        tg.setValue(ctx.plugin.settings.use24HourTime === true).onChange(async (v) => {
-          ctx.plugin.settings.use24HourTime = v;
-          await ctx.plugin.saveSettings();
-          await ctx.plugin.reloadAllViews();
-        });
-      });
-    settingRow(containerEl, "timer", "Show seconds", "Add seconds to entry and exit times.")
-      .addToggle((tg) => {
-        tg.setValue(ctx.plugin.settings.showSeconds === true).onChange(async (v) => {
-          ctx.plugin.settings.showSeconds = v;
-          await ctx.plugin.saveSettings();
-          await ctx.plugin.reloadAllViews();
-        });
-      });
+    // One row, one picker, two keys. "24-hour" and "Show seconds" were two
+    // switches that read as unrelated choices; they are one decision about how a
+    // time looks, and the pair only needs one line on the page.
+    const clock = (): ClockChoice => clockChoice(ctx.plugin.settings.use24HourTime === true, ctx.plugin.settings.showSeconds === true);
     select(
-      settingRow(containerEl, "calendar-range", "Week starts on", "Where 'This week' and 'Last week' begin, and how the calendar draws a week."),
+      settingRow(containerEl, "clock", "Time", "How times read everywhere: the clock, and whether seconds show."),
+      [
+        { id: "24s", label: "14:30:07", note: "24-hour · with seconds" },
+        { id: "24", label: "14:30", note: "24-hour" },
+        { id: "12s", label: "2:30:07 PM", note: "12-hour · with seconds" },
+        { id: "12", label: "2:30 PM", note: "12-hour" },
+      ],
+      clock(),
+      async (v) => {
+        const next = readClockChoice(v);
+        ctx.plugin.settings.use24HourTime = next.use24HourTime;
+        ctx.plugin.settings.showSeconds = next.showSeconds;
+        await ctx.plugin.saveSettings();
+        await ctx.plugin.reloadAllViews();
+      }
+    );
+    select(
+      settingRow(containerEl, "calendar-range", "Week starts on", "Sets where 'this week' begins, for the calendar and every weekly figure."),
       [{ id: "monday", label: "Monday" }, { id: "sunday", label: "Sunday" }],
       ctx.plugin.settings.weekStart ?? "monday",
       async (v) => {

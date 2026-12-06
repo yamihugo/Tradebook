@@ -13,8 +13,8 @@ export const newTradesSection: SettingsSection = {
   value: () => "",
   rows(ctx, containerEl) {
     groupLabel(containerEl, "Defaults");
-    renderDefaultSymbol(ctx, containerEl);
-    settingRow(containerEl, "shield", "Default risk", "Risk pre-filled on a new trade, in your currency. Type an entry price and it suggests a stop distance; type your own stop and this is ignored.")
+    renderDefaultContract(ctx, containerEl);
+    settingRow(containerEl, "shield", "Default risk", "Risk pre-filled on a new trade. Type an entry price and it suggests a stop distance; type your own stop and this is ignored.")
       .addText((text) => {
         text.inputEl.type = "number";
         freeNumeric(text.inputEl);
@@ -25,6 +25,19 @@ export const newTradesSection: SettingsSection = {
         });
       });
 
+    // Re-entry moved here from Advanced: it is a property of a trade, not of the
+    // review screen, and it was the only row left under a heading of its own.
+    select(
+      settingRow(containerEl, "timer-reset", "Re-entry window", "A trade opened within this many minutes of a losing exit on the same symbol counts as a re-entry."),
+      [5, 10, 15, 30, 60].map((minutes) => ({ id: String(minutes), label: `${minutes} minutes` })),
+      String(ctx.plugin.settings.reentryWindowMinutes ?? 15),
+      async (v) => {
+        ctx.plugin.settings.reentryWindowMinutes = Number(v);
+        await ctx.plugin.saveSettings();
+        await ctx.plugin.reloadAllViews();
+      }
+    );
+
     // "Risk by symbol" is deliberately NOT here: it is an import-time gap
     // filler, not something a new trade uses, so it lives in Advanced with the
     // rest of the repair tools.
@@ -32,40 +45,23 @@ export const newTradesSection: SettingsSection = {
 };
 
 /**
- * An optional default symbol. Off by default: a toggle reveals a dropdown of
- * the contracts we know, and turning it off clears the pre-fill.
+ * The contract a new manual trade starts on, or nothing.
+ *
+ * It was a switch that revealed a second row, and flipping it redrew the page.
+ * One picker with `Off` as the first option says the same thing in one control,
+ * and `Off` writes the empty string the rest of the app already understands.
  */
-function renderDefaultSymbol(ctx: SettingsRenderContext, containerEl: HTMLElement): void {
+function renderDefaultContract(ctx: SettingsRenderContext, containerEl: HTMLElement): void {
   const s = ctx.plugin.settings;
   const contracts: string[] = [];
   for (const inst of CORE_INSTRUMENTS) for (const sym of [inst.mini, inst.micro]) contracts.push(sym);
-
-  // The contract row is always in the DOM and merely shown or hidden. It used to
-  // be created only when the symbol was already set, so flipping the toggle had
-  // to re-render the whole page — which closed the picker and opened it again a
-  // moment later, and looked like a glitch. One row, one visibility change.
-  const toggleRow = settingRow(containerEl, "tag", "Default symbol", "Pre-fill the contract on a new manual trade. You can change it per trade; turning this off clears the pre-fill.");
-  const contractRow = settingRow(containerEl, "list", "Contract", "The contract every new trade starts on.");
   select(
-    contractRow,
-    contracts.map((sym) => ({ id: sym, label: contractLabel(sym) })),
-    s.defaultSymbol || contracts[0],
+    settingRow(containerEl, "list", "Default contract", "Pre-fill the contract on a new manual trade. You can change it on the trade itself."),
+    [{ id: "", label: "Off — no pre-fill" }, ...contracts.map((sym) => ({ id: sym, label: contractLabel(sym) }))],
+    s.defaultSymbol || "",
     async (v) => {
       s.defaultSymbol = v;
       await ctx.plugin.saveSettings();
     }
   );
-  const showContractRow = (on: boolean): void => {
-    contractRow.settingEl.toggleClass("tj-is-hidden", !on);
-    contractRow.settingEl.setAttribute("aria-hidden", String(!on));
-  };
-  showContractRow(!!s.defaultSymbol);
-
-  toggleRow.addToggle((tg) => {
-    tg.setValue(!!s.defaultSymbol).onChange(async (v) => {
-      s.defaultSymbol = v ? (s.defaultSymbol || contracts[0]) : "";
-      showContractRow(v);
-      await ctx.plugin.saveSettings();
-    });
-  });
 }
