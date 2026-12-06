@@ -9,8 +9,16 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 ### Changed
 
 - Settings opens as six cards — you, your journal, new trades, look, copies and advanced — all closed
-  when the page opens, one open at a time, and the one you open sits in the middle of the pane. The
-  settings themselves are the ones you already had; nothing moved out of reach.
+  when the page opens, one open at a time, and the one you open sits in the middle of the pane.
+- Settings, tidied: "24-hour time" and "Show seconds" are one **Time** choice; **Open Home on startup**
+  and **Open pages in** moved to Look, where you look for how the app opens; the default contract is one
+  picker with **Off** first instead of a switch that made a second row appear; re-entry sits with
+  **New trades**; the mistake chips and psychology tags fold behind one **Review vocabulary** line
+  ("23 tags"); the import tools are one heading and the repair tools another, and diagnostics is a row
+  instead of a paragraph.
+- Copies: the two blocks of explanation are two sentences now — a snapshot dies with the vault, a backup
+  file is the copy you keep elsewhere and it carries no chart images. On desktop, **Save a copy somewhere
+  else** writes that file straight into a folder you choose.
 
 ### Fixed
 
