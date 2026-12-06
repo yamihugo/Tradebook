@@ -6967,9 +6967,9 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-pcal-cell:hover { border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border)); }
 .tj-pcal-cell.is-dim { opacity: 0.32; border-color: transparent; cursor: default; }
 /* A neighbouring month's day that traded: present, and clearly not this month's. */
-.tj-pcal-cell.is-other { opacity: 0.62; cursor: pointer; }
+.tj-pcal-cell.is-other { opacity: 0.7; cursor: pointer; }
 .tj-pcal-cell.is-other:hover,
-.tj-pcal-cell.is-other:focus-visible { opacity: 0.92; }
+.tj-pcal-cell.is-other:focus-visible { opacity: 1; }
 .tj-pcal-cell:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .tj-pcal-cell.is-weekend-empty { opacity: 0.55; }
 .tj-pcal-cell.today { outline: 1.5px solid color-mix(in srgb, var(--interactive-accent) 55%, transparent); outline-offset: -2px; }
@@ -7051,6 +7051,9 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-pcal-cell.is-neg .tj-pcal-val { color: color-mix(in srgb, var(--tj-home-bad) 55%, var(--tj-fg-1)); }
 .tj-pcal-cell.is-pos .tj-pcal-num { color: color-mix(in srgb, var(--tj-home-good) 32%, var(--text-muted)); }
 .tj-pcal-cell.is-neg .tj-pcal-num { color: color-mix(in srgb, var(--tj-home-bad) 32%, var(--text-muted)); }
+/* The day number never takes the month's tone outside the month: the amount
+   carries the result, the muted number says "this date belongs next door". */
+.tj-pcal-cell.is-other .tj-pcal-num { color: var(--tj-fg-3); }
 
 /* Dashboard: let the background pattern show through the widgets */
 .tj-dashboard .tj-app .tj-gridcard {

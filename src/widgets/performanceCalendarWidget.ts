@@ -222,9 +222,9 @@ export class PerformanceCalendarWidget {
           // can give it a soft-neon treatment.
           cell.addClass(b.pnl > 0 ? "is-pos" : b.pnl < 0 ? "is-neg" : "is-flat");
           const strength = 0.16 + Math.min(1, Math.abs(b.pnl) / maxAbs) * 0.34;
-          // A neighbouring month's day keeps its colour at half strength: it is
-          // there, and it is clearly not this month's.
-          cell.style.setProperty("--tj-pcal-strength", (inMonth ? strength : strength * 0.55).toFixed(2));
+          // A neighbouring month's day keeps this month's strength; the cell's
+          // own transparency and its quiet day number say it belongs next door.
+          cell.style.setProperty("--tj-pcal-strength", strength.toFixed(2));
           cell.createDiv({ cls: "tj-pcal-val", attr: { "aria-hidden": "true" }, text: fmtMoneyTier(b.pnl) });
         }
 
