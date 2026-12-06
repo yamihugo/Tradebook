@@ -236,11 +236,27 @@ test("the six sections render the same rows the eight pages render today", async
     const host = document.createElement("div");
     card.rows(ctx, host);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    counts[card.id] = host.querySelectorAll(".tj-set-opt").length;
+    // A row that only applies while its toggle is on stays in the DOM so the
+    // toggle never re-renders the page; it is hidden, not absent, so it does not
+    // count as a visible setting here.
+    counts[card.id] = host.querySelectorAll(".tj-set-opt:not(.tj-is-hidden)").length;
   }
   assert.deepEqual(counts, expected, "every card owns its rows");
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
   assert.equal(total, 27, "the move did not lose or duplicate a settings row");
+
+  // New trades: the Contract row exists even while the default symbol is off, and
+  // is hidden rather than missing — that is what makes flipping the toggle instant.
+  const host = document.createElement("div");
+  const offPlugin = plugin();
+  offPlugin.settings.defaultSymbol = "";
+  settingsCards.find((c) => c.id === "newTrades").rows(context(offPlugin), host);
+  const contract = [...host.querySelectorAll(".tj-set-opt")].find((el) =>
+    el.textContent.includes("Contract")
+  );
+  assert.ok(contract, "the contract row is in the DOM");
+  assert.ok(contract.classList.contains("tj-is-hidden"), "and hidden while the pre-fill is off");
+  assert.equal(contract.getAttribute("aria-hidden"), "true");
 });
 
 test("the home shows the six cards, and every page still draws the rows it drew before", async () => {
@@ -260,7 +276,7 @@ test("the home shows the six cards, and every page still draws the rows it drew 
     tab.containerEl.empty();
     tab.display();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    rowCounts[id] = tab.containerEl.querySelectorAll(".tj-set-opt").length;
+    rowCounts[id] = tab.containerEl.querySelectorAll(".tj-set-opt:not(.tj-is-hidden)").length;
   }
   assert.deepEqual(rowCounts, {
     general: 6,

@@ -6409,17 +6409,22 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
    instead of stacking two on top of each other. */
 .tj-set-lead { margin-bottom: 0; }
 .tj-settings .setting-item.tj-set-opt {
-  display: flex; align-items: center; gap: 12px;
+  /* Grid, not flex: with three real columns the description cannot slide under
+     the control, whatever the host's own `.setting-item` rules say. Flex let a
+     long sentence and a 190px picker overlap on "Which account a name belongs
+     to" (seen in Obsidian 1.15.1, 2026-12-06). */
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, auto);
+  align-items: center; column-gap: 12px;
   padding: 12px 10px;
   border: none;
   border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
   border-radius: 8px;
 }
 .tj-settings .setting-item.tj-set-opt:hover { background: var(--background-modifier-hover); }
-.tj-set-opt .setting-item-info { flex: 1 1 auto; min-width: 0; }
+.tj-set-opt .setting-item-info { min-width: 0; }
 /* A selection on a settings line reads right-aligned against a fixed measure, so
    two rows of different label lengths still line their pickers up. */
-.tj-set-opt .setting-item-control { flex: 0 0 auto; min-width: 190px; }
+.tj-set-opt .setting-item-control { min-width: 190px; justify-self: end; }
 .tj-set-opt .setting-item-control.tj-mg-dd.is-block { min-width: 190px; }
 /* The picker reads as a control without becoming a box: a persistent hairline
    under the value, a chevron, and a hover that brightens both. Before this it
@@ -6445,6 +6450,9 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   transition: color 140ms ease;
 }
 .tj-set-opt-icon svg { width: 18px; height: 18px; }
+/* A row that only applies while its toggle is on: kept in the DOM so flipping the
+   toggle never has to re-render the page, and out of the tab order while hidden. */
+.tj-settings .setting-item.tj-set-opt.tj-is-hidden { display: none; }
 .tj-settings .setting-item.tj-set-opt:hover .tj-set-opt-icon { color: var(--interactive-accent); }
 
 /* Settings — review tags as chips */
