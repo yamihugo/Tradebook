@@ -72,7 +72,7 @@ test("import-specific settings live on the Imports page, not in normal account s
   const advancedSource = read("src/settings/advanced.ts");
   const advancedBody = advancedSource.slice(advancedSource.indexOf("export const advancedSection"));
   assert.doesNotMatch(advancedBody, /Risk by symbol/, "Risk by symbol is out of Advanced");
-  assert.match(advancedBody, /Maintenance/, "Advanced still owns maintenance");
+  assert.match(advancedBody, /Repair/, "Advanced still owns the repair tools");
 });
 
 test("account matching stays available on the Imports page", () => {
