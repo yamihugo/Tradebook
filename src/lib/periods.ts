@@ -20,6 +20,17 @@ export interface PeriodBounds {
   end: string | null;
 }
 
+/**
+ * A period id as the Trade Log's own buttons name it.
+ *
+ * `PeriodId` calls the current calendar month "1m"; the ledger's buttons and
+ * saved filters call it "thismonth". The two vocabularies meet in the view, so
+ * the mapping lives here once instead of being repeated at each seam.
+ */
+export function ledgerPeriodId(id: string): string {
+  return id === "1m" ? "thismonth" : id;
+}
+
 function pad(n: number): string {
   return String(n).padStart(2, "0");
 }

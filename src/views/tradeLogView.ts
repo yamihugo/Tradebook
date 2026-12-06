@@ -3,7 +3,7 @@ import { hasSingleStrategy, hasValidRating } from "../lib/strategySelection";
 import type TradebookPlugin from "../main";
 import { Trade } from "../types";
 import { mountDateField } from "../lib/dates";
-import { dateInZone, periodBounds, type PeriodId } from "../lib/periods";
+import { dateInZone, ledgerPeriodId, periodBounds, type PeriodId } from "../lib/periods";
 import { renderAppShell, accountFilters } from "../ui";
 import { reviewStatus, matchesReviewFilter, hasPrint, type ReviewFilter } from "../lib/review";
 import { setTradeMistakeTags, updateTradeArrayFields, updateTradeFields, setTradeStrategy } from "../storage";
@@ -287,7 +287,7 @@ export class TradeLogView extends ItemView {
       if (f) {
         // This Month used to be stored as "1m"; read the old value once and keep
         // going with the clear id.
-        this.period = f.period === "1m" ? "thismonth" : (f.period ?? this.period);
+        this.period = ledgerPeriodId(f.period ?? this.period);
         this.symbolFilter = f.symbol ?? this.symbolFilter;
         // Each of these used to hold a single value; read that once and keep going
         // with the list, so an old view opens with exactly the same trades in it.
@@ -319,9 +319,11 @@ export class TradeLogView extends ItemView {
         // last week should not open with 150 trades. It always starts at 50 again.
       }
     }
-    // No period was ever saved, so open on the journal's default period.
+    // No period was ever saved, so open on the journal's default period. The
+    // setting's PeriodId calls the current month "1m"; the ledger's buttons call
+    // it "thismonth", so the default crosses the same mapping as saved prefs.
     if (!prefs?.filters?.period && this.plugin.settings.defaultPeriod) {
-      this.period = this.plugin.settings.defaultPeriod;
+      this.period = ledgerPeriodId(this.plugin.settings.defaultPeriod);
     }
     await this.refresh();
 
@@ -448,11 +450,9 @@ export class TradeLogView extends ItemView {
   navigate(nav: TradeLogNav): void {
     this.clearFilters();
     const scope = nav.scope ?? {};
-    // "1m" is the grid's id for the current month; the ledger calls it thismonth.
-    const periodMap: Record<string, string> = { "1m": "thismonth" };
     this.scopedPeriodLabel = scope.dateBounds?.label ?? "";
     this.scopedPeriodBounds = scope.dateBounds ? { start: scope.dateBounds.start, end: scope.dateBounds.end } : null;
-    this.period = periodMap[scope.period ?? ""] ?? scope.period ?? "all";
+    this.period = scope.period ? ledgerPeriodId(scope.period) : "all";
     if (this.period === "custom") {
       this.customFrom = this.scopedPeriodBounds?.start ?? scope.customFrom ?? "";
       this.customTo = this.scopedPeriodBounds?.end ?? scope.customTo ?? "";
