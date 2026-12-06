@@ -16,6 +16,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   **New trades**; the mistake chips and psychology tags fold behind one **Review vocabulary** line
   ("23 tags"); the import tools are one heading and the repair tools another, and diagnostics is a row
   instead of a paragraph.
+- Advanced: the **Broker account names** screen is gone. An import already binds the name in the file to
+  the account of the same name, so the screen was a repair for a problem most traders never meet.
 - Copies: the two blocks of explanation are two sentences now — a snapshot dies with the vault, a backup
   file is the copy you keep elsewhere and it carries no chart images. On desktop, **Save a copy somewhere
   else** writes that file straight into a folder you choose.
