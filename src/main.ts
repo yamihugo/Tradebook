@@ -1,5 +1,4 @@
 import { App, Notice, Plugin, PluginManifest, type TAbstractFile, TFile, addIcon, normalizePath, type WorkspaceLeaf } from "obsidian";
-import { planCopyElsewhere } from "./lib/saveElsewhere";
 import { AccountRule, DEFAULT_ACCOUNT_RULES, classifyAccount, futuresSpec, knownFuturesSpec } from "./futures";
 import { PropAccount, Trade, Payout, Deposit, FeeAdjustment, AccountType, StrategyRecord } from "./types";
 import { saveTrade, parseTradeFromMarkdown, deleteTradeFile, tradeFilename, tradeMonthPath, setTradeAccount, setTradeFields, updateTradeFields, renameTradeStrategy, updateTradeArrayFields, updateTradeScreenshots, rewriteTradeNote } from "./storage";
@@ -296,8 +295,6 @@ export interface TradebookSettings {
   /** First day of the week for periods and the calendar. Default: Monday. */
   weekStart?: "monday" | "sunday";
   dateFormat?: string;
-  /** Where "save a copy somewhere else" writes, remembered between sessions. */
-  backupElsewhereFolder?: string;
   use24HourTime?: boolean;
   showSeconds?: boolean;
   // ---- Trading defaults ----
@@ -2606,31 +2603,6 @@ export default class TradebookPlugin extends Plugin {
    * and only the newest `BACKUP_RETENTION_DEFAULT` exports are kept. A file the
    * user marked `manual` is never pruned.
    */
-  /**
-   * Write a fresh backup and copy it to a folder outside the vault.
-   *
-   * Desktop only: the vault lives on a real filesystem there, so a copy can land
-   * anywhere the trader can write. On a phone there is no such path, which is why
-   * the row that calls this is not rendered there.
-   */
-  async copyBackupElsewhere(folder: string): Promise<{ to: string; bytes: number }> {
-    const adapter = this.app.vault.adapter as unknown as { getBasePath?: () => string };
-    const base = adapter.getBasePath?.();
-    if (!base) throw new Error("This device cannot write outside the vault.");
-    const written = await this.exportEverything();
-    const planned = planCopyElsewhere(base, written.path, folder);
-    if (!planned.ok) throw new Error(planned.problem);
-    const nodeRequire = (window as unknown as { require?: (id: string) => unknown }).require;
-    if (!nodeRequire) throw new Error("This device cannot write outside the vault.");
-    const fs = nodeRequire("node:fs") as {
-      mkdirSync: (p: string, o: { recursive: boolean }) => void;
-      copyFileSync: (a: string, b: string) => void;
-    };
-    fs.mkdirSync(planned.plan.folder, { recursive: true });
-    fs.copyFileSync(planned.plan.from, planned.plan.to);
-    return { to: planned.plan.to, bytes: written.bytes };
-  }
-
   async exportEverything(): Promise<{ path: string; bytes: number; counts: BackupPayload["counts"]; pruned: string[] }> {
     const payload = buildBackup({
       settings: this.settings,
