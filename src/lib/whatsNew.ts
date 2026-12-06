@@ -29,12 +29,22 @@ export const WHATS_NEW_GROUPS: readonly WhatsNewGroup[] = [
 
 export interface WhatsNewItem {
   group: WhatsNewGroupId;
+  /** What changed, in one plain sentence. */
   text: string;
+  /**
+   * How to use it, when the change needs showing rather than telling. One short
+   * sentence, second person: "Open Settings and pick the card you want."
+   */
+  how?: string;
+  /** A picture for this item, shown on its own page of the brief. */
+  shot?: WhatsNewScreenshot;
 }
 
 export interface WhatsNewScreenshot {
-  /** File name below the plugin's `assets/` folder. Never a URL or an absolute path. */
+  /** File name below `assets/whats-new/`, embedded at build time. Never an absolute path. */
   file: string;
+  /** The same picture captured in the other theme, when there is one. */
+  dark?: string;
   /** Required: an image without alt text is not shown. */
   alt: string;
 }
@@ -59,7 +69,7 @@ export interface WhatsNewRelease {
 
 export const MAX_ITEMS_PER_RELEASE = 5;
 export const MAX_WINDOW_ITEMS = 10;
-export const MAX_SCREENSHOTS = 2;
+export const MAX_SCREENSHOTS = 3;
 
 /* ------------------------------------------------------------------ versions */
 
@@ -175,10 +185,23 @@ export function groupWhatsNewItems(items: readonly WhatsNewItem[]): Array<WhatsN
 }
 
 function entryView(release: WhatsNewRelease, itemBudget: number): WhatsNewEntryView {
-  const items = release.items.slice(0, Math.max(0, Math.min(MAX_ITEMS_PER_RELEASE, itemBudget)));
+  const raw = release.items.slice(0, Math.max(0, Math.min(MAX_ITEMS_PER_RELEASE, itemBudget)));
   const screenshots = (release.screenshots ?? [])
     .filter((shot) => isSafeAssetFile(shot.file) && String(shot.alt ?? "").trim().length > 0)
     .slice(0, MAX_SCREENSHOTS);
+  // An item's own picture shares the same budget — three pictures per update,
+  // not three per surface — and the copy keeps the data file untouched.
+  let shotsLeft = MAX_SCREENSHOTS - screenshots.length;
+  const items = raw.map((item) => {
+    if (!item.shot) return { ...item };
+    const usable = isSafeAssetFile(item.shot.file) && String(item.shot.alt ?? "").trim().length > 0;
+    if (!usable || shotsLeft <= 0) {
+      const { shot: _drop, ...rest } = item;
+      return { ...rest };
+    }
+    shotsLeft -= 1;
+    return { ...item };
+  });
   return {
     release,
     items,
@@ -314,15 +337,23 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
     items: [
       {
         group: "fixed",
-        text: "A Replay trade that carries a commission is imported instead of being left out, with the file's cost recorded and the Signal column setting the exit reason and the entry type. If you imported under 1.1.2, import that file again.",
+        text: "A Replay trade that carries a commission is imported instead of being left out, with the file's cost recorded and the Signal column setting the exit reason and the entry type.",
+        how: "If you imported a Replay file under 1.1.2, import that file again — the trades that were skipped were never saved.",
       },
       {
         group: "added",
         text: "Settings is six cards — you, your journal, new trades, look, copies and advanced — closed until you open one, so a setting sits with the others that change the same thing.",
+        how: "Open Settings → Tradebook. Each card opens the group you came to change, and the value on the right is what it is set to now.",
+        shot: {
+          file: "settings-light.png",
+          dark: "settings-dark.png",
+          alt: "Tradebook settings split into six cards, each showing its current value.",
+        },
       },
       {
         group: "improved",
         text: "Home's calendar shows a neighbouring month's day when it traded, and the week column totals the whole week and numbers it by week of the year.",
+        how: "Open Home. The grey days at the edges keep their result, and the number in the week column is that whole week, named by its week of the year.",
       },
       {
         group: "fixed",
