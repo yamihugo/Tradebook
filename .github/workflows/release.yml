@@ -24,6 +24,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The upgrade gate reads the *published* 1.1.2 source out of this
+          # repository's object store. A shallow clone carries only the tagged
+          # commit, so the gate fails on a missing object — a red run that says
+          # nothing about the candidate. Full history makes the gate mean what
+          # it says.
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
