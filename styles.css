@@ -6252,6 +6252,10 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
    accordion owns the scroll position while it animates, so exclude the whole
    settings page from anchor selection. */
 .tj-settings { overflow-anchor: none; }
+/* The page, not the window, is the width that matters: a settings pane can be
+   narrow inside a wide desktop window, and the drill-down pages are as narrow
+   as the accordion cards. Every responsive row rule below queries this box. */
+.tj-settings { container-type: inline-size; }
 /* Settings — the accordion (six cards, all closed on entry). The card body is
    a grid row so it can animate 0fr → 1fr without JS measuring heights.
    minmax(0, …) is required: a plain 0fr track keeps the content's minimum and
@@ -6410,8 +6414,12 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   /* Grid, not flex: with three real columns the description cannot slide under
      the control, whatever the host's own `.setting-item` rules say. Flex let a
      long sentence and a 190px picker overlap on "Which account a name belongs
-     to" (seen in Obsidian 1.15.1, 2026-12-06). */
-  display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, auto);
+     to" (seen in Obsidian 1.15.1, 2026-12-06).
+     The 140px floor on the text column is the narrowest a column can be before
+     an ordinary word ("wrote", "quarter") is wider than the line and paints
+     over the next column; below 480px the container query at the end of this
+     block stacks the control instead of squeezing the sentence. */
+  display: grid; grid-template-columns: 24px minmax(140px, 1fr) minmax(0, auto);
   align-items: center; column-gap: 12px;
   padding: 12px 10px;
   border: none;
@@ -6420,6 +6428,9 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
 }
 .tj-settings .setting-item.tj-set-opt:hover { background: var(--background-modifier-hover); }
 .tj-set-opt .setting-item-info { min-width: 0; }
+/* A stored path, account name or contract code is one long token with no space
+   to wrap at: let it break instead of painting past the card on a phone. */
+.tj-settings .tj-set-opt .setting-item-description { overflow-wrap: anywhere; }
 /* A selection on a settings line reads right-aligned against a fixed measure, so
    two rows of different label lengths still line their pickers up. */
 .tj-set-opt .setting-item-control { min-width: 190px; justify-self: end; }
@@ -6452,6 +6463,25 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
    toggle never has to re-render the page, and out of the tab order while hidden. */
 .tj-settings .setting-item.tj-set-opt.tj-is-hidden { display: none; }
 .tj-settings .setting-item.tj-set-opt:hover .tj-set-opt-icon { color: var(--interactive-accent); }
+/* Narrow card: the sentence and a 190px picker no longer fit on one line. Keep
+   the icon and text on the first line and give the control its own full-width
+   line, so the picker stays usable and no word is ever painted underneath it.
+   480px leaves the three-column layout above it with a 149px text column — the
+   widest word on these rows is ~60px, so the sentence still wraps normally. */
+@container (max-width: 480px) {
+  .tj-settings .setting-item.tj-set-opt {
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+    row-gap: 10px;
+  }
+  .tj-set-opt .setting-item-control,
+  .tj-set-opt .setting-item-control.tj-mg-dd.is-block {
+    grid-column: 2 / -1;
+    min-width: 0;
+    justify-self: stretch;
+  }
+  .tj-set-opt-icon { margin-top: 1px; }
+}
 
 /* Settings — review tags as chips */
 .tj-set-chiptitle {
@@ -6578,6 +6608,10 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   /* A floor, never a ceiling: the breathing room below is in the text block, so
      a description that wraps grows the row instead of being squeezed. */
   min-height: 74px;
+  /* The host gives every <button> a fixed control height; this one carries a
+     title and a description, so its content must be able to grow it. Without
+     this the narrow layout's second row (the value) sat on top of the words. */
+  height: auto !important;
   padding: 12px 10px;
   font: inherit;
   border: 0;
@@ -6648,6 +6682,49 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
    space back to the name instead of pushing the description onto four lines. */
 @media (max-width: 560px) {
   .tj-set-disclosure-btn { grid-template-columns: 24px minmax(0, 1fr) 118px 16px; }
+}
+/* Phone-width card: 162px of value beside the sentence plus the chevron no
+   longer fits, so the value moves under the text and the chevron keeps the
+   icon's line. Wide panes keep the value on the right where it lines up with
+   the pickers on every other row. */
+@container (max-width: 480px) {
+  .tj-set-disclosure-btn {
+    grid-template-columns: 24px minmax(0, 1fr) 16px;
+    align-items: start;
+    row-gap: 6px;
+  }
+  .tj-set-disclosure-chev { grid-column: 3; grid-row: 1; justify-self: end; }
+  .tj-set-state { grid-column: 2 / -1; grid-row: 2; }
+  .tj-set-disclosure-left { padding-bottom: 0; }
+  .tj-set-disclosure-btn .tj-set-opt-icon { margin-top: 1px; }
+}
+/* Engines without container queries (none in Obsidian 1.7.2+, which is the
+   minimum this plugin declares) still get the stacked rows from the window
+   width rather than the bug. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 600px) {
+    .tj-settings .setting-item.tj-set-opt {
+      grid-template-columns: 24px minmax(0, 1fr);
+      align-items: start;
+      row-gap: 10px;
+    }
+    .tj-set-opt .setting-item-control,
+    .tj-set-opt .setting-item-control.tj-mg-dd.is-block {
+      grid-column: 2 / -1;
+      min-width: 0;
+      justify-self: stretch;
+    }
+    .tj-set-opt-icon { margin-top: 1px; }
+    .tj-set-disclosure-btn {
+      grid-template-columns: 24px minmax(0, 1fr) 16px;
+      align-items: start;
+      row-gap: 6px;
+    }
+    .tj-set-disclosure-chev { grid-column: 3; grid-row: 1; justify-self: end; }
+    .tj-set-state { grid-column: 2 / -1; grid-row: 2; }
+    .tj-set-disclosure-left { padding-bottom: 0; }
+    .tj-set-disclosure-btn .tj-set-opt-icon { margin-top: 1px; }
+  }
 }
 .tj-set-disclosure-chev {
   display: flex;
