@@ -42,6 +42,8 @@ export class SettingsTab extends PluginSettingTab {
   active = "root";
   /** The one open accordion card. Null on entry: every card starts closed. */
   private openCard: SettingsCardId | null = null;
+  /** The live accordion, so a row save can repaint the header values in place. */
+  private accordion: SettingsAccordion | null = null;
   /** The view rendered last, so a refresh can tell a re-render from a page change. */
   private renderedActive: string | null = null;
 
@@ -81,6 +83,7 @@ export class SettingsTab extends PluginSettingTab {
     containerEl.empty();
     containerEl.addClass("tj-settings");
     containerEl.toggleClass("is-root", this.active === "root");
+    this.accordion = null;
     if (this.active === "root") {
       this.renderRoot(containerEl);
     } else {
@@ -102,7 +105,7 @@ export class SettingsTab extends PluginSettingTab {
     });
 
     // Six cards, all closed on entry; the host bar remains the only navigation.
-    new SettingsAccordion(containerEl, settingsCards, this.renderContext(), {
+    this.accordion = new SettingsAccordion(containerEl, settingsCards, this.renderContext(), {
       openId: this.openCard,
       onOpenChange: (id) => {
         this.openCard = (id as SettingsCardId | null) ?? null;
@@ -209,7 +212,12 @@ export class SettingsTab extends PluginSettingTab {
       buildDiagnostics,
       summariseBackup,
     };
-    return { plugin: this.plugin, refresh: () => this.refresh(), deps };
+    return {
+      plugin: this.plugin,
+      refresh: () => this.refresh(),
+      refreshValues: () => this.accordion?.refreshValues(),
+      deps,
+    };
   }
 }
 

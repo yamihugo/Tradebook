@@ -22,6 +22,7 @@ export const newTradesSection: SettingsSection = {
           const n = Number(v);
           ctx.plugin.settings.defaultRisk = Number.isFinite(n) && n >= 0 ? n : 0;
           await ctx.plugin.saveSettings();
+          ctx.refreshValues?.();
         });
       });
 
@@ -62,6 +63,7 @@ function renderDefaultContract(ctx: SettingsRenderContext, containerEl: HTMLElem
     async (v) => {
       s.defaultSymbol = v;
       await ctx.plugin.saveSettings();
+      ctx.refreshValues?.();
     }
   );
 }

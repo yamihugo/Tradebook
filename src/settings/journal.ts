@@ -72,6 +72,7 @@ function renderTimezone(ctx: SettingsRenderContext, containerEl: HTMLElement): v
       ctx.plugin.settings.timeZone = v;
       await ctx.plugin.saveSettings();
       await ctx.plugin.reloadAllViews();
+      ctx.refreshValues?.();
     }
   );
   const detected = detectSystemZone();

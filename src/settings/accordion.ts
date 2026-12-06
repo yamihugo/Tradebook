@@ -212,7 +212,7 @@ export class SettingsAccordion {
   }
 
   /** Keep the right-hand value current on every interaction. */
-  private refreshValues(): void {
+  refreshValues(): void {
     for (const card of this.cards) {
       const entry = this.entries.get(card.id);
       if (!entry) continue;
