@@ -248,3 +248,50 @@ test("'Put my notes back' does not touch accounts or payouts unless you ask", as
   assert.equal(boxes.length, 0, "no snapshot chosen yet, so no options yet");
   assert.equal(modal.restoreSettings, false, "the default is notes only");
 });
+
+test("a restore that stops before the last note says your settings were left alone", async () => {
+  // The box was ticked; the engine only puts settings back when every note was
+  // written. It used to drop that half of the request without a word, so a trader
+  // who asked for settings read "Partly done" as a note problem.
+  const { files, plugin } = harness();
+  const snapshotName = "tradebook-snapshot-2026-12-01-091402Z-a1b2.json";
+  files.set(
+    `${FOLDER}/${snapshotName}`,
+    JSON.stringify(
+      snapshots.buildSnapshot({
+        settings: { tradesFolder: "Tradebook", currency: "EUR", propAccounts: [], payouts: [], deposits: [] },
+        notes: [
+          { path: A, content: "# a\n" },
+          { path: B, content: "# b\n" },
+        ],
+        prints: [],
+        takenAt: "2026-12-01T09:14:02.113Z",
+        pluginVersion: "1.1.3",
+        device: "a1b2",
+        vault: "Test",
+        root: "Tradebook",
+      })
+    )
+  );
+  plugin.settings = { tradesFolder: "Tradebook", currency: "USD" };
+  const realCreate = plugin.app.vault.create;
+  plugin.app.vault.create = async (path, data) => {
+    if (path === B) throw new Error("blocked for the test");
+    return realCreate(path, data);
+  };
+
+  const modal = new screen.SnapshotRestoreModal(plugin);
+  await modal.onOpen();
+  modal.restoreSettings = true;
+  const go = [...modal.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Put my notes back");
+  assert.ok(go, "the restore can be started");
+  go.click();
+  await tick(60);
+
+  const text = modal.contentEl.textContent;
+  assert.match(text, /Partly done/, "one note could not be written");
+  assert.match(text, /Settings/, "the settings half is reported, not dropped");
+  assert.match(text, /Left as they are/, "and it says they were not put back");
+  assert.match(text, /Your settings were not put back/);
+  assert.equal(plugin.settings.currency, "USD", "nothing was written into the live settings");
+});

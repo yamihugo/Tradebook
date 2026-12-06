@@ -1,6 +1,7 @@
 import { Notice, type Setting } from "obsidian";
 import { humanBytes, listSnapshotFiles, snapshotWhenSentence, storedRunSentence } from "../lib/snapshotLibrary";
-import type { SnapshotListStorage } from "../lib/snapshotLibrary";
+import type { SnapshotFile, SnapshotListStorage } from "../lib/snapshotLibrary";
+import { verifySnapshotText } from "../lib/snapshots";
 import type { SettingsRenderContext, SettingsSection } from "./sections";
 import { groupLabel, settingRow } from "./row";
 
@@ -140,6 +141,37 @@ async function paintSnapshotLibrary(ctx: SettingsRenderContext, row: Setting): P
     }
     const latest = files[0];
     const size = latest.bytes ? ` · ${humanBytes(latest.bytes)}` : "";
+    // The row used to name the newest FILE whether or not it could be read, and
+    // the screen behind the button opens the newest copy that verifies. A
+    // damaged newest copy therefore restored an older one in silence, and the
+    // date on this row pointed at a file nobody used.
+    let damaged = false;
+    try {
+      const check = verifySnapshotText(await adapter.read(latest.path));
+      damaged = !check.ok && check.state === "damaged";
+    } catch {
+      // Not downloaded or unreadable: no claim either way. The screen says so.
+    }
+    if (damaged) {
+      let usable: SnapshotFile | undefined;
+      for (const candidate of files.slice(1, 4)) {
+        try {
+          if (verifySnapshotText(await adapter.read(candidate.path)).ok) {
+            usable = candidate;
+            break;
+          }
+        } catch {
+          /* skip: the screen will say what it could open */
+        }
+      }
+      row.setDesc(
+        `Latest: ${snapshotWhenSentence(latest.takenAt)}${size} — but that copy is damaged and cannot be used; ` +
+          (usable
+            ? `the newest copy that can be opened is ${snapshotWhenSentence(usable.takenAt)}.`
+            : "no copy checked here could be opened, and the restore screen lists every one."),
+      );
+      return;
+    }
     row.setDesc(
       `Latest: ${snapshotWhenSentence(latest.takenAt)}${size}. You see every note that changes before anything is written, and one press undoes the restore while the window is open.`
     );
