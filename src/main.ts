@@ -2674,12 +2674,24 @@ export default class TradebookPlugin extends Plugin {
     const files = this.journalMarkdownFiles();
     const notes: BackupNote[] = [];
     for (const f of files) {
+      // An export is the copy a trader keeps off the device, so it may not be
+      // silently incomplete. A note that cannot be read — not downloaded yet, open
+      // in an editor mid-save — stops the export with its name; an empty read is
+      // the same failure, because a blank note here becomes a blank note restored.
+      let content: string;
       try {
-        const content = await this.app.vault.cachedRead(f);
-        notes.push({ path: f.path, content });
+        content = await this.app.vault.cachedRead(f);
       } catch (err) {
-        console.error("[tradebook] could not read a note for backup:", f.path, err);
+        throw new Error(
+          `Backup not written: ${f.path} could not be read (${err instanceof Error ? err.message : String(err)}). Nothing was saved.`,
+        );
       }
+      if (content === "") {
+        throw new Error(
+          `Backup not written: ${f.path} came back empty. Wait for it to finish saving, then save the backup again. Nothing was saved.`,
+        );
+      }
+      notes.push({ path: f.path, content });
     }
     return notes.sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -2702,6 +2714,22 @@ export default class TradebookPlugin extends Plugin {
     if (!(await adapter.exists(folder))) await adapter.mkdir(folder);
     const json = JSON.stringify(payload);
     const written = await writeBackupWithRotation(adapter, folder, json, { keep: BACKUP_RETENTION_DEFAULT });
+    // Read the file that is now under the good name and compare it with what was
+    // meant to be there. The writer proves its temp copy; this proves the copy a
+    // trader will actually take away.
+    let back: string;
+    try {
+      back = await adapter.read(written.path);
+    } catch (err) {
+      throw new Error(
+        `The backup was written but could not be read back (${err instanceof Error ? err.message : String(err)}), so it cannot be trusted. Nothing else was changed.`,
+      );
+    }
+    if (back !== json) {
+      throw new Error(
+        `The backup under ${written.path} does not match what was written, so it was not kept. Nothing else was changed.`,
+      );
+    }
     return { path: written.path, bytes: written.bytes, counts: payload.counts, pruned: written.pruned };
   }
 
@@ -2713,11 +2741,11 @@ export default class TradebookPlugin extends Plugin {
   async applyBackup(
     payload: BackupPayload,
     opts: { restoreNotes: boolean }
-  ): Promise<{ accounts: number; notesRestored: number; notesKept: number; snapshot: string }> {
+  ): Promise<{ accounts: number; notesRestored: number; notesKept: number; notesFailed: string[]; snapshot: string }> {
     // Validate the whole payload before touching anything — not only the file
     // picker's summary, because this method is also callable directly. A damaged
     // notes list must fail here, with settings and the vault still untouched.
-    const notesProblem = backupNotesProblem(payload?.notes);
+    const notesProblem = backupNotesProblem(payload?.notes, { root: this.getTradesFolder() });
     if (notesProblem) throw new Error(notesProblem);
 
     const configDir = this.app.vault.configDir;
@@ -2735,12 +2763,12 @@ export default class TradebookPlugin extends Plugin {
     }
 
     // Replace, do not merge: a restore means "this is what my journal was".
-    this.settings = { ...DEFAULT_SETTINGS, ...payload.settings };
-    this.applyTypePrefs();
-    await this.saveSettings();
-
+    // Settings are replaced LAST, after every note has been written. The old
+    // order replaced them first, so a note that failed to write left the trader
+    // with new settings and half a journal, reported as a success.
     let notesRestored = 0;
     let notesKept = 0;
+    const notesFailed: string[] = [];
     if (opts.restoreNotes) {
       for (const note of payload.notes) {
         const path = normalizePath(note.path);
@@ -2757,16 +2785,26 @@ export default class TradebookPlugin extends Plugin {
           await this.app.vault.create(path, note.content);
           notesRestored++;
         } catch (err) {
-          console.error("[tradebook] could not restore a trade note:", path, err);
+          notesFailed.push(`${path} (${err instanceof Error ? err.message : String(err)})`);
         }
+      }
+      if (notesFailed.length) {
+        throw new Error(
+          `Nothing else was restored: ${notesFailed.length} note${notesFailed.length === 1 ? "" : "s"} could not be written — ` +
+            `${notesFailed.slice(0, 3).join("; ")}${notesFailed.length > 3 ? "; …" : ""}. Your settings were left as they are.`,
+        );
       }
     } else {
       notesKept = payload.notes.length;
     }
 
+    this.settings = { ...DEFAULT_SETTINGS, ...payload.settings };
+    this.applyTypePrefs();
+    await this.saveSettings();
+
     this.clearTradeCache();
     await this.reloadAllViews();
-    return { accounts: (this.settings.propAccounts ?? []).length, notesRestored, notesKept, snapshot };
+    return { accounts: (this.settings.propAccounts ?? []).length, notesRestored, notesKept, notesFailed, snapshot };
   }
 
   /** The plugin's own folder, where `data.json` and the snapshots live. */
