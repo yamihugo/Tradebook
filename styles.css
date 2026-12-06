@@ -6249,6 +6249,113 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   cursor: pointer;
 }
 .tj-set-list .tj-set-item:last-child { border-bottom: none; }
+/* Chrome's scroll anchoring would re-adjust the centring scroll after the rAF
+   run ends (a taller card opening below the viewport is the trigger). The
+   accordion owns the scroll position while it animates, so exclude the whole
+   settings page from anchor selection. */
+.tj-settings { overflow-anchor: none; }
+/* Settings — the accordion (six cards, all closed on entry). The card body is
+   a grid row so it can animate 0fr → 1fr without JS measuring heights.
+   minmax(0, …) is required: a plain 0fr track keeps the content's minimum and
+   the closed card never collapses. */
+.tj-set-acc { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 4px; }
+/* A flex column may shrink its children when the pane is shorter than the list;
+   a settings card must never be squeezed into a sliver. */
+.tj-set-acc > .tj-set-acc-item { flex: 0 0 auto; }
+.tj-set-acc-item {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  background: var(--background-secondary);
+  overflow: hidden;
+}
+.tj-set-acc-item.is-open {
+  border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+  box-shadow: var(--shadow-s);
+}
+.tj-set-acc-head {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 20px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  /* The host styles every <button> with a fixed control height (~30px), which is
+     right for a button and wrong for a header that carries a name, a summary and
+     an icon. Without these two lines the six cards render as 24px slivers with
+     their icons cut off — seen in Obsidian 1.15.1, vault-dev, 2026-12-05. */
+  height: auto !important;
+  min-height: 62px;
+  flex: none;
+  padding: 13px 14px;
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tj-set-acc-head:hover { background: var(--background-modifier-hover) !important; }
+/* The card clips its body (`overflow: hidden`), so a ring outside the header's
+   border box is clipped away — especially on entry, when a closed card is just
+   the header. Paint the ring *inside* the header instead: it stays visible in
+   Chromium and still marks the control, not only the card. */
+.tj-set-acc-head:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -3px;
+}
+.tj-set-acc-ico {
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 9px;
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  color: var(--interactive-accent);
+}
+.tj-set-acc-ico svg { width: 18px; height: 18px; }
+.tj-set-acc-text { min-width: 0; }
+.tj-set-acc-name {
+  display: block;
+  font-size: var(--tj-fs-strong);
+  font-weight: var(--tj-w-medium);
+  color: var(--text-normal);
+}
+.tj-set-acc-desc,
+.tj-set-acc-value {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--tj-fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tj-set-acc-desc { margin-top: 2px; }
+.tj-set-acc-value { text-align: right; }
+.tj-set-acc-chev { text-align: center; color: var(--text-muted); }
+.tj-set-acc-chev-open { display: none; }
+.tj-set-acc-item.is-open .tj-set-acc-chev { color: var(--interactive-accent); }
+.tj-set-acc-item.is-open .tj-set-acc-chev-closed { display: none; }
+.tj-set-acc-item.is-open .tj-set-acc-chev-open { display: inline; }
+.tj-set-acc-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 0fr);
+  transition: grid-template-rows 280ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.tj-set-acc-item.is-open .tj-set-acc-panel { grid-template-rows: minmax(0, 1fr); }
+.tj-set-acc-inner {
+  overflow: hidden;
+  min-height: 0;
+  padding: 2px 14px 14px 60px;
+  visibility: hidden;
+  /* Stay visible for the collapse, then leave the tab order and the a11y
+     tree. A closed panel must not be reachable with the keyboard. */
+  transition: visibility 0s linear 280ms;
+}
+.tj-set-acc-item.is-open .tj-set-acc-inner { visibility: visible; transition-delay: 0s; }
+/* Room at the end so the LAST card can still reach the middle. */
+.tj-set-tail { height: 0; }
+.tj-settings.has-open .tj-set-tail { height: 38vh; }
+@media (prefers-reduced-motion: reduce) {
+  .tj-set-acc-panel { transition: none; }
+  .tj-set-acc-inner { transition: none; }
+}
 .tj-set-item:hover { background: var(--background-modifier-hover); }
 .tj-set-item:focus-visible {
   outline: 2px solid var(--interactive-accent);
@@ -6302,17 +6409,22 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
    instead of stacking two on top of each other. */
 .tj-set-lead { margin-bottom: 0; }
 .tj-settings .setting-item.tj-set-opt {
-  display: flex; align-items: center; gap: 12px;
+  /* Grid, not flex: with three real columns the description cannot slide under
+     the control, whatever the host's own `.setting-item` rules say. Flex let a
+     long sentence and a 190px picker overlap on "Which account a name belongs
+     to" (seen in Obsidian 1.15.1, 2026-12-06). */
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, auto);
+  align-items: center; column-gap: 12px;
   padding: 12px 10px;
   border: none;
   border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
   border-radius: 8px;
 }
 .tj-settings .setting-item.tj-set-opt:hover { background: var(--background-modifier-hover); }
-.tj-set-opt .setting-item-info { flex: 1 1 auto; min-width: 0; }
+.tj-set-opt .setting-item-info { min-width: 0; }
 /* A selection on a settings line reads right-aligned against a fixed measure, so
    two rows of different label lengths still line their pickers up. */
-.tj-set-opt .setting-item-control { flex: 0 0 auto; min-width: 190px; }
+.tj-set-opt .setting-item-control { min-width: 190px; justify-self: end; }
 .tj-set-opt .setting-item-control.tj-mg-dd.is-block { min-width: 190px; }
 /* The picker reads as a control without becoming a box: a persistent hairline
    under the value, a chevron, and a hover that brightens both. Before this it
@@ -6338,6 +6450,9 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   transition: color 140ms ease;
 }
 .tj-set-opt-icon svg { width: 18px; height: 18px; }
+/* A row that only applies while its toggle is on: kept in the DOM so flipping the
+   toggle never has to re-render the page, and out of the tab order while hidden. */
+.tj-settings .setting-item.tj-set-opt.tj-is-hidden { display: none; }
 .tj-settings .setting-item.tj-set-opt:hover .tj-set-opt-icon { color: var(--interactive-accent); }
 
 /* Settings — review tags as chips */
