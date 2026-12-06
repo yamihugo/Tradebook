@@ -6,6 +6,7 @@ import { buildDiagnostics } from "./lib/diagnostics";
 import { openBackupSummary } from "./views/backupRestore";
 import { openSettingsRestore } from "./views/settingsRestore";
 import { openSnapshots } from "./views/snapshotRestore";
+import { RELEASE_NOTES_TITLE } from "./views/whatsNewRender";
 import { summariseBackup } from "./lib/backup";
 import { groupLabel } from "./settings/row";
 import {
@@ -130,12 +131,12 @@ export class SettingsTab extends PluginSettingTab {
     about.createEl("p", { cls: "tj-set-about-msg", text: "Found a bug, or need a hand? Just send me a message." });
     about.createEl("p", { cls: "tj-set-about-sub", text: "And if it's useful to you, a coffee goes a long way." });
 
-    // The quiet Settings surface for What's new, beside the version this card
+    // The quiet Settings surface for the release notes, beside the version this card
     // already shows. The command palette is the second entry point; v1 adds no
     // ribbon icon and no status-bar dot (evidence file).
     const whatsNew = about.createDiv({ cls: "tj-set-about-row tj-set-wn-row" });
     const whatsNewText = whatsNew.createDiv({ cls: "tj-set-about-rowtext" });
-    whatsNewText.createDiv({ cls: "tj-set-about-rowname", text: "What's new" });
+    whatsNewText.createDiv({ cls: "tj-set-about-rowname", text: RELEASE_NOTES_TITLE });
     whatsNewText.createDiv({
       cls: "tj-set-about-rowdesc",
       text: `What changed in Tradebook ${this.plugin.manifest.version}, and in any versions you skipped.`,
