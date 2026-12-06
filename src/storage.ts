@@ -71,7 +71,17 @@ export function inlineArray(values?: string[]): string {
   // A backslash escape, which is what YAML itself specifies inside a double-quoted
   // scalar. Doubling the quote (CSV style) is not YAML: Obsidian's Properties,
   // its tag index and Dataview all refuse the whole frontmatter block.
-  return `[${(values ?? []).map((x) => `"${String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(", ")}]`;
+  // A newline is escaped too: a raw one turns the value into a multi-line scalar,
+  // and the line-based reader that pairs with this writer then reads nothing.
+  return `[${(values ?? [])
+    .map((x) =>
+      `"${String(x)
+        .replace(/\\/g, "\\\\")
+        .replace(/"/g, '\\"')
+        .replace(/\r/g, "\\r")
+        .replace(/\n/g, "\\n")}"`,
+    )
+    .join(", ")}]`;
 }
 
 /** A `number[]` as a YAML inline array, and the reader that pairs with it. The
@@ -389,28 +399,51 @@ function bodySection(content: string, heading: string): string {
     .trim();
 }
 
-/** Parse an inline YAML array like: ["a", "b"] or [] */
+/** Parse an inline YAML array like: ["a", "b"], ['a', 'b'] or [] */
 function parseInlineArray(raw: string): string[] {
-  // Only a double quote delimits a value: an apostrophe is a character, and
-  // treating it as a quote made `[don't chase, breakout]` one tag.
-  // Escapes survive to here because array fields are read with getRaw().
+  // Both quote styles delimit a value. An apostrophe only opens a value when it
+  // starts one: `[don't chase, breakout]` was written by another tool, and
+  // treating that apostrophe as a quote made the whole list one tag. Inside
+  // single quotes YAML's only escape is a doubled apostrophe; inside double
+  // quotes the writer's backslash escapes are read back, including `\n`, which
+  // is how a tag containing a line break survives a save and reload.
   const s = (raw ?? "").trim();
   if (!s.startsWith("[") || !s.endsWith("]")) return [];
   const inner = s.slice(1, -1);
   if (!inner.trim()) return [];
-  // Split on commas that are not inside quotes: a tag may itself contain one
-  // ("failed breakout, chased"), and splitting on every comma turned it into two
-  // tags on the next reload. A backslash escapes a quote inside a value.
   const out: string[] = [];
   let cur = "";
-  let quoted = false;
+  let quote: '"' | "'" | null = null;
   for (let i = 0; i < inner.length; i++) {
     const ch = inner[i];
-    if (quoted) {
-      // The writer escapes both characters YAML needs escaped: `\\` for a
-      // backslash and `\"` for a quote. Unescaping only the quote made every save
-      // double a backslash again — a tag like C:\trade\x grew on each edit.
-      // `""` is tolerated so a note written by the brief CSV-style build still reads.
+    if (quote === null) {
+      if ((ch === '"' || ch === "'") && cur.trim() === "") {
+        quote = ch;
+        cur = "";
+        continue;
+      }
+      if (ch === ",") {
+        out.push(cur);
+        cur = "";
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (quote === '"') {
+      // The writer escapes what YAML needs escaped: `\\` for a backslash, `\"`
+      // for a quote, `\n` and `\r` for a line break. `""` is tolerated so a note
+      // written by the brief CSV-style build still reads.
+      if (ch === "\\" && inner[i + 1] === "n") {
+        cur += "\n";
+        i++;
+        continue;
+      }
+      if (ch === "\\" && inner[i + 1] === "r") {
+        cur += "\r";
+        i++;
+        continue;
+      }
       if (ch === "\\" && (inner[i + 1] === '"' || inner[i + 1] === "\\")) {
         cur += inner[i + 1];
         i++;
@@ -422,34 +455,26 @@ function parseInlineArray(raw: string): string[] {
         continue;
       }
       if (ch === '"') {
-        quoted = false;
+        quote = null;
         continue;
       }
       cur += ch;
       continue;
     }
-    if (ch === '"') {
-      quoted = true;
+    // Single-quoted YAML: the only escape is a doubled apostrophe.
+    if (ch === "'" && inner[i + 1] === "'") {
+      cur += "'";
+      i++;
       continue;
     }
-    if (ch === ",") {
-      out.push(cur);
-      cur = "";
+    if (ch === "'") {
+      quote = null;
       continue;
     }
     cur += ch;
   }
   out.push(cur);
-  return out
-    .map((x) => {
-      const token = x.trim();
-      // 1.1.2 stripped a surrounding quote of either kind. Single-quoted arrays
-      // are valid YAML that other tools write, so `['a','b']` must not come back as
-      // "'a'","'b'" and then be saved with the quotes as part of the tag.
-      const single = /^'([\s\S]*)'$/.exec(token);
-      return single ? single[1].replace(/''/g, "'") : token;
-    })
-    .filter((x) => x.length > 0);
+  return out.map((x) => x.trim()).filter((x) => x.length > 0);
 }
 
 /**
@@ -1028,20 +1053,23 @@ export async function renameTradeStrategy(app: App, file: TFile, from: string, t
  */
 /** The array-line rule, as text → text, so it can share one write with other edits. */
 function writeArrayLines(content: string, fields: Record<string, string[]>): string {
-  const entries = Object.entries(fields).map(([key, values]) => [key, inlineArray(values)] as const);
-  {
-    let out = content;
-    for (const [key, raw] of entries) {
-      const re = new RegExp(`^(${key}:[ \\t]*).*$`, "m");
-      if (re.test(out)) {
-        out = out.replace(re, (_line, prefix: string) => prefix + raw);
-      } else {
-        const fm = out.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-        if (fm) out = out.replace(fm[0], () => fm[0].replace(/\n---\s*$/, () => `\n${key}: ${raw}\n---`));
-      }
-    }
-    return out;
+  // Scoped to the header on purpose. The previous version matched the first
+  // `key:` line anywhere in the file: a body line such as `setups: ...` was
+  // rewritten, and the field itself was never written. A list Obsidian's
+  // Properties pane writes as a block (`key:` then `  - item` lines) is consumed
+  // whole — replacing only the key line left the items behind as invalid YAML.
+  const fm = /^---(\r?\n)([\s\S]*?)\r?\n---/.exec(content);
+  if (!fm) return content;
+  const eol = fm[1];
+  let block = fm[2];
+  for (const [key, values] of Object.entries(fields)) {
+    const raw = inlineArray(values);
+    const k = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const at = new RegExp(`^${k}:[ \t]*[^\r\n]*(?:\r?\n[ \t]+-[^\r\n]*)*`, "m");
+    if (at.test(block)) block = block.replace(at, () => `${key}: ${raw}`);
+    else block = `${block}${eol}${key}: ${raw}`;
   }
+  return content.replace(fm[0], () => `---${eol}${block}${eol}---`);
 }
 
 /** Rewrite `string[]` frontmatter fields as inline YAML arrays, in one write. */
