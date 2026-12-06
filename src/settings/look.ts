@@ -1,6 +1,6 @@
 import { Notice } from "obsidian";
 import type { SettingsSection } from "./sections";
-import { groupLabel, settingRow } from "./row";
+import { groupLabel, select, settingRow } from "./row";
 
 /** Appearance: animations, privacy mode, the calendar, and the view reset. */
 export const lookSection: SettingsSection = {
@@ -8,7 +8,7 @@ export const lookSection: SettingsSection = {
   card: "look",
   icon: "palette",
   title: "Appearance",
-  summary: () => "Animations, privacy mode and the calendar.",
+  summary: () => "How it looks, and how it opens.",
   value: () => "",
   rows(ctx, containerEl) {
     groupLabel(containerEl, "Visuals");
@@ -28,6 +28,24 @@ export const lookSection: SettingsSection = {
           await ctx.plugin.reloadAllViews();
         });
       });
+    groupLabel(containerEl, "Opening");
+    settingRow(containerEl, "play", "Open Home on startup", "Open Home when the plugin loads.")
+      .addToggle((tg) => {
+        tg.setValue(ctx.plugin.settings.openHomeOnStartup === true).onChange(async (v) => {
+          ctx.plugin.settings.openHomeOnStartup = v;
+          await ctx.plugin.saveSettings();
+        });
+      });
+    select(
+      settingRow(containerEl, "panels-top-left", "Open pages in", "Replace the tab you are in, or open a new one."),
+      [{ id: "replace", label: "This tab" }, { id: "new", label: "A new tab" }],
+      ctx.plugin.settings.tabBehavior || "replace",
+      async (v) => {
+        ctx.plugin.settings.tabBehavior = v as "replace" | "new";
+        await ctx.plugin.saveSettings();
+      }
+    );
+
     groupLabel(containerEl, "Calendar");
     settingRow(containerEl, "calendar", "Show weekends", "Off keeps Monday–Friday. On adds Saturday and Sunday to the calendar.")
       .addToggle((tg) => {
@@ -42,8 +60,8 @@ export const lookSection: SettingsSection = {
     settingRow(
       containerEl,
       "rotate-ccw",
-      "Reset view & appearance",
-      "Restores only your view and appearance preferences — Home layout, columns, formatting, sidebar, animations, privacy and new-trade defaults. Your trades, accounts, time zone, import zone and journal folder are left untouched."
+      "Reset view settings",
+      "Puts back the defaults for how the app looks and opens: Home layout, columns, sidebar, animations, privacy, weekends, dates, times, week start, start page, tab behaviour and the new-trade defaults. Your trades, accounts, both time zones and your journal folder are not touched."
     ).addButton((b) =>
       b.setButtonText("Reset")
         .setWarning()
