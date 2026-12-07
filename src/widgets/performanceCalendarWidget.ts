@@ -155,9 +155,14 @@ export class PerformanceCalendarWidget {
     // Weekday headers + "WEEK" column, on their own compact row. Weekends are
     // hidden unless the trader asked for them.
     const cols = this.opts.showWeekends === true ? 7 : 5;
-    const order = this.opts.weekStart === "sunday"
-      ? ["SUN", ...WEEKDAYS.slice(0, 6)]
-      : WEEKDAYS;
+    // With weekends hidden the grid has five columns, so the week it draws is
+    // Monday–Friday whatever "week starts on" says. A Sunday-start order under
+    // five columns still advanced seven days per row, so Friday was never drawn
+    // and a whole trading day's P&L vanished from the week total.
+    const order =
+      this.opts.showWeekends === true && this.opts.weekStart === "sunday"
+        ? ["SUN", ...WEEKDAYS.slice(0, 6)]
+        : WEEKDAYS;
     if (this.wdRowEl) {
       this.wdRowEl.empty();
       for (const wd of order.slice(0, cols)) this.wdRowEl.createDiv({ cls: "tj-pcal-wd", text: wd });

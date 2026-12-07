@@ -84,6 +84,13 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   note no longer says one day while its own timestamp says another.
 - The calendar no longer shows "-1", "0" or "32" in the cells that belong to the neighbouring
   month.
+- Home: with weekends hidden, a week that starts on Sunday no longer loses its Friday — the day is
+  drawn with its result, and the week column counts it.
+- Replay import: a trade whose reported Net sits one cent away from the journal's arithmetic is
+  imported instead of held. That gap comes from rounding a sub-cent tick (ZN, ZF, ZT), not from a
+  wrong trade; a real mismatch is still held.
+- Import: a renamed file dropped into a batch that also holds a readable file is named in the
+  preview, instead of silently contributing nothing.
 - Light mode reaches the trade modal and the confirm dialogs. They mount outside the app shell,
   so they were still painted with the dark palette's greys on a white panel.
 - A new account with no ratio yet reads a dash for profit factor on its card and on its page,

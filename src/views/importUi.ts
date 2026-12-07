@@ -829,6 +829,20 @@ class ImportCsvModal extends Modal {
     const anonymousReplay = results.some(
       (entry) => (entry.result as TradingViewReplayParseResult).needsSymbol === true,
     );
+    if (anonymousReplay) {
+      const anonymous = results
+        .filter((entry) => (entry.result as TradingViewReplayParseResult).needsSymbol === true)
+        .map((entry) => entry.name);
+      if (anonymous.length) {
+        // A batch with no readable file showed the contract picker; with one good
+        // file beside them, the renamed ones were dropped with no words at all —
+        // the silent drop this release set out to remove.
+        combined.warnings.push(
+          `${anonymous.length} file${anonymous.length === 1 ? "" : "s"} not imported: ${anonymous.join(", ")} — ` +
+            `the name carries no market. Open ${anonymous.length === 1 ? "it" : "each"} on its own to choose the contract.`,
+        );
+      }
+    }
     if (anonymousReplay && !combined.trades.length) {
       this.renderReplaySymbolPicker(body);
       return;

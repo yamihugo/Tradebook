@@ -203,3 +203,28 @@ test("records the file commission through trade-note serialization", () => {
   assert.equal(roundTrip.pnl, 50);
   assert.equal(netPnl(roundTrip), 46);
 });
+
+test("a one-cent rounding gap on a sub-cent tick is imported, not held", () => {
+  // ZN ticks 15.625 dollars, so 3 ticks is 46.875 gross. The journal rounds that
+  // to 46.88 before subtracting commission; TradingView rounds once, so a valid
+  // trade states 45.63 where the journal expects 45.64. It was held for review.
+  const text = csv([
+    row(1, "Entry long", "2026-05-01 09:30:00", "110.000000", "1", "0", "0.62"),
+    row(1, "Exit long", "2026-05-01 09:35:00", "110.046875", "1", "45.63", "0.62"),
+  ]);
+  const parsed = parseTradingViewReplayCsv(text, "Replay_Trading_CBOT_ZN1!_2026-05-01_abcde.csv", zones);
+  assert.equal(parsed.heldForReview, 0, "a valid ZN trade is not held over one cent");
+  assert.equal(parsed.trades.length, 1);
+  assert.equal(parsed.trades[0].pnl, 46.88);
+  assert.equal(parsed.trades[0].commission, 1.24);
+});
+
+test("a real net mismatch is still held", () => {
+  const text = csv([
+    row(1, "Entry long", "2026-05-01 09:30:00", "110.000000", "1", "0", "0.62"),
+    row(1, "Exit long", "2026-05-01 09:35:00", "110.046875", "1", "40.00", "0.62"),
+  ]);
+  const parsed = parseTradingViewReplayCsv(text, "Replay_Trading_CBOT_ZN1!_2026-05-01_abcde.csv", zones);
+  assert.equal(parsed.trades.length, 0);
+  assert.equal(parsed.heldForReview, 1);
+});
