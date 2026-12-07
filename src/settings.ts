@@ -6,6 +6,7 @@ import { buildDiagnostics } from "./lib/diagnostics";
 import { openBackupSummary } from "./views/backupRestore";
 import { openSettingsRestore } from "./views/settingsRestore";
 import { openSnapshots } from "./views/snapshotRestore";
+import { openWhatsNewModal } from "./views/whatsNewModal";
 import { RELEASE_NOTES_TITLE } from "./views/whatsNewRender";
 import { summariseBackup } from "./lib/backup";
 import { groupLabel } from "./settings/row";
@@ -209,6 +210,7 @@ export class SettingsTab extends PluginSettingTab {
       openBackupSummary,
       openSettingsRestore,
       openSnapshots,
+      openWhatsNewModal,
       buildDiagnostics,
       summariseBackup,
     };

@@ -8,10 +8,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 
 ### Added
 
-- What's new: an update can now tell you what changed without leaving Obsidian. The notes for the
-  version you are running sit in Settings → About and in the command palette, and an update that
-  changes a result you may already have imported opens them once by itself. Every other update
-  stays quiet and waits in those two places.
+- Update Notes: every update now opens a page that says what changed, over the vault, once. It stays
+  reachable in Settings → Advanced and in the command palette, and an update that changes a result
+  you may already have imported opens it by itself — this one does, because 1.1.2 skipped Replay
+  trades that carried a commission.
 - If you skipped several versions, the older release notes sit behind one "Previous versions" line
   instead of being left out.
 
@@ -37,6 +37,11 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   the account of the same name, so the screen was a repair for a problem most traders never meet.
 - Copies: the two blocks of explanation are two sentences now — a snapshot dies with the vault, a backup
   file is the copy you keep elsewhere and it carries no chart images.
+- Copies: the journal now keeps a snapshot of itself inside the vault — one a day, taken when Obsidian
+  opens, and one before an update replaces the settings file. Up to 7 daily, 4 weekly and 6 monthly
+  are kept inside a size budget, and the two newest are never deleted.
+- The actions that remove or replace something ask in the plugin's own window, with the safe choice
+  first and focused and Escape cancelling, instead of the system's own confirm box.
 
 ### Fixed
 
@@ -63,13 +68,12 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Streaks and tilt: a decision copied to several accounts counts once, not once per account.
 - Accounts: the tag badge keeps its contrast in light mode.
 - R shows on every trade that has a risk, in the same place and the same shape everywhere: no
-  markers, no messages, one look. The ledger and every average keep counting only stops a trade
-  records.
-- R is measured only against a risk the trade recorded. A stop supplied by the risk rule keeps
-  its place in the Risk row, labelled "Risk (assumed)", but R and R (MAX) read a dash instead
-  of a ratio built on it.
+  markers, no messages, one look. A stop that came from the risk rule keeps its place in the Risk
+  row, labelled "Risk (assumed)", and the ratio is still shown. The ledger and every average keep
+  counting only stops a trade records.
 - The account card and Home read one financial population, so the same journal no longer shows
-  two different Net, win rate or profit factor figures. A duplicated note counts once everywhere.
+  two different Net, win rate or profit factor figures. A decision copied to several accounts
+  counts once as a decision, and each account's own money still adds up in the total.
 - A trade closed in part counts the money it realized, on every surface, instead of being left
   out of Net while it sits in the table.
 - "Why did I close?" offers short answers — Stop hit, Target hit, Breakeven, Trailing stop, Thesis
@@ -126,6 +130,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   file that was read perfectly well.
 - Print queue: "Clear previous days" can no longer delete a print that a trade note still
   references, even when the print-group sidecars are missing (as they are after a restore).
+- Snapshots: the check no longer adds the journal folder twice, so images that were in the vault are
+  no longer reported as missing.
+- Snapshots: an older copy that named a print without its folder finds the file when one file has
+  that name, instead of saying the image is gone.
 - Startup: a settings file that cannot be read no longer stops the journal from opening. It starts
   from defaults, keeps the damaged file beside it and says where, so the accounts can be recovered
   from it instead of from an error message.

@@ -115,6 +115,9 @@ If you use a platform not listed above and can share an **anonymized export samp
 - **A snapshot that fails its own check is refused.** Each one carries a checksum, a byte count, a note count and a character total over what it wrote. A file that does not verify is refused rather than restored, and a snapshot written before 1.1.3 has no check block — it is listed, but it cannot be restored.
 - **Restoring is per note, and it keeps what it replaces.** The note is written back from the snapshot, and the version it replaced is kept beside it as a pre-restore record, so a restore is not a one-way door.
 - **A backup file is the copy you keep elsewhere.** It carries settings and notes for moving a journal to another vault or device; the chart images stay where they are.
+- **A snapshot is taken when Obsidian opens, at most once a day.** A session left running for days takes no further snapshot until it is reopened.
+- **An export refuses rather than guesses.** If a note cannot be read, or comes back empty, nothing is written and the note is named; the file that is kept is read back first.
+- **The backup-file restore checks every path** — inside the journal folder, no duplicates, never the reserved `_tradebook` folder — and writes notes before settings, so a note that cannot be written leaves your settings as they were.
 
 ## Manual executions and review
 

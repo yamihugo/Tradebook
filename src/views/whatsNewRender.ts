@@ -152,27 +152,6 @@ function readableDate(iso: string): string {
   return `${Number(m[3])} ${month} ${m[1]}`;
 }
 
-/** A picture on the cover, at a size where the change is actually visible. */
-async function renderCoverShot(host: HTMLElement, shot: WhatsNewScreenshot, opts: WhatsNewRenderOptions): Promise<void> {
-  const darkTheme =
-    typeof document !== "undefined" && Boolean(document.body?.classList?.contains("theme-dark"));
-  const wanted = darkTheme && shot.dark ? shot.dark : shot.file;
-  let src = "";
-  try {
-    src = (await opts.resolveScreenshot(wanted)) ?? "";
-  } catch {
-    src = "";
-  }
-  if (!src) {
-    host.remove();
-    return;
-  }
-  const figure = host.createEl("figure", { cls: shot.logo ? "tj-wn-cover-shot is-logo" : "tj-wn-cover-shot" });
-  const image = figure.createEl("img", { attr: { src, alt: shot.alt } });
-  image.setAttribute("draggable", "false");
-  image.addEventListener("error", () => figure.remove());
-  if (shot.caption) figure.createEl("figcaption", { cls: "tj-wn-cover-cap", text: shot.caption });
-}
 
 /** A brand mark: tiny, themed, and silent when the file is missing. */
 async function renderMark(host: HTMLElement, shot: WhatsNewScreenshot, opts: WhatsNewRenderOptions): Promise<void> {
