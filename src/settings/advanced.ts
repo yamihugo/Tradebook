@@ -4,6 +4,7 @@ import { MISTAKE_GROUPS, PSYCHOLOGY_TAGS, libraryFor, reviewOptions } from "../l
 import { CORE_INSTRUMENTS, CORE_SYMBOLS, contractLabel, futuresSpec } from "../futures";
 import type { RiskRule } from "../lib/risk";
 import type { SettingsRenderContext, SettingsSection } from "./sections";
+import { RELEASE_NOTES_TITLE } from "../views/whatsNewRender";
 import { groupLabel, settingRow } from "./row";
 import { confirmAction } from "../lib/confirm";
 
@@ -336,7 +337,7 @@ export const advancedSection: SettingsSection = {
   card: "advanced",
   icon: "wrench",
   title: "Advanced",
-  summary: () => "When something looks wrong: rename notes, re-read the journal, send a report.",
+  summary: () => "When something looks wrong, and what changed in this version.",
   value: () => "",
   rows(ctx, containerEl) {
     groupLabel(containerEl, "Repair");
@@ -379,6 +380,20 @@ export const advancedSection: SettingsSection = {
           b.setButtonText("Re-read");
           b.setDisabled(false);
         }
+      })
+    );
+
+    groupLabel(containerEl, "About");
+    // The page the update opens by itself. It stays reachable here — the command
+    // palette carries the same name — so "read what changed" is never a one-shot.
+    settingRow(
+      containerEl,
+      "book-open",
+      RELEASE_NOTES_TITLE,
+      "What changed in the version you are running. Every update opens it once; after that it waits here."
+    ).addButton((b) =>
+      b.setButtonText("Open").onClick(() => {
+        ctx.deps.openWhatsNewModal(ctx.plugin, { manual: true });
       })
     );
 

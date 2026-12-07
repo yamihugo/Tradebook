@@ -31,6 +31,7 @@ If you're new to Obsidian, a vault is simply the folder where it keeps your note
 - Use Home to explore your recorded results: period filters, Net Trading P&L, an equity curve, a performance calendar and breakdowns by strategy, session, symbol and day. It also includes a Trading Score.
 - Model copy trades with a leader, followers, a ratio and a start date, then match a follower's actual fills against the generated records.
 - Keep a daily snapshot of the journal inside the vault, and walk one note back to an earlier version without losing the note you replaced. When you need a copy outside the vault, save a backup file instead.
+- Read what changed after an update: the Update Notes page opens once per release, and stays in Settings → Advanced.
 
 The sections below explain the parts that need a little more care, especially imports, reviews and costs.
 

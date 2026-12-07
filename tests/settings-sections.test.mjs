@@ -236,7 +236,7 @@ test("the six section cards are there, in the order the redesign names them", ()
 test("the six sections render the same rows the eight pages render today", async () => {
   const p = plugin();
   const ctx = context(p);
-  const expected = { you: 4, journal: 4, newTrades: 3, look: 6, copies: 4, advanced: 4 };
+  const expected = { you: 4, journal: 4, newTrades: 3, look: 6, copies: 4, advanced: 5 };
   const counts = {};
   for (const card of settingsCards) {
     const host = document.createElement("div");
@@ -249,7 +249,7 @@ test("the six sections render the same rows the eight pages render today", async
   }
   assert.deepEqual(counts, expected, "every card owns its rows");
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  assert.equal(total, 25, "the moves and merges account for every row: 27 before, two removed as dead controls");
+  assert.equal(total, 26, "the moves and merges account for every row, plus the Update Notes row");
 });
 
 test("the home shows the six cards, and every page still draws the rows it drew before", async () => {
@@ -280,10 +280,10 @@ test("the home shows the six cards, and every page still draws the rows it drew 
     review: 1,
     imports: 0,
     backup: 4,
-    advanced: 3,
+    advanced: 4,
   });
   const total = Object.values(rowCounts).reduce((sum, n) => sum + n, 0);
-  assert.equal(total, 25, "the page render draws every row that is left");
+  assert.equal(total, 26, "the page render draws every row that is left");
 
   tab.containerEl.remove();
   dom.window.close();
@@ -405,4 +405,21 @@ test("the option-row layout keeps the floors that stop a control painting over i
   assert.match(narrow, /grid-column:\s*2 \/ -1/, "below the row minimum the control takes its own line");
   const panel = css.match(/\.tj-set-disclosure-panel \{[^}]*\}/s)?.[0] ?? "";
   assert.match(panel, /container-type:\s*inline-size/, "a row inside a tool panel measures the panel, not the page");
+});
+
+test("Advanced carries the Update Notes row, so the page is never one-shot", async () => {
+  const p = plugin();
+  const tab = new SettingsTab({}, p);
+  tab.active = "advanced";
+  tab.display();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const row = [...tab.containerEl.querySelectorAll(".setting-item")].find(
+    (item) => item.querySelector(".setting-item-name")?.textContent === "Update Notes",
+  );
+  assert.ok(row, "the row is on the Advanced page");
+  assert.equal(row.querySelector("button")?.textContent, "Open");
+  assert.match(row.querySelector(".setting-item-description")?.textContent ?? "", /Every update opens it once/);
+
+  tab.containerEl.remove();
 });

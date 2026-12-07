@@ -3,6 +3,7 @@ import type { openRenamePreview } from "../views/renamePreview";
 import type { openBackupSummary } from "../views/backupRestore";
 import type { openSettingsRestore } from "../views/settingsRestore";
 import type { openSnapshots } from "../views/snapshotRestore";
+import type { openWhatsNewModal } from "../views/whatsNewModal";
 import type { buildDiagnostics } from "../lib/diagnostics";
 import type { summariseBackup } from "../lib/backup";
 import { generalSection } from "./you";
@@ -39,6 +40,7 @@ export interface SettingsDeps {
   openBackupSummary: typeof openBackupSummary;
   openSettingsRestore: typeof openSettingsRestore;
   openSnapshots: typeof openSnapshots;
+  openWhatsNewModal: typeof openWhatsNewModal;
   buildDiagnostics: typeof buildDiagnostics;
   summariseBackup: typeof summariseBackup;
 }

@@ -9,6 +9,7 @@ data.json.bak*
 # Private working docs and dev material — never published
 /AGENTS.md
 /docs/*
+!/docs/UI-CONVENTIONS.md
 !/docs/archive/
 /docs/archive/*
 !/docs/archive/PHASE-5-REMAINING.md

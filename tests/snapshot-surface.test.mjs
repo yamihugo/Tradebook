@@ -484,7 +484,7 @@ test("copies and repairs live on different pages", async () => {
   dom.window.document.body.appendChild(advanced.containerEl);
   advanced.display();
   const advancedGroups = [...advanced.containerEl.querySelectorAll(".tj-set-group")].map((el) => el.textContent);
-  assert.deepEqual(advancedGroups, ["Repair", "Diagnostics"], "nothing about copies here");
+  assert.deepEqual(advancedGroups, ["Repair", "About", "Diagnostics"], "nothing about copies here");
   const advancedText = advanced.containerEl.textContent;
   assert.doesNotMatch(advancedText, /Restore from a snapshot/, "the restore is not on this page");
 
