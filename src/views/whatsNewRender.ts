@@ -70,10 +70,7 @@ export function renderWhatsNew(
   let index = 0;
 
   const stage = host.createDiv({ cls: "tj-wn-stage" });
-  // The intro's agenda needs the page list, which is built after it; the ref is
-  // filled once the pages exist and the rows read it on click.
-  const navRef = { goTo: (_: number): void => undefined };
-  const pages: HTMLElement[] = [renderIntro(stage, view, current, shown, opts, navRef)];
+  const pages: HTMLElement[] = [renderIntro(stage, view, current, shown, opts)];
   for (const item of shown) pages.push(renderItem(stage, item, opts, current.release.version));
   if (tail.length) pages.push(renderRest(stage, tail, current.release.version));
 
@@ -90,8 +87,6 @@ export function renderWhatsNew(
   }
 
   const nav = foot.createDiv({ cls: "tj-wn-nav" });
-  const back = nav.createEl("button", { cls: "tj-wn-back", attr: { type: "button" }, text: "Back" });
-  back.addEventListener("click", () => goTo(index - 1));
   const primary = nav.createEl("button", { cls: "tj-wn-primary mod-cta", attr: { type: "button" } });
   const primaryLabel = primary.createSpan({ cls: "tj-wn-primary-label" });
   primary.addEventListener("click", () => (index === count - 1 ? opts.onClose() : goTo(index + 1)));
@@ -113,8 +108,8 @@ export function renderWhatsNew(
       dot.setAttribute("aria-selected", i === target ? "true" : "false");
     });
     const last = target === count - 1;
-    primaryLabel.setText(last ? "Got it" : "Next");
-    back.toggleClass("is-hidden", target === 0);
+    primaryLabel.setText(last ? "Done" : "Next");
+    primary.toggleClass("is-last", last);
     const heading = pages[target]?.querySelector?.("h2, h3") as HTMLElement | null;
     if (heading && typeof heading.focus === "function") {
       heading.setAttribute("tabindex", "-1");
@@ -122,7 +117,6 @@ export function renderWhatsNew(
     }
   }
 
-  navRef.goTo = goTo;
   goTo(0);
   return { go: (delta) => goTo(index + delta), goTo, page: () => index, count, primary };
 }
@@ -212,18 +206,18 @@ function renderIntro(
   view: WhatsNewView,
   current: WhatsNewEntryView,
   points: WhatsNewItem[],
-  opts: WhatsNewRenderOptions,
-  nav: { goTo: (index: number) => void }
+  opts: WhatsNewRenderOptions
 ): HTMLElement {
+  // The cover is an introduction, and nothing else: no pictures, no rows to
+  // click. Big words, the date, what changed. The pictures live on the pages
+  // that explain them, where they have the room to be read.
   const page = stage.createDiv({ cls: "tj-wn-page tj-wn-intro" });
-  // Two columns: the words on the left, the real pictures on the right. The
-  // pictures are what make a cover worth looking at, and they prove the claim.
-  const grid = page.createDiv({ cls: "tj-wn-intro-grid" });
-  const left = grid.createDiv({ cls: "tj-wn-intro-left" });
+  const wrap = page.createDiv({ cls: "tj-wn-intro-inner" });
+  const left = wrap.createDiv({ cls: "tj-wn-intro-left" });
+  const right = wrap.createDiv({ cls: "tj-wn-intro-right" });
 
   const hero = left.createDiv({ cls: "tj-wn-hero" });
   const eyebrow = hero.createDiv({ cls: "tj-wn-eyebrow" });
-  eyebrow.createSpan({ cls: "tj-wn-eyebrow-mark", attr: { "aria-hidden": "true" } });
   eyebrow.createSpan({ text: "Tradebook" });
   hero.createEl("h2", { cls: "tj-wn-title", text: `Tradebook ${current.release.version}` });
   const meta = readableDate(current.release.date ?? "");
@@ -236,36 +230,17 @@ function renderIntro(
   });
 
   if (points.length) {
-    const inThis = introBody.createDiv({ cls: "tj-wn-points" });
-    inThis.createDiv({ cls: "tj-wn-points-label", text: "In this update" });
+    const inThis = right.createDiv({ cls: "tj-wn-points" });
+    inThis.createDiv({ cls: "tj-wn-points-label", text: "What changed" });
     const rows = inThis.createDiv({ cls: "tj-wn-points-rows" });
     points.forEach((item, i) => {
-      const row = rows.createEl("button", {
-        cls: `tj-wn-points-row ${GROUP_CLASS[item.group] ?? ""}`.trim(),
-        attr: { type: "button" },
-      });
+      const row = rows.createDiv({ cls: "tj-wn-points-row" });
       row.createSpan({ cls: "tj-wn-points-num", text: String(i + 1), attr: { "aria-hidden": "true" } });
-      const body = row.createSpan({ cls: "tj-wn-points-body" });
-      body.createSpan({ cls: "tj-wn-points-text", text: item.text });
-      row.addEventListener("click", () => nav.goTo(i + 1));
+      row.createSpan({ cls: "tj-wn-points-text", text: item.text });
     });
   }
 
-  const shots = points
-    .map((item) => item.shot)
-    .filter((shot): shot is WhatsNewScreenshot => Boolean(shot))
-    // Screenshots first: a logo is a label, not evidence of a change.
-    .sort((a, b) => Number(Boolean(a.logo)) - Number(Boolean(b.logo)));
-  if (shots.length) {
-    const gallery = grid.createDiv({ cls: `tj-wn-cover-gallery is-${Math.min(shots.length, 2)}` });
-    for (const shot of shots.slice(0, 2)) void renderCoverShot(gallery, shot, opts);
-  } else {
-    page.addClass("is-single");
-  }
-
   if (view.previous.length) {
-    // Pinned to the floor of the left column, so the words sit under the date
-    // and the card has no hollow middle.
     const older = left.createEl("details", { cls: "tj-wn-previous" });
     older.createEl("summary", {
       text: view.previous.length === 1 ? "Previous version" : `Previous versions (${view.previous.length})`,
@@ -366,5 +341,4 @@ async function renderScreenshot(
   }
   const image = figure.createEl("img", { attr: { src, alt: shot.alt } });
   image.addEventListener("error", () => figure.remove());
-  figure.createEl("figcaption", { text: shot.alt });
 }
