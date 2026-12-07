@@ -69,15 +69,17 @@ export function renderWhatsNew(
   // that names the thing the change is about.
   const shown = entries.filter((item) => Boolean(item.shot || item.mark));
   const rest = entries.filter((item) => !item.shot && !item.mark);
-  const count = shown.length + 1;
+  const tail = current.release.minor ?? [];
+  const count = shown.length + 1 + (tail.length ? 1 : 0);
   let index = 0;
 
   const stage = host.createDiv({ cls: "tj-wn-stage" });
   // The intro's agenda needs the page list, which is built after it; the ref is
   // filled once the pages exist and the rows read it on click.
   const navRef = { goTo: (_: number): void => undefined };
-  const pages: HTMLElement[] = [renderIntro(stage, view, current, entries, rest, opts, navRef)];
+  const pages: HTMLElement[] = [renderIntro(stage, view, current, shown, opts, navRef)];
   for (const item of shown) pages.push(renderItem(stage, item, opts, current.release.version));
+  if (tail.length) pages.push(renderRest(stage, tail, current.release.version));
 
   const foot = host.createDiv({ cls: "tj-wn-foot" });
   const dots = foot.createDiv({ cls: "tj-wn-dots", attr: { role: "tablist", "aria-label": "Pages" } });
@@ -129,6 +131,37 @@ export function renderWhatsNew(
   return { go: (delta) => goTo(index + delta), goTo, page: () => index, count, primary };
 }
 
+/**
+ * The closing page: everything else the update touched, one plain line each.
+ * It exists so the whole release is named without giving a minor fix a slide.
+ */
+function renderRest(stage: HTMLElement, lines: string[], version: string): HTMLElement {
+  const page = stage.createDiv({ cls: "tj-wn-page tj-wn-rest" });
+  const head = page.createDiv({ cls: "tj-wn-rest-head" });
+  head.createEl("h3", { cls: "tj-wn-rest-title", text: `The rest of ${version}` });
+  head.createDiv({
+    cls: "tj-wn-rest-sub",
+    text: "Smaller fixes and touches, none of them something you have to do.",
+  });
+  const list = page.createDiv({ cls: "tj-wn-rest-list" });
+  for (const line of lines) {
+    const row = list.createDiv({ cls: "tj-wn-rest-row" });
+    row.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
+    row.createSpan({ cls: "tj-wn-rest-text", text: line });
+  }
+  return page;
+}
+
+/** "2026-12-06" reads as "6 December 2026"; anything else is left alone. */
+function readableDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
+  if (!m) return iso ?? "";
+  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const month = months[Number(m[2]) - 1];
+  if (!month) return iso;
+  return `${Number(m[3])} ${month} ${m[1]}`;
+}
+
 /** A brand mark: tiny, themed, and silent when the file is missing. */
 async function renderMark(host: HTMLElement, shot: WhatsNewScreenshot, opts: WhatsNewRenderOptions): Promise<void> {
   const darkTheme =
@@ -160,8 +193,7 @@ function renderIntro(
   stage: HTMLElement,
   view: WhatsNewView,
   current: WhatsNewEntryView,
-  entries: WhatsNewItem[],
-  rest: WhatsNewItem[],
+  points: WhatsNewItem[],
   opts: WhatsNewRenderOptions,
   nav: { goTo: (index: number) => void }
 ): HTMLElement {
@@ -172,7 +204,7 @@ function renderIntro(
   eyebrow.createSpan({ text: "Tradebook" });
   const titleRow = hero.createDiv({ cls: "tj-wn-title-row" });
   titleRow.createEl("h2", { cls: "tj-wn-title", text: `Tradebook ${current.release.version}` });
-  const meta = [current.release.date, opts.manual ? "opened from Settings" : "installed just now"]
+  const meta = [readableDate(current.release.date ?? ""), opts.manual ? "opened from Settings" : "installed just now"]
     .filter(Boolean)
     .join(" · ");
   if (meta) hero.createDiv({ cls: "tj-wn-meta", text: meta });
@@ -185,15 +217,20 @@ function renderIntro(
 
 
 
-  if (rest.length) {
-    const also = introBody.createDiv({ cls: "tj-wn-also" });
-    also.createDiv({ cls: "tj-wn-also-label", text: "Also in this update" });
-    const rows = also.createDiv({ cls: "tj-wn-also-rows" });
-    for (const item of rest) {
-      const row = rows.createDiv({ cls: `tj-wn-also-row ${GROUP_CLASS[item.group] ?? ""}`.trim() });
+  if (points.length) {
+    const inThis = introBody.createDiv({ cls: "tj-wn-points" });
+    inThis.createDiv({ cls: "tj-wn-points-label", text: "In this update" });
+    const rows = inThis.createDiv({ cls: "tj-wn-points-rows" });
+    points.forEach((item, i) => {
+      const row = rows.createEl("button", {
+        cls: `tj-wn-points-row ${GROUP_CLASS[item.group] ?? ""}`.trim(),
+        attr: { type: "button" },
+      });
       row.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
-      row.createSpan({ cls: "tj-wn-also-text", text: item.text });
-    }
+      row.createSpan({ cls: "tj-wn-points-text", text: item.text });
+      row.createSpan({ cls: "tj-wn-points-go", text: "›" });
+      row.addEventListener("click", () => nav.goTo(i + 1));
+    });
   }
 
 

@@ -68,6 +68,11 @@ export interface WhatsNewRelease {
   /** The opening paragraph, written in the owner's own voice. */
   intro?: string;
   /**
+   * The changes that need no page of their own: one plain line each, listed on
+   * the last page so the whole update is named without becoming a slideshow.
+   */
+  minor?: string[];
+  /**
    * Auto-open gate. True only for a breaking or safety-relevant change (the
    * evidence file explains why a modal on every update is not shipped).
    */
@@ -343,15 +348,15 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
     version: "1.1.3",
     date: "2026-12-06",
     intro:
-      "This one is mostly fixes from your messages. I also gave Settings a new look, so it is quicker to find the setting you came for. Nothing you already know has moved, and there is nothing new to learn.",
-    headline: "Replay imports keep every trade now, and Settings is easier to find things in.",
+      "This is 1.1.3. Mostly fixes from your messages, and a new look for Settings. Nothing has moved, so there is nothing to relearn.",
+    headline: "Three things worth a look, and a list of the rest.",
     important: true,
     preserved: false,
     items: [
       {
         group: "fixed",
-        text: "TradingView Replay: the CSV or Excel file you export now imports every trade, commission included.",
-        how: "If you tried to import a Replay file before this update, import it again. The trades it dropped were never saved, so they are still missing.",
+        text: "TradingView Replay files import again. Every trade, commission included.",
+        how: "If a Replay import failed before, do it again. The trades it skipped were never saved.",
         shot: {
           file: "tradingview-light.png",
           dark: "tradingview-dark.png",
@@ -361,8 +366,8 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
       },
       {
         group: "added",
-        text: "I gave Settings a new look: six cards instead of one long page, one for each kind of setting. Each card shows what it is set to right now.",
-        how: "Open Settings and pick the card you want. The settings are the same, they are just easier to find.",
+        text: "I gave Settings a new look. Six cards, one for each kind of setting.",
+        how: "Open Settings and pick the card you need. Everything is where it was.",
         shot: {
           file: "settings-light.png",
           dark: "settings-dark.png",
@@ -371,38 +376,28 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
       },
       {
         group: "improved",
-        text: "The month calendar now shows the days that belong to the month next door, and every week adds up its whole row.",
-        how: "Open Home. The faded days at the edges are from the month before or after, and the number on the right is that week's total.",
+        text: "The calendar shows the days either side of the month now, and adds up each week.",
+        how: "Open Home. Faded days belong to the other month. The number on the right is that week.",
         shot: {
           file: "calendar-dark.png",
           alt: "December on the Home calendar: week 49, each day's result, and the week's total.",
           wide: true,
         },
       },
-      {
-        group: "fixed",
-        text: "A saved chart print opens from both Trade Detail and the trade window, instead of showing another trade's chart.",
-      },
-      {
-        group: "fixed",
-        text: "The same trade shows the same profit on every screen. A trade you closed in parts counts what it made, and a break-even day says +$0.00 instead of a rounded number.",
-      },
-      {
-        group: "improved",
-        text: "R is worked out the same way everywhere, and only from the stop you actually set. I do not guess one for you.",
-      },
-      {
-        group: "improved",
-        text: "Tab and Enter reach the menus, the trade rows and the tables, so the journal works without a mouse.",
-      },
-      {
-        group: "fixed",
-        text: "Light mode is easier to read now: the grey text is darker and the small arrows are visible, including in the pop-ups, which used to open dark.",
-      },
-      {
-        group: "added",
-        text: "Before an update changes your settings I keep a copy of them, and a backup you restore is checked before anything is written.",
-      },
+    ],
+    minor: [
+      "A saved print opens the right chart again.",
+      "The same trade shows the same profit everywhere.",
+      "A trade closed in pieces counts what it made.",
+      "Break-even reads +$0.00.",
+      "R only uses the stop you set.",
+      "Tab and Enter work in the menus and the tables.",
+      "Light mode is easier to read, pop-ups included.",
+      "I keep a copy of your settings before an update.",
+      "A backup is checked before it restores.",
+      "Trade Log search works again, and ES finds ES.",
+      "Add Trade keeps your place when you pick an account.",
+      "Tags with commas or quotes keep their text.",
     ],
   },
   {
