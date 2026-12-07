@@ -47,6 +47,8 @@ export interface WhatsNewScreenshot {
   dark?: string;
   /** Required: an image without alt text is not shown. */
   alt: string;
+  /** A wide, detailed picture (a calendar, a table) gets the full page width. */
+  wide?: boolean;
 }
 
 export interface WhatsNewRelease {
@@ -331,37 +333,43 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
   {
     version: "1.1.3",
     date: "2026-12-06",
-    headline: "Replay imports keep the trades and costs your file records, and Settings is rebuilt around what each setting does.",
+    headline: "Replay imports keep every trade now. Settings is six cards instead of one long page.",
     important: true,
     preserved: false,
     items: [
       {
         group: "fixed",
-        text: "A Replay trade that carries a commission is imported instead of being left out, with the file's cost recorded and the Signal column setting the exit reason and the entry type.",
-        how: "If you imported a Replay file under 1.1.2, import that file again — the trades that were skipped were never saved.",
+        text: "Replay trades that carry a commission now import. Before, they were skipped and never saved.",
+        how: "If you brought a Replay file in before this update, import it again. Those trades are not in your journal yet.",
       },
       {
         group: "added",
-        text: "Settings is six cards — you, your journal, new trades, look, copies and advanced — closed until you open one, so a setting sits with the others that change the same thing.",
-        how: "Open Settings → Tradebook. Each card opens the group you came to change, and the value on the right is what it is set to now.",
+        text: "Settings is six cards instead of one long page. You, your journal, new trades, look, copies, advanced. Each card shows its current value on the right.",
+        how: "Open Settings and pick the card for what you want to change. Nothing is hidden behind the cards, it is just easier to find.",
         shot: {
           file: "settings-light.png",
           dark: "settings-dark.png",
-          alt: "Tradebook settings split into six cards, each showing its current value.",
+          alt: "Tradebook settings as six cards, each showing its current value.",
         },
       },
       {
         group: "improved",
-        text: "Home's calendar shows a neighbouring month's day when it traded, and the week column totals the whole week and numbers it by week of the year.",
-        how: "Open Home. The grey days at the edges keep their result, and the number in the week column is that whole week, named by its week of the year.",
+        text: "The month calendar shows the days that spill in from the month next door, and every week adds up its whole row.",
+        how: "Open Home. The faded days at the edges belong to the other month, and the number on the right is what that week made.",
+        shot: {
+          file: "calendar-dark.png",
+          alt: "December on the Home calendar: week 49, each day's result, and the week's total.",
+          wide: true,
+        },
       },
       {
         group: "fixed",
-        text: "A print that saved resolves from both Trade Detail and the trade window, instead of showing another trade's image.",
+        text: "A print you saved opens from both Trade Detail and the trade window, instead of showing someone else's chart.",
       },
       {
         group: "added",
-        text: "What's new: these notes live in Settings → About and in the command palette, so an update can say what changed without leaving Obsidian.",
+        text: "These notes live in Settings now, so you can reread them any time.",
+        how: "Settings, then Release Brief. Or press Ctrl+P and type release.",
       },
     ],
   },

@@ -322,9 +322,12 @@ test("1.1.3 announces its import fix and the Settings rework", () => {
   assert.equal(current.preserved, false, "no preservation claim unless the release proves it");
   const text = current.items.map((item) => item.text).join(" ");
   assert.match(text, /commission/, "the Replay commission fix is named");
-  assert.match(text, /Signal column/, "the Signal mapping is named");
   assert.match(text, /six cards/, "the Settings rework is named");
-  assert.match(text, /What's new/, "the surface announces itself once");
+  assert.match(text, /calendar/, "the calendar change is named");
+  assert.match(text, /print you saved/, "the print fix is named");
+  // Plain words: the dialog is read by traders, so the changelog's internal
+  // nouns must not leak into it.
+  assert.doesNotMatch(text, /Signal column|resolves from|neighbouring month/);
 });
 
 // ---------------------------------------------------------- entry point
