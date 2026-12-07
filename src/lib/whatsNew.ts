@@ -363,6 +363,11 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
     preserved: false,
     items: [
       {
+        group: "added",
+        text: "New: Update Notes. This page is new — every update will open it so you can see what changed, and you can reopen it in Settings.",
+        how: "Settings → Update Notes opens the last release again, any time.",
+      },
+      {
         group: "fixed",
         text: "TradingView Replay files import again. Every trade, commission included.",
         how: "If a Replay import failed before, do it again. The trades it skipped were never saved.",

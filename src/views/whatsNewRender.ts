@@ -4,7 +4,7 @@ import type { WhatsNewEntryView, WhatsNewItem, WhatsNewScreenshot, WhatsNewView 
  * The name this surface goes by, in one place: the dialog title, the Settings
  * row and the command all read it from here, so renaming it is one string.
  */
-export const RELEASE_NOTES_TITLE = "Release Brief";
+export const RELEASE_NOTES_TITLE = "Update Notes";
 
 const GROUP_CLASS: Record<string, string> = {
   added: "is-added",
@@ -70,7 +70,7 @@ export function renderWhatsNew(
   let index = 0;
 
   const stage = host.createDiv({ cls: "tj-wn-stage" });
-  const pages: HTMLElement[] = [renderIntro(stage, view, current, shown, opts)];
+  const pages: HTMLElement[] = [renderIntro(stage, view, current, entries, opts)];
   for (const item of shown) pages.push(renderItem(stage, item, opts, current.release.version));
   if (tail.length) pages.push(renderRest(stage, tail, current.release.version));
 
@@ -87,7 +87,7 @@ export function renderWhatsNew(
   }
 
   const nav = foot.createDiv({ cls: "tj-wn-nav" });
-  const primary = nav.createEl("button", { cls: "tj-wn-primary mod-cta", attr: { type: "button" } });
+  const primary = nav.createEl("button", { cls: "tj-wn-primary", attr: { type: "button" } });
   const primaryLabel = primary.createSpan({ cls: "tj-wn-primary-label" });
   primary.addEventListener("click", () => (index === count - 1 ? opts.onClose() : goTo(index + 1)));
 

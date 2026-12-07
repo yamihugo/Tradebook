@@ -326,10 +326,10 @@ test("1.1.3 announces its import fix and the Settings rework", () => {
 
   // The shape the owner asked for: a few main points, each with something to
   // show, and one plain line for everything else on the closing page.
-  assert.equal(current.items.length, 3, "three main points, one page each");
-  for (const item of current.items) {
-    assert.ok(item.shot, `"${item.text}" earns its page with a picture or a logo`);
-  }
+  assert.equal(current.items.length, 4, "the cover names four things; three get a page");
+  const pictured = current.items.filter((item) => item.shot);
+  assert.equal(pictured.length, 3, "only a change with something to show gets its own page");
+  assert.match(text, /Update Notes/, "the note announces itself as a new feature");
   const rest = current.minor ?? [];
   assert.ok(rest.length >= 8, "the closing page names the rest of the release");
   assert.match(rest.join(" "), /saved print/, "the print fix is named on the closing list");
@@ -380,6 +380,18 @@ test("an important unseen release opens once and is marked seen before it opens"
   assert.equal(hasClass(view.contentEl, "is-animated"), true, "the animation toggle is on");
   assert.equal(hasClass(view.contentEl, "tj-wn-previous"), true, "the skipped 1.1.2 notes sit behind the disclosure");
   assert.equal(hasClass(view.contentEl, "tj-wn-preserved"), false, "1.1.3 makes no preservation claim");
+});
+
+test("the note is marked seen as it opens, and again on close", () => {
+  globalThis.__wnModals = [];
+  const plugin = makePlugin("1.1.3", "1.1.2");
+  assert.equal(modalEntry.openWhatsNewModal(plugin, { manual: false }), true);
+  assert.deepEqual(plugin.seen, ["1.1.3"], "seen before the page is shown");
+  globalThis.__wnModals[0].onClose();
+  assert.deepEqual(plugin.seen, ["1.1.3", "1.1.3"], "and again on the way out, so quitting cannot bring it back");
+  // A reload with the recorded version stays quiet.
+  plugin.settings.lastSeenVersion = "1.1.3";
+  assert.equal(modalEntry.openWhatsNewModal(plugin, { manual: false }), false);
 });
 
 test("every update opens by itself over the vault, and the manual path still works", () => {
@@ -479,5 +491,5 @@ test("the dialog is one named surface, sized by the frame, with the host's own c
   assert.doesNotMatch(block, /--tj-fg-[123]/, "the block must not use the dark-only text ramp");
   assert.match(block, /--wn-fg: var\(--text-normal\)/);
   assert.match(block, /prefers-reduced-motion/);
-  assert.match(read("src/views/whatsNewRender.ts"), /RELEASE_NOTES_TITLE = "Release Brief"/);
+  assert.match(read("src/views/whatsNewRender.ts"), /RELEASE_NOTES_TITLE = "Update Notes"/);
 });
