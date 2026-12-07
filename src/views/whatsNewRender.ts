@@ -12,9 +12,10 @@ const GROUP_CLASS: Record<string, string> = {
   fixed: "is-fixed",
 };
 
+// Plain words: the labels are read by traders, not by the changelog.
 const GROUP_LABEL: Record<string, string> = {
-  added: "Added",
-  improved: "Improved",
+  added: "New",
+  improved: "Better",
   fixed: "Fixed",
 };
 
@@ -60,16 +61,21 @@ export function renderWhatsNew(
   host.toggleClass("is-animated", opts.animated);
   host.toggleClass("is-manual", opts.manual);
 
-  const entries = current.items.length ? current.items : [fallbackItem(current)];
-  const count = entries.length + 1;
+  const entries: WhatsNewItem[] = current.items.length ? current.items : [fallbackItem(current)];
+  // A page earns its place by having something to show. Changes without a
+  // picture stay on the cover as a short list, so nobody clicks through a
+  // slideshow of text.
+  const shown = entries.filter((item) => Boolean(item.shot));
+  const rest = entries.filter((item) => !item.shot);
+  const count = shown.length + 1;
   let index = 0;
 
   const stage = host.createDiv({ cls: "tj-wn-stage" });
   // The intro's agenda needs the page list, which is built after it; the ref is
   // filled once the pages exist and the rows read it on click.
   const navRef = { goTo: (_: number): void => undefined };
-  const pages: HTMLElement[] = [renderIntro(stage, view, current, entries, opts, navRef)];
-  for (const item of entries) pages.push(renderItem(stage, item, opts, current.release.version));
+  const pages: HTMLElement[] = [renderIntro(stage, view, current, entries, rest, opts, navRef)];
+  for (const item of shown) pages.push(renderItem(stage, item, opts, current.release.version));
 
   const foot = host.createDiv({ cls: "tj-wn-foot" });
   const dots = foot.createDiv({ cls: "tj-wn-dots", attr: { role: "tablist", "aria-label": "Pages" } });
@@ -92,10 +98,12 @@ export function renderWhatsNew(
 
   function goTo(next: number): void {
     const target = Math.max(0, Math.min(count - 1, next));
+    const backwards = target < index;
     index = target;
     pages.forEach((page, i) => {
       const active = i === target;
       page.toggleClass("is-active", active);
+      page.toggleClass("is-back", active && backwards);
       if (active) page.removeAttribute("hidden");
       else page.setAttribute("hidden", "true");
       page.setAttribute("aria-hidden", active ? "false" : "true");
@@ -131,6 +139,7 @@ function renderIntro(
   view: WhatsNewView,
   current: WhatsNewEntryView,
   entries: WhatsNewItem[],
+  rest: WhatsNewItem[],
   opts: WhatsNewRenderOptions,
   nav: { goTo: (index: number) => void }
 ): HTMLElement {
@@ -152,27 +161,18 @@ function renderIntro(
   const introBody = page.createDiv({ cls: "tj-wn-intro-body" });
   introBody.createEl("p", { cls: "tj-wn-headline", text: current.release.headline });
 
-  const tally = introBody.createDiv({ cls: "tj-wn-tally" });
-  for (const group of Object.keys(GROUP_LABEL)) {
-    const n = entries.filter((item) => item.group === group).length;
-    if (!n) continue;
-    const pill = tally.createDiv({ cls: `tj-wn-tally-pill ${GROUP_CLASS[group] ?? ""}`.trim() });
-    pill.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
-    pill.createSpan({ text: `${n} ${GROUP_LABEL[group].toLowerCase()}` });
+
+
+  if (rest.length) {
+    const also = introBody.createDiv({ cls: "tj-wn-also" });
+    also.createDiv({ cls: "tj-wn-also-label", text: "Also in this update" });
+    for (const item of rest) {
+      const row = also.createDiv({ cls: `tj-wn-also-row ${GROUP_CLASS[item.group] ?? ""}`.trim() });
+      row.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
+      row.createSpan({ cls: "tj-wn-also-text", text: item.text });
+    }
   }
 
-  const agenda = introBody.createDiv({ cls: "tj-wn-agenda" });
-  agenda.createDiv({ cls: "tj-wn-agenda-label", text: "What is in this update" });
-  entries.forEach((item, i) => {
-    const row = agenda.createEl("button", {
-      cls: `tj-wn-agenda-row ${GROUP_CLASS[item.group] ?? ""}`.trim(),
-      attr: { type: "button" },
-    });
-    row.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
-    row.createSpan({ cls: "tj-wn-agenda-text", text: item.text });
-    row.createSpan({ cls: "tj-wn-agenda-go", text: `${i + 2} of ${entries.length + 1}` });
-    row.addEventListener("click", () => nav.goTo(i + 1));
-  });
 
   if (view.previous.length) {
     const older = introBody.createEl("details", { cls: "tj-wn-previous" });
@@ -217,7 +217,10 @@ function renderItem(
   opts: WhatsNewRenderOptions,
   version: string
 ): HTMLElement {
-  const page = stage.createDiv({ cls: `tj-wn-page tj-wn-item-page ${GROUP_CLASS[item.group] ?? ""}`.trim() });
+  const wide = item.shot?.wide === true;
+  const page = stage.createDiv({
+    cls: `tj-wn-page tj-wn-item-page ${GROUP_CLASS[item.group] ?? ""}${wide ? " is-wide" : ""}`.trim(),
+  });
   const left = page.createDiv({ cls: "tj-wn-item-copy" });
   const tag = left.createDiv({ cls: "tj-wn-group-head" });
   tag.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });

@@ -9,11 +9,13 @@
  * `assets/` folder can still fall back to the file on disk.
  */
 
+import calendarDark from "../../assets/whats-new/calendar-dark.png";
 import settingsDark from "../../assets/whats-new/settings-dark.png";
 import settingsLight from "../../assets/whats-new/settings-light.png";
 
 /** File name below `assets/whats-new/` → the picture that ships inside main.js. */
 export const WHATS_NEW_IMAGES: Readonly<Record<string, string>> = {
+  "calendar-dark.png": calendarDark,
   "settings-dark.png": settingsDark,
   "settings-light.png": settingsLight,
 };
