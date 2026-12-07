@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { chromiumAvailable } from "./support/chromium.mjs";
 import { mkdtemp, readFile, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,7 +21,7 @@ import WebSocket from "ws";
 
 const root = path.resolve(import.meta.dirname, "..");
 const chromium = process.env.CHROMIUM_BIN || "chromium";
-const available = spawnSync(chromium, ["--version"], { encoding: "utf8" }).status === 0;
+const available = chromiumAvailable();
 
 test(
   "settings rows stay readable and never paint text under the control on a phone-width pane",
