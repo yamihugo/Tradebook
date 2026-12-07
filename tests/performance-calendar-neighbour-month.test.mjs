@@ -19,6 +19,7 @@ const byDay = new Map([
   ["2026-12-02", 15],
   ["2026-12-03", 134],
   ["2026-12-04", 899],
+  ["2026-05-01", 500],
 ]);
 const decisionsByDay = new Map([
   ["2026-11-30", { count: 2, wins: 0, losses: 2 }],
@@ -26,6 +27,7 @@ const decisionsByDay = new Map([
   ["2026-12-02", { count: 1, wins: 1, losses: 0 }],
   ["2026-12-03", { count: 1, wins: 1, losses: 0 }],
   ["2026-12-04", { count: 3, wins: 3, losses: 0 }],
+  ["2026-05-01", { count: 1, wins: 1, losses: 0 }],
 ]);
 const summarize = () => ({
   net: { byDay },
@@ -136,4 +138,27 @@ test("a day cell opens from the keyboard, with the date in its name", () => {
 
   cell.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   assert.deepEqual(picks, ["2026-11-30"]);
+});
+
+test("with weekends hidden, a Sunday-start week still draws Friday", () => {
+  // Five columns and a Sunday-start order advanced seven days at a time, so the
+  // sixth weekday — Friday — was never drawn, and its money was missing from the
+  // week total too. 1 May 2026 is a Friday.
+  const host = document.createElement("div");
+  document.body.append(host);
+  new Widget(host, [], {
+    summarize,
+    onDayClick: () => {},
+    initialMonth: "2026-05-01",
+    todayKey: "2026-12-06",
+    dateFormat: "",
+    showWeekends: false,
+    weekStart: "sunday",
+  });
+
+  const cell = cellFor(host, "1");
+  assert.ok(cell, "Friday 1 May has a cell");
+  assert.equal(cell.querySelector(".tj-pcal-val")?.textContent, "+$500", "with its result");
+  const totals = [...host.querySelectorAll(".tj-pcal-wkpnl")].map((n) => n.textContent);
+  assert.ok(totals.includes("+$500"), "and the week total carries it");
 });

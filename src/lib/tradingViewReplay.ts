@@ -313,7 +313,12 @@ function parseReplayRecords(
     // (pnl - commission - fees) is the figure the file must agree with — the same
     // division of labour the Tradovate path uses.
     const expectedNet = round2(grossPnl - commission);
-    if (reportedNet === null || round2(reportedNet) !== expectedNet) {
+    // One cent of slack, and no more. The journal rounds the gross to cents before
+    // subtracting the commission; TradingView rounds once from the unrounded
+    // product. On a contract with a sub-cent tick (ZN, ZF, ZT, ZB) that is a
+    // one-cent gap on a perfectly valid trade, which used to be held for review.
+    // A real mismatch is at least the commission, far above a cent.
+    if (reportedNet === null || Math.abs(round2(reportedNet) - expectedNet) > 0.01) {
       result.heldForReview += 1;
       warnings.add("Replay trades whose reported Net P&L does not match the journal's gross P&L less the recorded commission are held for review.");
       continue;
