@@ -314,7 +314,6 @@ function renderItem(
   });
   const left = page.createDiv({ cls: "tj-wn-item-copy" });
   const tag = left.createDiv({ cls: "tj-wn-group-head" });
-  tag.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
   tag.createEl("h3", { cls: "tj-wn-group-title", text: GROUP_LABEL[item.group] ?? "Changed" });
   if (item.mark) {
     const mark = tag.createSpan({ cls: "tj-wn-mark", attr: { title: item.mark.alt } });
