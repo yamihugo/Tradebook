@@ -79,9 +79,9 @@ function factsFor(t: Trade, zone: string, hideMoney: boolean): Pair[] {
   }
   const points = maxExitPoints(t);
   if (Number.isFinite(points)) add("Points", `${points >= 0 ? "+" : ""}${points.toFixed(2)}`);
-  const risk = recordedRisk(t);
+  const risk = recordedRisk(t, { includeAssumed: true });
   const realizedR = Number.isFinite(t.pnl) && risk !== null && Number.isFinite(risk) && risk > 0 ? t.pnl / risk : null;
-  const maximumR = maxExitR(t);
+  const maximumR = maxExitR(t, risk);
   const rText = (value: number | null): string => value !== null ? `${value.toFixed(2)}R` : "—";
   add("R (AVG) | R (MAX)", `${rText(realizedR)} | ${rText(maximumR)}`);
   if (Number.isFinite(t.quantity)) add("Contracts", String(t.quantity));

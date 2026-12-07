@@ -27,11 +27,11 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 
 - Settings opens as six cards — you, your journal, new trades, look, copies and advanced — all closed
   when the page opens, one open at a time, and the one you open sits in the middle of the pane.
-- Settings, tidied: "24-hour time" and "Show seconds" are one **Time** choice; **Open Home on startup**
+- Settings, tidied: **Open Home on startup**
   and **Open pages in** moved to Look, where you look for how the app opens; the default contract is one
   picker with **Off** first instead of a switch that made a second row appear; re-entry sits with
   **New trades**; the mistake chips and psychology tags fold behind one **Review vocabulary** line
-  ("23 tags"); the import tools are one heading and the repair tools another, and diagnostics is a row
+  (every tag in the library, counted); the import tools are one heading and the repair tools another, and diagnostics is a row
   instead of a paragraph.
 - Advanced: the **Broker account names** screen is gone. An import already binds the name in the file to
   the account of the same name, so the screen was a repair for a problem most traders never meet.
@@ -138,7 +138,7 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   from defaults, keeps the damaged file beside it and says where, so the accounts can be recovered
   from it instead of from an error message.
 - Updates keep the settings file they replace: before a new version changes it, the previous
-  `data.json` is copied to `data.pre-update-<version>-<time>.json`.
+  `data.json` is copied to `data.pre-update-<version>.json`.
 - Backup: the file is written to a temporary name, read back, then renamed, so a failed write can
   no longer leave a truncated file under the good name; a second export on the same day no longer
   replaces the first, and the older exports are pruned by count.

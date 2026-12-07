@@ -1417,7 +1417,7 @@ export class AccountsListView extends ItemView {
       dayWin: ["Day win", m.dayCount ? `${m.dayWinRate.toFixed(0)}%` : "—"],
       withdrawn: ["Paid out", m.withdrawn ? fmtMoney(m.withdrawn) : "—"],
       avgR: ["Avg R", Number.isFinite(m.avgRiskR) && m.avgRiskR !== 0 ? `${m.avgRiskR > 0 ? "+" : ""}${m.avgRiskR.toFixed(1)}R` : "—"],
-      profitFactor: ["Profit factor", trackedReading(acc, st.count, fmtProfitFactor(m.profitFactor))],
+      profitFactor: ["Profit factor", st.count ? trackedReading(acc, st.count, fmtProfitFactor(m.profitFactor)) : "—"],
       toTarget: ["To target", m.daysToTarget !== null ? `${m.daysToTarget}d` : "—"],
       last: ["Last", this.lastSeen(st.last)],
       symbols: ["Symbols", st.symbols ? String(st.symbols) : "—"],

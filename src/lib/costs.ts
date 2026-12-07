@@ -12,5 +12,10 @@ import { Trade } from "../types";
  * claim of zero).
  */
 export function hasRecordedCosts(t: Trade): boolean {
+  // `commission: 0` and `fees: 0` are also what a note with no cost lines parses
+  // to, so the numbers alone cannot answer this. The reader records whether each
+  // field was present at all; that is the evidence, and when it is there it wins.
+  const coverage = (t as Trade & { costCoverage?: { commission?: boolean; fees?: boolean } }).costCoverage;
+  if (coverage) return coverage.commission === true || coverage.fees === true;
   return Number.isFinite(t.commission) && Number.isFinite(t.fees);
 }
