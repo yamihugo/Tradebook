@@ -717,6 +717,11 @@ export default class TradebookPlugin extends Plugin {
     // Workspace APIs are optional — some mock/host environments may lack them.
     if (typeof this.app.workspace.onLayoutReady === "function") {
       this.app.workspace.onLayoutReady(async () => {
+
+        // The update note is scheduled first and in its own scope: it must not
+        // depend on the journal finishing its startup work. A throw in any step
+        // below used to abort this callback, and the note silently never came.
+        this.scheduleWhatsNewAnnouncement();
         try {
           await this.runMigrations();
         } catch (err) {
@@ -738,7 +743,6 @@ export default class TradebookPlugin extends Plugin {
         // The journal's default period seeds Home's session period on load.
         this.briefingPeriodState.period = this.settings.defaultPeriod ?? "all";
         if (this.settings.openHomeOnStartup) await this.openHome();
-        this.scheduleWhatsNewAnnouncement();
       });
     }
   }
@@ -778,6 +782,7 @@ export default class TradebookPlugin extends Plugin {
    */
   private scheduleWhatsNewAnnouncement(): void {
     this.cancelWhatsNewAnnouncement();
+
     if (this._whatsNewAutoHandled) return;
     if (!shouldAutoOpen(WHATS_NEW_RELEASES, this.manifest.version, this.settings.lastSeenVersion)) return;
     const timer = window.setTimeout(() => this.announceWhatsNewWhenIdle(0), 2400);
@@ -789,8 +794,15 @@ export default class TradebookPlugin extends Plugin {
     // An active edit wins over the announcement. Retry a few times; if the
     // trader keeps typing, leave the version unseen so a later launch can ask
     // instead of interrupting this one.
+    // Wait for the trader to stop typing, but not forever: an update that never
+    // shows because a search box had focus is the failure the owner saw. After
+    // four tries (~6s) the note opens anyway, once.
     if (isEditingTarget(typeof document !== "undefined" ? document.activeElement : null)) {
-      if (attempt >= 8) return;
+      if (attempt >= 4) {
+        this._whatsNewAutoHandled = true;
+        this.openWhatsNew(false);
+        return;
+      }
       const retry = window.setTimeout(() => this.announceWhatsNewWhenIdle(attempt + 1), 1500);
       this._whatsNewCancel = () => window.clearTimeout(retry);
       return;

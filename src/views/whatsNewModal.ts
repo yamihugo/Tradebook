@@ -30,8 +30,47 @@ export function openWhatsNewModal(plugin: TradebookPlugin, opts: { manual?: bool
   // during open, so reading activeElement inside onOpen would restore the
   // container instead of the trigger.
   const trigger = (typeof document !== "undefined" ? document.activeElement : null) as HTMLElement | null;
-  new WhatsNewModal(plugin, view, opts.manual === true, trigger).open();
+  // The note belongs over the journal, never over a Settings window: close the
+  // host's Settings first, then make sure the dialog lands in the main window
+  // even when Settings was opened in its own popout.
+  closeHostSettings(plugin.app);
+  const modal = new WhatsNewModal(plugin, view, opts.manual === true, trigger);
+  modal.open();
+  mountInMainWindow(plugin, modal);
   return true;
+}
+
+/**
+ * Close the Settings window the host opened, if any. Obsidian owns that object,
+ * so this is best effort and never a reason to skip the note.
+ */
+function closeHostSettings(app: unknown): void {
+  const host = app as { setting?: { close?: () => void } };
+  try {
+    host.setting?.close?.();
+  } catch {
+    /* the host may be mid-teardown */
+  }
+}
+
+/**
+ * A modal opened while a Settings popout has focus is created in that window.
+ * Move it to the window that holds the journal, so the trader reads the update
+ * over their vault instead of inside a settings pane.
+ */
+function mountInMainWindow(plugin: TradebookPlugin, modal: Modal): void {
+  try {
+    const mainDoc = plugin.app.workspace?.containerEl?.ownerDocument;
+    const el = modal.containerEl as HTMLElement | undefined;
+    if (!mainDoc || !el || el.ownerDocument === mainDoc) {
+      mainDoc?.defaultView?.focus?.();
+      return;
+    }
+    mainDoc.body.appendChild(mainDoc.adoptNode(el));
+    mainDoc.defaultView?.focus?.();
+  } catch {
+    /* a host without workspace.containerEl keeps the modal where it opened */
+  }
 }
 
 class WhatsNewModal extends Modal {
@@ -75,6 +114,23 @@ class WhatsNewModal extends Modal {
     this.scope.register([], "ArrowLeft", (event) => {
       event.preventDefault();
       this.handle?.go(-1);
+    });
+
+    // If the dialog was moved into another Obsidian window, the host keymap may
+    // not see these keys. The element still does, so the keys work either way;
+    // a handler that already ran marks the event and this one stands down.
+    this.modalEl.addEventListener("keydown", (event) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        this.close();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        this.handle?.go(1);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        this.handle?.go(-1);
+      }
     });
 
     this.render();

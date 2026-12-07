@@ -62,13 +62,9 @@ export function renderWhatsNew(
   host.toggleClass("is-manual", opts.manual);
 
   const entries: WhatsNewItem[] = current.items.length ? current.items : [fallbackItem(current)];
-  // A page earns its place by having something to show. Changes without a
-  // picture stay on the cover as a short list, so nobody clicks through a
-  // slideshow of text.
   // A page earns its place by having something to show: a picture, or a mark
   // that names the thing the change is about.
   const shown = entries.filter((item) => Boolean(item.shot || item.mark));
-  const rest = entries.filter((item) => !item.shot && !item.mark);
   const tail = current.release.minor ?? [];
   const count = shown.length + 1 + (tail.length ? 1 : 0);
   let index = 0;
@@ -230,9 +226,7 @@ function renderIntro(
   eyebrow.createSpan({ cls: "tj-wn-eyebrow-mark", attr: { "aria-hidden": "true" } });
   eyebrow.createSpan({ text: "Tradebook" });
   hero.createEl("h2", { cls: "tj-wn-title", text: `Tradebook ${current.release.version}` });
-  const meta = [readableDate(current.release.date ?? ""), opts.manual ? "opened from Settings" : "installed just now"]
-    .filter(Boolean)
-    .join(" · ");
+  const meta = readableDate(current.release.date ?? "");
   if (meta) hero.createDiv({ cls: "tj-wn-meta", text: meta });
 
   const introBody = left.createDiv({ cls: "tj-wn-intro-body" });

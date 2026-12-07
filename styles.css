@@ -15939,17 +15939,18 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
 
 /* A laptop window gives the dialog roughly 700px. Stack the picture under the
    text there rather than squeezing two columns. */
-/* A narrow window stacks the cover: words, then the pictures side by side. */
+/*
+ * A narrow window stacks the cover: words first, then one picture. Two pictures
+ * side by side in a 700px card shrink to unreadable stamps, which is worse than
+ * no picture at all — the pages after the cover still show them full size.
+ */
 @media (max-width: 1080px) {
-  .tj-wn-intro-grid { grid-template-columns: minmax(0, 1fr); align-items: start; }
-  .tj-wn-cover-gallery {
-    flex-direction: row;
-    align-items: flex-start;
-    height: auto;
-    padding-top: 0;
-    gap: 12px;
-  }
-  .tj-wn-cover-shot { flex: 1 1 0; min-width: 0; }
+  .tj-wn-intro { padding: 18px 18px 16px; }
+  .tj-wn-intro-grid { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+  .tj-wn-cover-gallery { height: auto; padding-top: 0; gap: 10px; justify-content: flex-start; }
+  .tj-wn-cover-shot { flex: 0 0 auto; }
+  .tj-wn-cover-shot:nth-child(n + 2) { display: none; }
+  .tj-wn-cover-shot img { max-height: 190px; }
 }
 
 @media (max-width: 820px) {
