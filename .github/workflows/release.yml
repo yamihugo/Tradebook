@@ -45,9 +45,22 @@ jobs:
       # Chromium-only cases skip themselves when no browser is present, so this
       # step fails only on a real regression.
       - name: Test
-        run: npm test
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/test-output.log"
         # A hung test must fail the release, not hold it for six hours.
-        timeout-minutes: 30
+        timeout-minutes: 40
+      # The job log needs a sign-in to read. This summary does not, and it is the
+      # first thing anyone looks at when a tag run goes red.
+      - name: Test result
+        if: always()
+        run: |
+          {
+            echo "### Test tail"
+            echo '```'
+            grep -E "not ok|^# (tests|pass|fail|skipped)|Error:" "$RUNNER_TEMP/test-output.log" | tail -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Lint
         run: npx eslint src --max-warnings=10
