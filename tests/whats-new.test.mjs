@@ -322,12 +322,24 @@ test("1.1.3 announces its import fix and the Settings rework", () => {
   assert.equal(current.preserved, false, "no preservation claim unless the release proves it");
   const text = current.items.map((item) => item.text).join(" ");
   assert.match(text, /commission/, "the Replay commission fix is named");
-  assert.match(text, /six cards/, "the Settings rework is named");
+  assert.match(text, /six cards/i, "the Settings rework is named");
   assert.match(text, /calendar/, "the calendar change is named");
-  assert.match(text, /saved chart print/, "the print fix is named");
+
+  // The shape the owner asked for: a few main points, each with something to
+  // show, and one plain line for everything else on the closing page.
+  assert.equal(current.items.length, 3, "three main points, one page each");
+  for (const item of current.items) {
+    assert.ok(item.shot, `"${item.text}" earns its page with a picture or a logo`);
+  }
+  const rest = current.minor ?? [];
+  assert.ok(rest.length >= 8, "the closing page names the rest of the release");
+  assert.match(rest.join(" "), /saved print/, "the print fix is named on the closing list");
+
   // Plain words: the dialog is read by traders, so the changelog's internal
   // nouns must not leak into it.
-  assert.doesNotMatch(text, /Signal column|resolves from|neighbouring month/);
+  const all = `${text} ${rest.join(" ")}`;
+  assert.doesNotMatch(all, /Signal column|resolves from|neighbouring month/);
+  assert.doesNotMatch(all, /\bspec\b|regression|refactor|payload|schema/i, "no engineering nouns");
 });
 
 // ---------------------------------------------------------- entry point
