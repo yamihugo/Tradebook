@@ -365,7 +365,7 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
       {
         group: "added",
         text: "New: Update Notes. This page is new — every update will open it so you can see what changed, and you can reopen it in Settings.",
-        how: "Settings → Update Notes opens the last release again, any time.",
+        how: "Settings → Advanced → Update Notes opens the last release again, any time.",
       },
       {
         group: "fixed",
@@ -407,7 +407,7 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
       "A trade you closed in pieces counts what it made.",
       "The same trade shows the same profit everywhere.",
       "Break-even reads +$0.00, not a rounded figure.",
-      "R only uses the stop the trade recorded.",
+      "R is measured against the stop the trade records.",
       "Tab and Enter work in the menus, the tables and the rows.",
       "Light mode is easier to read, pop-ups included.",
       "I keep a copy of your settings before an update.",
