@@ -244,10 +244,9 @@ function renderIntro(
         cls: `tj-wn-points-row ${GROUP_CLASS[item.group] ?? ""}`.trim(),
         attr: { type: "button" },
       });
-      row.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
+      row.createSpan({ cls: "tj-wn-points-num", text: String(i + 1), attr: { "aria-hidden": "true" } });
       const body = row.createSpan({ cls: "tj-wn-points-body" });
       body.createSpan({ cls: "tj-wn-points-text", text: item.text });
-      row.createSpan({ cls: "tj-wn-points-go", text: "›" });
       row.addEventListener("click", () => nav.goTo(i + 1));
     });
   }
@@ -265,7 +264,9 @@ function renderIntro(
   }
 
   if (view.previous.length) {
-    const older = introBody.createEl("details", { cls: "tj-wn-previous" });
+    // Pinned to the floor of the left column, so the words sit under the date
+    // and the card has no hollow middle.
+    const older = left.createEl("details", { cls: "tj-wn-previous" });
     older.createEl("summary", {
       text: view.previous.length === 1 ? "Previous version" : `Previous versions (${view.previous.length})`,
     });
