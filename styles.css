@@ -15418,7 +15418,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
   --wn-fix: var(--color-orange, #d9a441);
   display: flex;
   flex-direction: column;
-  height: min(86vh, 540px);
+  height: min(88vh, 620px);
   overflow: hidden;
   color: var(--wn-fg);
   font-size: 14px;
@@ -15450,7 +15450,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
 .tj-wn-page[hidden] { display: none; }
 /* A page taller than the window scrolls itself, never the frame. 62px is the
    footer, which must stay put. */
-.tj-wn-page { max-height: calc(min(86vh, 540px) - 62px); }
+.tj-wn-page { max-height: calc(min(88vh, 620px) - 62px); }
 .tj-wn-page::-webkit-scrollbar { width: 8px; }
 .tj-wn-page::-webkit-scrollbar-track { background: transparent; }
 .tj-wn-page::-webkit-scrollbar-thumb {
@@ -15469,7 +15469,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: safe center;
   gap: 13px;
   padding: 20px 26px 22px;
   min-height: 0;
@@ -15488,6 +15488,11 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
 }
 .tj-wn-item-page.is-wide .tj-wn-figure { width: 100%; }
 .tj-wn-item-page.is-wide .tj-wn-shot img { max-height: 30vh; }
+.tj-wn-item-page.is-marked {
+  grid-template-columns: minmax(0, 620px);
+  justify-content: center;
+  align-content: center;
+}
 .tj-wn-item-page.is-text-only {
   grid-template-columns: minmax(0, 640px);
   justify-content: center;
@@ -15532,7 +15537,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
 .tj-wn-title {
   margin: 0;
   color: var(--wn-fg);
-  font-size: 30px;
+  font-size: 27px;
   font-weight: var(--tj-w-bold, 700);
   letter-spacing: -0.022em;
   line-height: 1.1;
@@ -15563,7 +15568,8 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
 }
 
 /* the three groups, as a tally on the intro page */
-.tj-wn-also { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.tj-wn-also { margin-top: 2px; }
+.tj-wn-also-rows { columns: 2; column-gap: 26px; }
 .tj-wn-also-label {
   margin-bottom: 5px;
   color: var(--wn-fg-3);
@@ -15577,6 +15583,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
   align-items: flex-start;
   gap: 10px;
   padding: 3px 0;
+  break-inside: avoid;
   color: var(--wn-fg-2);
   font-size: 13.5px;
   line-height: 1.5;
@@ -15615,6 +15622,14 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
   letter-spacing: 0.13em;
   text-transform: uppercase;
 }
+.tj-wn-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding-left: 2px;
+}
+.tj-wn-mark img { height: 15px; width: auto; display: block; }
 .tj-wn-item-ver {
   margin-left: auto;
   color: var(--wn-fg-3);
@@ -15659,6 +15674,16 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
   box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.5);
 }
 .tj-wn-shot img { display: block; width: 100%; height: auto; max-height: 52vh; object-fit: contain; }
+/* A logo is shown at its own proportion, on a quiet plate, never stretched. */
+.tj-wn-shot.is-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 44px 36px;
+  min-height: 150px;
+}
+.tj-wn-shot.is-logo img { width: auto; max-width: 88%; max-height: 62px; }
+.tj-wn-shot.is-logo figcaption { border-top: 0; padding-top: 0; }
 .tj-wn-shot figcaption {
   padding: 8px 10px;
   border-top: 1px solid var(--wn-line);
@@ -15849,6 +15874,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
 /* A laptop window gives the dialog roughly 700px. Stack the picture under the
    text there rather than squeezing two columns. */
 @media (max-width: 820px) {
+  .tj-wn-also-rows { columns: 1; }
   .tj-wn { height: min(88vh, 640px); }
   .tj-wn-item-page { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
   .tj-wn-title { font-size: 25px; }

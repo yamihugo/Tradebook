@@ -10,6 +10,8 @@
  */
 
 import calendarDark from "../../assets/whats-new/calendar-dark.png";
+import tradingviewDark from "../../assets/whats-new/tradingview-dark.png";
+import tradingviewLight from "../../assets/whats-new/tradingview-light.png";
 import settingsDark from "../../assets/whats-new/settings-dark.png";
 import settingsLight from "../../assets/whats-new/settings-light.png";
 
@@ -18,6 +20,8 @@ export const WHATS_NEW_IMAGES: Readonly<Record<string, string>> = {
   "calendar-dark.png": calendarDark,
   "settings-dark.png": settingsDark,
   "settings-light.png": settingsLight,
+  "tradingview-dark.png": tradingviewDark,
+  "tradingview-light.png": tradingviewLight,
 };
 
 /** The embedded picture for a file name, or null when nothing ships under it. */

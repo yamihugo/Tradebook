@@ -65,8 +65,10 @@ export function renderWhatsNew(
   // A page earns its place by having something to show. Changes without a
   // picture stay on the cover as a short list, so nobody clicks through a
   // slideshow of text.
-  const shown = entries.filter((item) => Boolean(item.shot));
-  const rest = entries.filter((item) => !item.shot);
+  // A page earns its place by having something to show: a picture, or a mark
+  // that names the thing the change is about.
+  const shown = entries.filter((item) => Boolean(item.shot || item.mark));
+  const rest = entries.filter((item) => !item.shot && !item.mark);
   const count = shown.length + 1;
   let index = 0;
 
@@ -127,6 +129,26 @@ export function renderWhatsNew(
   return { go: (delta) => goTo(index + delta), goTo, page: () => index, count, primary };
 }
 
+/** A brand mark: tiny, themed, and silent when the file is missing. */
+async function renderMark(host: HTMLElement, shot: WhatsNewScreenshot, opts: WhatsNewRenderOptions): Promise<void> {
+  const darkTheme =
+    typeof document !== "undefined" && Boolean(document.body?.classList?.contains("theme-dark"));
+  const wanted = darkTheme && shot.dark ? shot.dark : shot.file;
+  let src = "";
+  try {
+    src = (await opts.resolveScreenshot(wanted)) ?? "";
+  } catch {
+    src = "";
+  }
+  if (!src) {
+    host.remove();
+    return;
+  }
+  const image = host.createEl("img", { attr: { src, alt: shot.alt } });
+  image.setAttribute("draggable", "false");
+  image.addEventListener("error", () => host.remove());
+}
+
 /** A release with no items still gets an intro page rather than an empty dialog. */
 function fallbackItem(entry: WhatsNewEntryView): WhatsNewItem {
   return { group: "improved", text: entry.release.headline };
@@ -149,25 +171,26 @@ function renderIntro(
   eyebrow.createSpan({ cls: "tj-wn-eyebrow-mark", attr: { "aria-hidden": "true" } });
   eyebrow.createSpan({ text: "Tradebook" });
   const titleRow = hero.createDiv({ cls: "tj-wn-title-row" });
-  titleRow.createEl("h2", { cls: "tj-wn-title", text: RELEASE_NOTES_TITLE });
-  const chip = titleRow.createDiv({ cls: "tj-wn-chip" });
-  chip.createSpan({ cls: "tj-wn-chip-dot", attr: { "aria-hidden": "true" } });
-  chip.createSpan({ cls: "tj-wn-chip-ver", text: `v${current.release.version}` });
+  titleRow.createEl("h2", { cls: "tj-wn-title", text: `Tradebook ${current.release.version}` });
   const meta = [current.release.date, opts.manual ? "opened from Settings" : "installed just now"]
     .filter(Boolean)
     .join(" · ");
   if (meta) hero.createDiv({ cls: "tj-wn-meta", text: meta });
 
   const introBody = page.createDiv({ cls: "tj-wn-intro-body" });
-  introBody.createEl("p", { cls: "tj-wn-headline", text: current.release.headline });
+  introBody.createEl("p", {
+    cls: "tj-wn-headline",
+    text: current.release.intro ?? current.release.headline,
+  });
 
 
 
   if (rest.length) {
     const also = introBody.createDiv({ cls: "tj-wn-also" });
     also.createDiv({ cls: "tj-wn-also-label", text: "Also in this update" });
+    const rows = also.createDiv({ cls: "tj-wn-also-rows" });
     for (const item of rest) {
-      const row = also.createDiv({ cls: `tj-wn-also-row ${GROUP_CLASS[item.group] ?? ""}`.trim() });
+      const row = rows.createDiv({ cls: `tj-wn-also-row ${GROUP_CLASS[item.group] ?? ""}`.trim() });
       row.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
       row.createSpan({ cls: "tj-wn-also-text", text: item.text });
     }
@@ -225,6 +248,10 @@ function renderItem(
   const tag = left.createDiv({ cls: "tj-wn-group-head" });
   tag.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
   tag.createEl("h3", { cls: "tj-wn-group-title", text: GROUP_LABEL[item.group] ?? "Changed" });
+  if (item.mark) {
+    const mark = tag.createSpan({ cls: "tj-wn-mark", attr: { title: item.mark.alt } });
+    void renderMark(mark, item.mark, opts);
+  }
   tag.createSpan({ cls: "tj-wn-item-ver", text: `v${version}` });
 
   left.createEl("p", { cls: "tj-wn-item-text", text: item.text });
@@ -235,9 +262,10 @@ function renderItem(
     how.createEl("p", { cls: "tj-wn-how-text", text: item.how });
   }
 
+  if (item.mark && !item.shot) page.addClass("is-marked");
   if (item.shot) {
     const frame = page.createDiv({ cls: "tj-wn-figure" });
-    const figure = frame.createEl("figure", { cls: "tj-wn-shot" });
+    const figure = frame.createEl("figure", { cls: item.shot.logo ? "tj-wn-shot is-logo" : "tj-wn-shot" });
     void renderScreenshot(figure, item.shot, opts);
   } else {
     page.addClass("is-text-only");
