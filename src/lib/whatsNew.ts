@@ -38,6 +38,11 @@ export interface WhatsNewItem {
   how?: string;
   /** A picture for this item, shown on its own page of the brief. */
   shot?: WhatsNewScreenshot;
+  /**
+   * A small brand mark shown beside the change, for the thing it names —
+   * TradingView, say. Same file rules as a picture, just tiny.
+   */
+  mark?: WhatsNewScreenshot;
 }
 
 export interface WhatsNewScreenshot {
@@ -49,6 +54,8 @@ export interface WhatsNewScreenshot {
   alt: string;
   /** A wide, detailed picture (a calendar, a table) gets the full page width. */
   wide?: boolean;
+  /** A brand logo rather than a screenshot: drawn at its own size, never stretched. */
+  logo?: boolean;
 }
 
 export interface WhatsNewRelease {
@@ -58,6 +65,8 @@ export interface WhatsNewRelease {
   date?: string;
   /** One plain sentence. No marketing, no urgency colouring. */
   headline: string;
+  /** The opening paragraph, written in the owner's own voice. */
+  intro?: string;
   /**
    * Auto-open gate. True only for a breaking or safety-relevant change (the
    * evidence file explains why a modal on every update is not shipped).
@@ -69,8 +78,8 @@ export interface WhatsNewRelease {
   screenshots?: WhatsNewScreenshot[];
 }
 
-export const MAX_ITEMS_PER_RELEASE = 5;
-export const MAX_WINDOW_ITEMS = 10;
+export const MAX_ITEMS_PER_RELEASE = 10;
+export const MAX_WINDOW_ITEMS = 14;
 export const MAX_SCREENSHOTS = 3;
 
 /* ------------------------------------------------------------------ versions */
@@ -333,19 +342,27 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
   {
     version: "1.1.3",
     date: "2026-12-06",
-    headline: "Replay imports keep every trade now. Settings is six cards instead of one long page.",
+    intro:
+      "This one is mostly fixes from your messages. I also gave Settings a new look, so it is quicker to find the setting you came for. Nothing you already know has moved, and there is nothing new to learn.",
+    headline: "Replay imports keep every trade now, and Settings is easier to find things in.",
     important: true,
     preserved: false,
     items: [
       {
         group: "fixed",
-        text: "Replay trades that carry a commission now import. Before, they were skipped and never saved.",
-        how: "If you brought a Replay file in before this update, import it again. Those trades are not in your journal yet.",
+        text: "TradingView Replay: the CSV or Excel file you export now imports every trade, commission included.",
+        how: "If you tried to import a Replay file before this update, import it again. The trades it dropped were never saved, so they are still missing.",
+        shot: {
+          file: "tradingview-light.png",
+          dark: "tradingview-dark.png",
+          alt: "TradingView",
+          logo: true,
+        },
       },
       {
         group: "added",
-        text: "Settings is six cards instead of one long page. You, your journal, new trades, look, copies, advanced. Each card shows its current value on the right.",
-        how: "Open Settings and pick the card for what you want to change. Nothing is hidden behind the cards, it is just easier to find.",
+        text: "I gave Settings a new look: six cards instead of one long page, one for each kind of setting. Each card shows what it is set to right now.",
+        how: "Open Settings and pick the card you want. The settings are the same, they are just easier to find.",
         shot: {
           file: "settings-light.png",
           dark: "settings-dark.png",
@@ -354,8 +371,8 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
       },
       {
         group: "improved",
-        text: "The month calendar shows the days that spill in from the month next door, and every week adds up its whole row.",
-        how: "Open Home. The faded days at the edges belong to the other month, and the number on the right is what that week made.",
+        text: "The month calendar now shows the days that belong to the month next door, and every week adds up its whole row.",
+        how: "Open Home. The faded days at the edges are from the month before or after, and the number on the right is that week's total.",
         shot: {
           file: "calendar-dark.png",
           alt: "December on the Home calendar: week 49, each day's result, and the week's total.",
@@ -364,12 +381,27 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
       },
       {
         group: "fixed",
-        text: "A print you saved opens from both Trade Detail and the trade window, instead of showing someone else's chart.",
+        text: "A saved chart print opens from both Trade Detail and the trade window, instead of showing another trade's chart.",
+      },
+      {
+        group: "fixed",
+        text: "The same trade shows the same profit on every screen. A trade you closed in parts counts what it made, and a break-even day says +$0.00 instead of a rounded number.",
+      },
+      {
+        group: "improved",
+        text: "R is worked out the same way everywhere, and only from the stop you actually set. I do not guess one for you.",
+      },
+      {
+        group: "improved",
+        text: "Tab and Enter reach the menus, the trade rows and the tables, so the journal works without a mouse.",
+      },
+      {
+        group: "fixed",
+        text: "Light mode is easier to read now: the grey text is darker and the small arrows are visible, including in the pop-ups, which used to open dark.",
       },
       {
         group: "added",
-        text: "These notes live in Settings now, so you can reread them any time.",
-        how: "Settings, then Release Brief. Or press Ctrl+P and type release.",
+        text: "Before an update changes your settings I keep a copy of them, and a backup you restore is checked before anything is written.",
       },
     ],
   },

@@ -152,20 +152,20 @@ test("a manual open still shows the running release after it was seen", () => {
   assert.equal(manual.previous.length, 0);
 });
 
-test("the window caps at ten items, five per release", () => {
+test("the window caps at fourteen items, ten per release", () => {
   const releases = ["1.1.1", "1.1.2", "1.1.3", "1.1.4"].map((version) => release(version, groups(1).concat(groups(2))));
   const view = whatsNew.buildWhatsNew(releases, { currentVersion: "1.1.4", lastSeenVersion: "1.1.0" });
-  assert.equal(view.current.items.length, 5, "the current release keeps its five-bullet budget");
-  assert.equal(view.itemCount, 10, "the whole window stops at ten");
-  assert.equal(view.previous.length, 1, "the second older release is dropped once the budget is spent");
+  assert.equal(view.current.items.length, 6, "the release keeps every change it carries");
+  assert.equal(view.itemCount, 14, "the whole window stops at fourteen");
+  assert.equal(view.previous.length, 2, "older releases get the room that is left, newest first");
   assert.equal(view.truncated, true);
 });
 
-test("one release with more than five bullets is trimmed and flagged", () => {
-  const releases = [release("1.1.3", groups(1).concat(groups(2)))];
+test("one release with more than ten changes is trimmed and flagged", () => {
+  const many = Array.from({ length: 12 }, (_, i) => item("fixed", i + 1));
+  const releases = [release("1.1.3", many)];
   const view = whatsNew.buildWhatsNew(releases, { currentVersion: "1.1.3", lastSeenVersion: "1.1.2" });
-  assert.equal(view.current.items.length, 5);
-  assert.equal(view.current.grouped.length, 3);
+  assert.equal(view.current.items.length, 10, "ten is the ceiling a single release may carry");
   assert.equal(view.truncated, true);
 });
 
@@ -324,7 +324,7 @@ test("1.1.3 announces its import fix and the Settings rework", () => {
   assert.match(text, /commission/, "the Replay commission fix is named");
   assert.match(text, /six cards/, "the Settings rework is named");
   assert.match(text, /calendar/, "the calendar change is named");
-  assert.match(text, /print you saved/, "the print fix is named");
+  assert.match(text, /saved chart print/, "the print fix is named");
   // Plain words: the dialog is read by traders, so the changelog's internal
   // nouns must not leak into it.
   assert.doesNotMatch(text, /Signal column|resolves from|neighbouring month/);
