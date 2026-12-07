@@ -8,6 +8,7 @@ import { renderAppShell } from "../ui";
 import { fmtMoney, fmtMoney2, fmtMoneyAbs, fmtPrice, zoneShortLabel } from "../tz";
 import { formatDate, mountDateField, parseDateInput } from "../lib/dates";
 import { legBaseKey } from "../lib/copy";
+import { confirmAction } from "../lib/confirm";
 import { setTradeMistakeTags, updateTradeExecutions, updateTradeArrayFields, updateTradeFields, updateTradeScreenshots, setTradeStrategy } from "../storage";
 import { normalizeTags, reviewOptions, reviewTagGroups } from "../lib/tags";
 
@@ -507,7 +508,14 @@ export class TradeDetailView extends ItemView {
       const extra = isCopied
         ? " Only this copy will be removed."
         : " Its generated copies will be removed too.";
-      if (window.confirm(`Delete trade ${t.symbol} (${t.date}, $${t.pnl})?${extra}`)) {
+      const ok = await confirmAction(this.app, {
+        title: `Delete ${t.symbol} (${t.date})?`,
+        body: `Net ${fmtMoney(t.pnl)}.${extra}`,
+        confirmLabel: "Delete",
+        cancelLabel: "Keep it",
+        destructive: true,
+      });
+      if (ok) {
         await this.plugin.deleteTrade(t.id);
         if (backToAccount) await this.plugin.openAccountDashboard(undefined, origin.accountId as string);
         else await this.plugin.openTradeLog();

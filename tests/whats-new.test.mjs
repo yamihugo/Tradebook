@@ -333,6 +333,7 @@ test("1.1.3 announces its import fix and the Settings rework", () => {
   const rest = current.minor ?? [];
   assert.ok(rest.length >= 8, "the closing page names the rest of the release");
   assert.match(rest.join(" "), /saved print/, "the print fix is named on the closing list");
+  assert.match(rest.join(" "), /tag edit cannot damage a note/, "the note-safety work is named on the closing list");
 
   // Plain words: the dialog is read by traders, so the changelog's internal
   // nouns must not leak into it.

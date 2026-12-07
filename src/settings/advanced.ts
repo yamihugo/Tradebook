@@ -243,7 +243,16 @@ function renderDefaultRisk(ctx: SettingsRenderContext, containerEl: HTMLElement,
       onChanged();
     };
     clear.addEventListener("click", () => {
-      if (window.confirm(`Remove all ${n} assumptions? Imports without a stop go back to being recorded with no risk.`)) void wipe();
+      void (async () => {
+        const ok = await confirmAction(ctx.plugin.app, {
+          title: `Remove all ${n} assumptions?`,
+          body: "Imports without a stop go back to being recorded with no risk.",
+          confirmLabel: "Remove",
+          cancelLabel: "Keep them",
+          destructive: true,
+        });
+        if (ok) await wipe();
+      })();
     });
   };
   // The verdict line opens the editor; the clear action is drawn under the

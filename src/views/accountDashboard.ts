@@ -921,7 +921,7 @@ export class AccountDashboardView extends ItemView {
     // that would read as bad trading. A tracked trade that closed flat is a real
     // zero and still shows, because then the data exists.
     const tracked = trackedAvailability === "tracked";
-    const na = (value: string): string => trackedReading(acc, scoped.length, value);
+    const na = (value: string): string => (scoped.length ? trackedReading(acc, scoped.length, value) : "—");
     const naInfo = (info: string): string => trackedNote(acc, scoped.length, info);
 
     // The tracking boundary and any reported history are metadata about the

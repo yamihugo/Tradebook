@@ -17,6 +17,7 @@ const obsidianStub = {
         "export class TFile { constructor(path) { this.path = path; this.name = path.split('/').pop(); this.extension = this.name.split('.').pop(); } }",
         "globalThis.__TradeModalTestTFile = TFile;",
         "export class ItemView { constructor(leaf) { this.leaf = leaf; } }",
+        "export class Modal { constructor() {} open() {} close() {} }",
         "export class MarkdownRenderer { static async render() {} }",
         "export class Notice {}",
         "export class App {}",
