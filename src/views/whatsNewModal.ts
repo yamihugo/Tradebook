@@ -140,6 +140,9 @@ class WhatsNewModal extends Modal {
 
   onClose(): void {
     this.contentEl.empty();
+    // Written again on the way out: the first write happens as the note opens,
+    // and a trader who quits straight after closing still must not see it again.
+    void this.plugin.markWhatsNewSeen(this.plugin.manifest.version);
     const target = this.restoreFocus;
     this.restoreFocus = null;
     if (!target || typeof target.focus !== "function") return;

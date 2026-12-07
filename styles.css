@@ -15437,8 +15437,8 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
 .tj-wn-page {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   gap: 14px;
-  height: 100%;
   min-height: 0;
   padding: 22px 26px;
   min-height: 0;
@@ -15452,7 +15452,6 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
 /* A page taller than the window scrolls itself, never the frame. 62px is the
    footer, which must stay put. */
 .tj-wn-page { max-height: calc(min(90vh, 700px) - 62px); }
-.tj-wn-stage { flex: 0 1 auto; }
 .tj-wn-page::-webkit-scrollbar { width: 8px; }
 .tj-wn-page::-webkit-scrollbar-track { background: transparent; }
 .tj-wn-page::-webkit-scrollbar-thumb {
