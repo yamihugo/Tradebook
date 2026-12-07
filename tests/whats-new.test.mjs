@@ -440,7 +440,7 @@ test("the announcement waits 2-3 seconds, yields to idle, and never interrupts a
   assert.match(main, /setTimeout\([^;]*2400\)/);
   assert.match(main, /requestIdleCallback[\s\S]{0,300}timeout: 500/);
   assert.match(main, /isEditingTarget\(/);
-  assert.match(main, /attempt >= 8/);
+  assert.match(main, /attempt >= 4/, "an edit delays the note by seconds, never cancels it");
   assert.match(main, /this\._whatsNewAutoHandled = true;/);
 });
 
