@@ -46,6 +46,8 @@ jobs:
       # step fails only on a real regression.
       - name: Test
         run: npm test
+        # A hung test must fail the release, not hold it for six hours.
+        timeout-minutes: 30
 
       - name: Lint
         run: npx eslint src --max-warnings=10
