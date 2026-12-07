@@ -162,6 +162,28 @@ function readableDate(iso: string): string {
   return `${Number(m[3])} ${month} ${m[1]}`;
 }
 
+/** A picture on the cover, at a size where the change is actually visible. */
+async function renderCoverShot(host: HTMLElement, shot: WhatsNewScreenshot, opts: WhatsNewRenderOptions): Promise<void> {
+  const darkTheme =
+    typeof document !== "undefined" && Boolean(document.body?.classList?.contains("theme-dark"));
+  const wanted = darkTheme && shot.dark ? shot.dark : shot.file;
+  let src = "";
+  try {
+    src = (await opts.resolveScreenshot(wanted)) ?? "";
+  } catch {
+    src = "";
+  }
+  if (!src) {
+    host.remove();
+    return;
+  }
+  const figure = host.createEl("figure", { cls: shot.logo ? "tj-wn-cover-shot is-logo" : "tj-wn-cover-shot" });
+  const image = figure.createEl("img", { attr: { src, alt: shot.alt } });
+  image.setAttribute("draggable", "false");
+  image.addEventListener("error", () => figure.remove());
+  if (shot.caption) figure.createEl("figcaption", { cls: "tj-wn-cover-cap", text: shot.caption });
+}
+
 /** A brand mark: tiny, themed, and silent when the file is missing. */
 async function renderMark(host: HTMLElement, shot: WhatsNewScreenshot, opts: WhatsNewRenderOptions): Promise<void> {
   const darkTheme =
@@ -198,24 +220,26 @@ function renderIntro(
   nav: { goTo: (index: number) => void }
 ): HTMLElement {
   const page = stage.createDiv({ cls: "tj-wn-page tj-wn-intro" });
-  const hero = page.createDiv({ cls: "tj-wn-hero" });
+  // Two columns: the words on the left, the real pictures on the right. The
+  // pictures are what make a cover worth looking at, and they prove the claim.
+  const grid = page.createDiv({ cls: "tj-wn-intro-grid" });
+  const left = grid.createDiv({ cls: "tj-wn-intro-left" });
+
+  const hero = left.createDiv({ cls: "tj-wn-hero" });
   const eyebrow = hero.createDiv({ cls: "tj-wn-eyebrow" });
   eyebrow.createSpan({ cls: "tj-wn-eyebrow-mark", attr: { "aria-hidden": "true" } });
   eyebrow.createSpan({ text: "Tradebook" });
-  const titleRow = hero.createDiv({ cls: "tj-wn-title-row" });
-  titleRow.createEl("h2", { cls: "tj-wn-title", text: `Tradebook ${current.release.version}` });
+  hero.createEl("h2", { cls: "tj-wn-title", text: `Tradebook ${current.release.version}` });
   const meta = [readableDate(current.release.date ?? ""), opts.manual ? "opened from Settings" : "installed just now"]
     .filter(Boolean)
     .join(" · ");
   if (meta) hero.createDiv({ cls: "tj-wn-meta", text: meta });
 
-  const introBody = page.createDiv({ cls: "tj-wn-intro-body" });
+  const introBody = left.createDiv({ cls: "tj-wn-intro-body" });
   introBody.createEl("p", {
     cls: "tj-wn-headline",
     text: current.release.intro ?? current.release.headline,
   });
-
-
 
   if (points.length) {
     const inThis = introBody.createDiv({ cls: "tj-wn-points" });
@@ -227,12 +251,24 @@ function renderIntro(
         attr: { type: "button" },
       });
       row.createSpan({ cls: "tj-wn-dot", attr: { "aria-hidden": "true" } });
-      row.createSpan({ cls: "tj-wn-points-text", text: item.text });
+      const body = row.createSpan({ cls: "tj-wn-points-body" });
+      body.createSpan({ cls: "tj-wn-points-text", text: item.text });
       row.createSpan({ cls: "tj-wn-points-go", text: "›" });
       row.addEventListener("click", () => nav.goTo(i + 1));
     });
   }
 
+  const shots = points
+    .map((item) => item.shot)
+    .filter((shot): shot is WhatsNewScreenshot => Boolean(shot))
+    // Screenshots first: a logo is a label, not evidence of a change.
+    .sort((a, b) => Number(Boolean(a.logo)) - Number(Boolean(b.logo)));
+  if (shots.length) {
+    const gallery = grid.createDiv({ cls: `tj-wn-cover-gallery is-${Math.min(shots.length, 2)}` });
+    for (const shot of shots.slice(0, 2)) void renderCoverShot(gallery, shot, opts);
+  } else {
+    page.addClass("is-single");
+  }
 
   if (view.previous.length) {
     const older = introBody.createEl("details", { cls: "tj-wn-previous" });

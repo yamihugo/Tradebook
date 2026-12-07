@@ -772,9 +772,9 @@ export default class TradebookPlugin extends Plugin {
 
   /**
    * Schedule the update summary 2–3 seconds after the workspace is ready, then
-   * take an idle moment. Only an `important` release auto-opens; every other
-   * update waits behind the Settings row and the command — a modal on each
-   * update is the case the evidence warns about.
+   * take an idle moment. Every update opens once, over the vault, so a trader
+   * sees what changed without going to Settings; `lastSeenVersion` means it is
+   * never shown twice, and the Settings row reopens it on demand.
    */
   private scheduleWhatsNewAnnouncement(): void {
     this.cancelWhatsNewAnnouncement();

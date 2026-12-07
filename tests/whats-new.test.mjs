@@ -243,18 +243,17 @@ test("asset paths stay below the plugin's assets folder", () => {
 
 // ------------------------------------------------------------- auto-open gate
 
-test("auto-open requires an unseen important release and a current data entry", () => {
+test("auto-open fires once per unseen release", () => {
   const releases = [
     release("1.1.4", [item("fixed")]),
     release("1.1.3", [item("fixed")], { important: true }),
     release("1.1.2", [item("added")]),
   ];
 
-  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.4", "1.1.2"), true, "an important skipped release still counts");
-  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.4", "1.1.3"), false, "the important release was already seen");
-  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.4", "1.1.4"), false);
-  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.2", "1.1.1"), false, "a quiet release never auto-opens");
-  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.9", "1.1.1"), false, "no data entry means no modal");
+  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.4", "1.1.3"), true, "the running version is unseen");
+  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.4", "1.1.4"), false, "seen once, never again");
+  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.2", "1.1.1"), true, "quiet releases announce themselves too");
+  assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.9", "1.1.1"), false, "a version with no entry opens nothing");
   assert.equal(whatsNew.shouldAutoOpen(releases, "1.1.4", ""), true, "an old data file has seen nothing");
 });
 
@@ -383,17 +382,20 @@ test("an important unseen release opens once and is marked seen before it opens"
   assert.equal(hasClass(view.contentEl, "tj-wn-preserved"), false, "1.1.3 makes no preservation claim");
 });
 
-test("a quiet release does not auto-open, but the manual path still works", () => {
+test("every update opens by itself over the vault, and the manual path still works", () => {
   globalThis.__wnModals = [];
   const plugin = makePlugin("1.1.2", "1.1.1");
-  assert.equal(modalEntry.openWhatsNewModal(plugin, { manual: false }), false);
-  assert.deepEqual(plugin.seen, []);
-  assert.equal(globalThis.__wnModals.length, 0);
-
-  assert.equal(modalEntry.openWhatsNewModal(plugin, { manual: true }), true);
+  assert.equal(modalEntry.openWhatsNewModal(plugin, { manual: false }), true, "an unseen release opens without being asked");
   assert.deepEqual(plugin.seen, ["1.1.2"]);
   assert.equal(globalThis.__wnModals.length, 1);
-  assert.equal(hasClass(globalThis.__wnModals[0].contentEl, "tj-wn-preserved"), true, "1.1.2 did preserve notes and screenshots");
+
+  // Seen now: the next launch is silent, and only the Settings row reopens it.
+  plugin.settings.lastSeenVersion = "1.1.2"; // what markWhatsNewSeen writes
+  assert.equal(modalEntry.openWhatsNewModal(plugin, { manual: false }), false);
+  assert.equal(globalThis.__wnModals.length, 1);
+  assert.equal(modalEntry.openWhatsNewModal(plugin, { manual: true }), true);
+  assert.equal(globalThis.__wnModals.length, 2);
+  assert.equal(hasClass(globalThis.__wnModals[1].contentEl, "tj-wn-preserved"), true, "1.1.2 did preserve notes and screenshots");
 });
 
 test("a seen release never re-opens automatically, and a missing entry never opens at all", () => {
@@ -470,7 +472,7 @@ test("the dialog is one named surface, sized by the frame, with the host's own c
   const block = css.slice(start, start + 9000);
   assert.ok(start > 0, "the release-notes block exists");
   // Width belongs to .modal; a content-only width leaves the host frame small.
-  assert.match(block, /\.tj-wn-modal\.modal \{[^}]*width: min\(940px/);
+  assert.match(block, /\.tj-wn-modal\.modal \{[^}]*width: min\(1120px/);
   assert.match(block, /\.tj-wn-page\[hidden\] \{ display: none; \}/, "only one page is shown at a time");
   assert.match(block, /\.tj-wn-item-page\.is-text-only/, "an item without a picture still gets a page");
   // Colour comes from the host's tokens, not the product's dark ramp.

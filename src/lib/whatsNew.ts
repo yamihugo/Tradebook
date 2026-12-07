@@ -56,6 +56,8 @@ export interface WhatsNewScreenshot {
   wide?: boolean;
   /** A brand logo rather than a screenshot: drawn at its own size, never stretched. */
   logo?: boolean;
+  /** A short label under the picture, so the cover says what you are looking at. */
+  caption?: string;
 }
 
 export interface WhatsNewRelease {
@@ -292,6 +294,13 @@ export function buildWhatsNew(releases: readonly WhatsNewRelease[], opts: WhatsN
  * never recency: an important release skipped two versions ago still counts.
  * A version with no data entry never auto-opens.
  */
+/**
+ * Every update announces itself once, over the vault.
+ *
+ * The owner's rule: after the plugin updates, the note opens by itself so a
+ * trader sees what changed without going looking for it. It never re-opens for
+ * a version that was already shown (`lastSeenVersion`), so it cannot nag.
+ */
 export function shouldAutoOpen(
   releases: readonly WhatsNewRelease[],
   currentVersion: string,
@@ -299,9 +308,9 @@ export function shouldAutoOpen(
 ): boolean {
   const current = releases.find((release) => sameVersion(release.version, currentVersion));
   if (!current) return false;
+  if (!current.items.length && !(current.minor ?? []).length) return false;
   if (isValidVersion(lastSeenVersion) && compareVersions(lastSeenVersion, currentVersion) >= 0) return false;
-  const window = releasesSince(releases, lastSeenVersion, currentVersion);
-  return window.some((release) => release.important === true);
+  return true;
 }
 
 /* -------------------------------------------------------------------- editor */
@@ -362,6 +371,7 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
           dark: "tradingview-dark.png",
           alt: "TradingView",
           logo: true,
+          caption: "TradingView",
         },
       },
       {
@@ -372,6 +382,7 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
           file: "settings-light.png",
           dark: "settings-dark.png",
           alt: "Tradebook settings as six cards, each showing its current value.",
+          caption: "The new Settings",
         },
       },
       {
@@ -381,6 +392,7 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
         shot: {
           file: "calendar-dark.png",
           alt: "December on the Home calendar: week 49, each day's result, and the week's total.",
+          caption: "Calendar with week totals",
           wide: true,
         },
       },
