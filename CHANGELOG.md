@@ -68,8 +68,8 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Streaks and tilt: a decision copied to several accounts counts once, not once per account.
 - Accounts: the tag badge keeps its contrast in light mode.
 - R shows on every trade that has a risk, in the same place and the same shape everywhere: no
-  markers, no messages, one look. A stop that came from the risk rule keeps its place in the Risk
-  row, labelled "Risk (assumed)", and the ratio is still shown. The ledger and every average keep
+  markers, no messages, one look. A stop that came from the risk rule still defines the risk the row
+  shows, and the ratio is worked out the same way as any other. The ledger and every average keep
   counting only stops a trade records.
 - The account card and Home read one financial population, so the same journal no longer shows
   two different Net, win rate or profit factor figures. A decision copied to several accounts
