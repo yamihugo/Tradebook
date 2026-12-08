@@ -57,7 +57,7 @@ function snapshotWith(notes, over = {}) {
     takenAt: "2026-11-30T09:14:02.113Z",
     pluginVersion: "1.1.4",
     device: "a1b2",
-    vault: "Hugo",
+    vault: "Example Vault",
     root: "Tradebook",
     trigger: "daily",
     settings: SETTINGS,

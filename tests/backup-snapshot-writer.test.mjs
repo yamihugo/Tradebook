@@ -93,7 +93,7 @@ const input = (over = {}) => ({
   takenAt: TAKEN_AT,
   pluginVersion: "1.1.4",
   device: "A1B2",
-  vault: "Hugo",
+  vault: "Example Vault",
   root: "Tradebook",
   ...over,
 });

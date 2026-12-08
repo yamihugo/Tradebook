@@ -28,7 +28,7 @@ npm run build         # type-check, then bundle main.js with esbuild
 To try it in Obsidian: put `main.js`, `manifest.json` and `styles.css` into
 `<vault>/.obsidian/plugins/tradebook/`, then enable the plugin in Settings → Community plugins.
 `deploy/` holds the scripts this project uses for its own test vaults; they refuse any path that is
-not a `vault-dev` or `vault-test/*` folder on purpose.
+not a throwaway vault folder on purpose.
 
 ## Tests
 
