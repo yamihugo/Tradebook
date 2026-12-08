@@ -22,7 +22,7 @@ import { reportedHistorySummary } from "../lib/reportedHistory";
 import { accountValueSeries, computeAccountMetrics, computeRecordedAccountMovement } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
-import { tradeCostCoverage } from "../lib/money";
+import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
 import { isTrackedTrade, trackingStartOf, historyAvailability, trackedReading, trackedNote, openingPeakOf, openingCapital, hasOpeningBalance, missingOpeningBalance, accountBoundary, OPENING_BALANCE_REQUIRED_NOTE, NO_TRACKED_DATA_NOTE } from "../lib/tracking";
 import { sessionLabel, sessionRank } from "../lib/sessions";
 import { renderTradeTable, resolveOrder, DEFAULT_ACCOUNT_ORDER } from "../lib/tradeTable";
@@ -921,7 +921,7 @@ export class AccountDashboardView extends ItemView {
     // that would read as bad trading. A tracked trade that closed flat is a real
     // zero and still shows, because then the data exists.
     const tracked = trackedAvailability === "tracked";
-    const na = (value: string): string => trackedReading(acc, scoped.length, value);
+    const na = (value: string): string => (scoped.length ? trackedReading(acc, scoped.length, value) : "—");
     const naInfo = (info: string): string => trackedNote(acc, scoped.length, info);
 
     // The tracking boundary and any reported history are metadata about the
@@ -1235,7 +1235,7 @@ export class AccountDashboardView extends ItemView {
       };
       habits.createDiv({ cls: "tj-acc-mgroup", text: "Habits" });
       dRow(habits, "Review evidence", `${M.reviewedPct.toFixed(0)}%`, M.reviewedPct >= 80 ? "tj-pos" : "tj-warn", "Trades with explicit review evidence. Field coverage remains descriptive and does not decide this state.");
-      dRow(habits, "Stop defined", `${M.stopDefinedPct.toFixed(0)}%`, M.stopDefinedPct >= 90 ? "tj-pos" : "tj-warn", "Trades where a risk is defined: the platform's own stop, or a default-risk rule you set (marked assumed).");
+      dRow(habits, "Stop defined", `${M.stopDefinedPct.toFixed(0)}%`, M.stopDefinedPct >= 90 ? "tj-pos" : "tj-warn", "Trades where a risk is defined: the platform's own stop, or a default-risk rule you set.");
       dRow(habits, "Strategy tagged", `${(100 - M.untaggedPct).toFixed(0)}%`, M.untaggedPct > 30 ? "tj-warn" : "tj-pos", "Trades with a strategy tag.");
       dRow(habits, "Rating avg", M.avgRating ? M.avgRating.toFixed(1) : "—", M.avgRating >= 4 ? "tj-pos" : "", "Average execution/quality rating you gave yourself.");
 
@@ -1565,7 +1565,7 @@ export class AccountDashboardView extends ItemView {
     // The account's own Net P&L, named for its scope: this page reads one
     // account, so it can never be mistaken for the portfolio or a decision.
     perfRow("Account Net P&L", fmtMoney(M.net), M.net >= 0 ? "tj-pos" : "tj-neg", "Net result of this account's recorded trades, after recorded costs. Payouts and deposits move the balance, not this number.");
-    perfRow("Gross profit factor", Number.isFinite(M.grossProfitFactor) ? M.grossProfitFactor.toFixed(2) : M.grossProfitFactor > 0 ? "∞" : "—", "", "Gross winning results divided by gross losing results, before recorded costs.");
+    perfRow("Gross profit factor", fmtProfitFactor(M.grossProfitFactor), "", "Gross winning results divided by gross losing results, before recorded costs.");
     perfRow("Net result per trade", fmtMoney(M.expectancy), M.expectancy >= 0 ? "tj-pos" : "tj-neg", "Average Net result per recorded trade.");
     perfRow("Avg win / loss", M.avgLoss ? `${fmtMoney(M.avgWin)} / ${fmtMoney(-M.avgLoss)}` : fmtMoney(M.avgWin), "", "Average positive and negative Net trade results.");
     perfRow("Reached 1R", M.pctGE1R ? `${M.pctGE1R.toFixed(0)}%` : "—", "", "How often a trade reached at least 1R.");

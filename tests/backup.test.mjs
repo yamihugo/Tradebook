@@ -99,6 +99,39 @@ test("summariseBackup refuses a file with no settings", () => {
   assert.match(empty.error, /no settings/);
 });
 
+test("summariseBackup refuses a notes list that is not an array", () => {
+  for (const notes of ["x", null, { path: "a.md", content: "x" }]) {
+    const summary = backup.summariseBackup({
+      kind: backup.BACKUP_KIND,
+      version: 1,
+      settings: {},
+      notes,
+    });
+    assert.equal(summary.ok, false, `notes: ${JSON.stringify(notes)} must be refused`);
+    assert.match(summary.error, /notes list/, "the message says which part of the file is wrong");
+  }
+});
+
+test("summariseBackup refuses a note without a path or without text", () => {
+  const noText = backup.summariseBackup({
+    kind: backup.BACKUP_KIND,
+    version: 1,
+    settings: {},
+    notes: [{ path: "Tradebook/2026/09/trades/a.md" }],
+  });
+  assert.equal(noText.ok, false);
+  assert.match(noText.error, /no text/);
+
+  const noPath = backup.summariseBackup({
+    kind: backup.BACKUP_KIND,
+    version: 1,
+    settings: {},
+    notes: [{ content: "---\ntype: trade\n---\n" }],
+  });
+  assert.equal(noPath.ok, false);
+  assert.match(noPath.error, /no path/);
+});
+
 test("summariseBackup falls back to the notes when counts are missing", () => {
   const summary = backup.summariseBackup({
     kind: backup.BACKUP_KIND,
@@ -115,4 +148,36 @@ test("summariseBackup falls back to the notes when counts are missing", () => {
 test("backupFilename is dated and stable", () => {
   const name = backup.backupFilename(new Date("2026-09-30T12:00:00Z"));
   assert.equal(name, "tradebook-backup-2026-09-30.json");
+});
+
+test("a path outside the journal, or a duplicate, refuses the whole file", () => {
+  // The snapshot restore always refused these; the backup-file restore checked
+  // only that the list was a list, so a hand-edited file could write a note
+  // anywhere in the vault and create the same note twice.
+  const root = "Tradebook";
+  assert.equal(backup.backupNotesProblem([{ path: "Tradebook/a.md", content: "# a" }], { root }), null);
+
+  for (const path of [
+    "/etc/passwd.md",
+    "Tradebook/../outside.md",
+    "Other/a.md",
+    "Tradebook/_tradebook/cache.md",
+    "Tradebook/a\\b.md",
+  ]) {
+    const msg = backup.backupNotesProblem([{ path, content: "x" }], { root });
+    assert.ok(msg, `${path} must be refused`);
+    assert.match(msg, /Nothing was changed/);
+  }
+
+  const twice = backup.backupNotesProblem(
+    [
+      { path: "Tradebook/a.md", content: "x" },
+      { path: "Tradebook/a.md", content: "y" },
+    ],
+    { root },
+  );
+  assert.match(twice, /twice/);
+
+  // Without a root, the shape rules still apply; the snapshot path guards the rest.
+  assert.match(backup.backupNotesProblem([{ path: "../a.md", content: "x" }]), /walks out/);
 });

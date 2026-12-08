@@ -9,6 +9,7 @@ This page explains the direction. The [changelog](CHANGELOG.md) records the chan
 - Fixing bugs and UI issues found during everyday use.
 - Making keyboard and mouse navigation easier across the main screens.
 - Improving light mode.
+- Telling you what changed: every release opens a short Update Notes page, and a new feature is introduced there with a picture.
 - Adding a first-run guide and help where it's needed.
 - Tidying up interactions and lightweight animations.
 - Making layouts and navigation more comfortable on phones and tablets.

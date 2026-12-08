@@ -3,12 +3,14 @@ import type TradebookPlugin from "../main";
 import { PropAccount, Trade } from "../types";
 import { accountFilters, renderAppShell } from "../ui";
 import { firmLabel as catalogLabel } from "../lib/firmLogos";
-import { fmtMoney2, fmtMoneyAbs, fmtMoneyCompact, isFiniteNumber, todayKey, zoneWallParts } from "../tz";
+import { fmtMoney2, fmtMoneyAbs, fmtMoneyCompact, fmtMoneyTier, isFiniteNumber, todayKey, zoneWallParts } from "../tz";
+import { bindPopover } from "../lib/a11y";
 import { attachTip, refreshTipDescription } from "../lib/tip";
 
 import { netPnl } from "../lib/fees";
 import { hasSingleStrategy, hasValidRating } from "../lib/strategySelection";
 import { renderEmptyState as renderEmptyBox } from "../lib/emptyState";
+import { payoutTotals } from "../lib/payoutTotals";
 import {
   clamp as gClamp,
   collides,
@@ -204,6 +206,23 @@ export const WIDGET_ID_ALIASES: Record<string, string> = {
 };
 
 /**
+ * Resolve an id through the alias chain to a fixed point.
+ *
+ * The chains are two hops deep (`besthours` → `hour` → `breakdown`). A single
+ * rewrite pass leaves the intermediate id in place, `allowedIds()` then rejects
+ * it, and the tile is dropped — and written back without it.
+ */
+export function canonicalWidgetId(id: string): string {
+  let cur = id;
+  for (let hop = 0; hop < 8; hop++) {
+    const next = WIDGET_ID_ALIASES[cur];
+    if (!next || next === cur) return cur;
+    cur = next;
+  }
+  return cur;
+}
+
+/**
  * Home — the default the trader actually chose and applied in his own vault,
  * copied here card for card (24 columns × 32 rows of 54px).
  *
@@ -348,13 +367,9 @@ function formatMetricDelta(id: string, delta: number): string {
 
 /** Build a formatter that mirrors the target string's style. */
 function metricFormatter(target: string): (v: number) => string {
-  if (target.includes("$")) {
-    return (v) =>
-      `${v >= 0 ? "+$" : "-$"}${Math.abs(v).toLocaleString(undefined, {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}`;
-  }
+  // The money branch is the metric band's count-up: same formatter as the
+  // figure it animates towards, currency symbol from settings included.
+  if (target.includes("$")) return (v: number) => fmtMoney2(v);
   if (target.includes("%")) return (v) => `${v.toFixed(1)}%`;
   if (target.endsWith("R")) return (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`;
   const dot = target.indexOf(".");
@@ -642,17 +657,22 @@ export abstract class WidgetGridView extends ItemView {
 
   /**
    * A leaf coming back from a hidden tab (or a layout change) reports a real
-   * width that the last render may not have seen. Re-render only when the column
-   * count actually differs — a plain reveal with the same width costs nothing,
-   * and the saved positions are re-applied from the stored layout.
+   * width that the last render may not have seen. Re-render when the width the
+   * cards were painted at no longer matches the box — a plain reveal at the same
+   * width costs nothing, and the saved positions are re-applied from the stored
+   * layout. Comparing only the column count missed every resize inside one
+   * column bucket (up to ~53px), which is how a narrowed pane kept its wide
+   * cards with the right edge cut off and no scrollbar.
    */
   onResize(): void {
     if (this._interacting || !this.gridEl) return;
     const grid = this.gridEl;
     const measured = Math.max(grid.clientWidth, this.contentEl.clientWidth);
     if (measured <= 0) return;
-    const gridW = grid.clientWidth || Math.max(240, measured - 40);
-    if (columnCount(gridW) === this.activeCols) return;
+    const gridW = grid.clientWidth || Math.max(240, measured - 80);
+    const p = this._lastPainted;
+    const paintedW = p ? p.colW * p.cols + GAP * (p.cols - 1) : 0;
+    if (columnCount(gridW) === this.activeCols && Math.abs(gridW - paintedW) < 2) return;
     this.renderPreservingScroll();
   }
 
@@ -1267,7 +1287,7 @@ export abstract class WidgetGridView extends ItemView {
     // Deprecated ids are rewritten to their canonical replacement, so a saved
     // layout written before the rename keeps its tiles instead of losing them.
     layout.forEach((it) => {
-      if (it && WIDGET_ID_ALIASES[it.i]) it.i = WIDGET_ID_ALIASES[it.i];
+      if (it && it.i) it.i = canonicalWidgetId(it.i);
     });
     // Aliases can collapse several old ids onto one, so dedupe by id — keeping
     // the largest tile (the one the user likely resized), else the first seen.
@@ -1885,7 +1905,11 @@ export abstract class WidgetGridView extends ItemView {
     const activeFilters = this._accountIds.length + this._accountTypes.length;
     const fbtn = actions.createEl("button", {
       cls: "tj-filterbtn" + (this.filtersOpen || activeFilters ? " is-active" : ""),
-      attr: { type: "button", "aria-label": activeFilters ? `Filters (${activeFilters} on)` : "Filters" },
+      attr: {
+        type: "button",
+        "aria-label": activeFilters ? `Filters (${activeFilters} on)` : "Filters",
+        "aria-expanded": "false",
+      },
     });
     attachTip(fbtn, { title: "Filters", sub: "Which accounts these pages count. Dates are set in the bar next to this." });
     setIcon(fbtn, "sliders-horizontal");
@@ -1904,11 +1928,13 @@ export abstract class WidgetGridView extends ItemView {
     // trader does while reading. It sits outside the edit controls and wears a
     // quieter button, because "what this page is" and "what is on this page" are
     // two different questions and used to look like one row of twins.
+    let layoutBtn: HTMLElement | null = null;
     if (this.viewKey() === "home") {
       const lbtn = actions.createEl("button", {
         cls: "tj-layoutbtn" + (this.layoutsOpen ? " is-active" : ""),
-        attr: { type: "button", "aria-label": "Layouts" },
+        attr: { type: "button", "aria-label": "Layouts", "aria-expanded": "false" },
       });
+      layoutBtn = lbtn;
       const lic = lbtn.createSpan({ cls: "tj-btn-icon" });
       setIcon(lic, "layout-panel-left");
       lbtn.createSpan({ text: "Layouts" });
@@ -1925,11 +1951,13 @@ export abstract class WidgetGridView extends ItemView {
 
     // In edit mode, a labelled "Add widget" opens a dropdown that stays open,
     // so several widgets can be added in one go.
+    let addWidgetBtn: HTMLElement | null = null;
     if (this.editMode) {
       const abtn = actions.createEl("button", {
         cls: "tj-addwidget" + (this.widgetMenuOpen ? " is-active" : ""),
-        attr: { type: "button", "aria-label": "Add widget" },
+        attr: { type: "button", "aria-label": "Add widget", "aria-expanded": "false" },
       });
+      addWidgetBtn = abtn;
       const aic = abtn.createSpan({ cls: "tj-btn-icon" });
       setIcon(aic, "plus");
       abtn.createSpan({ text: "Add widget" });
@@ -1959,9 +1987,9 @@ export abstract class WidgetGridView extends ItemView {
       void this.plugin.saveSettings();
     });
 
-    if (this.filtersOpen) this.renderFilterPopover(header);
-    if (this.widgetMenuOpen) this.renderWidgetMenu(header);
-    if (this.layoutsOpen && this.viewKey() === "home") this.renderLayoutsPopover(header);
+    if (this.filtersOpen) this.renderFilterPopover(header, fbtn);
+    if (this.widgetMenuOpen && addWidgetBtn) this.renderWidgetMenu(header, addWidgetBtn);
+    if (this.layoutsOpen && layoutBtn && this.viewKey() === "home") this.renderLayoutsPopover(header, layoutBtn);
     return header;
   }
 
@@ -2005,14 +2033,21 @@ export abstract class WidgetGridView extends ItemView {
   }
 
   /** Dropdown list of addable widgets — stays open for multiple adds. */
-  renderWidgetMenu(header: HTMLElement): void {
+  renderWidgetMenu(header: HTMLElement, trigger: HTMLElement): void {
     const backdrop = header.createDiv({ cls: "tj-pop-backdrop" });
-    backdrop.addEventListener("click", () => {
-      this.widgetMenuOpen = false;
-      this.rerenderHeaderOnly();
-    });
     const pop = header.createDiv({ cls: "tj-popover tj-widgetmenu" });
     pop.addEventListener("click", (e) => e.stopPropagation());
+    // Closing is local: the header these live in is rebuilt on the next paint
+    // anyway, and leaving it standing keeps the trigger — and the keyboard —
+    // where they were.
+    const close = (): void => {
+      this.widgetMenuOpen = false;
+      trigger.removeClass("is-active");
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
     const menuHead = pop.createDiv({ cls: "tj-widgetmenu-head" });
     menuHead.createDiv({ cls: "tj-pop-section", text: "Add widget" });
     // A fixed headline metric lives in Home's band, so "already added" must
@@ -2103,15 +2138,19 @@ export abstract class WidgetGridView extends ItemView {
   }
 
   /** Home only: named layouts manager — switch, copy, rename, delete, restore. */
-  renderLayoutsPopover(header: HTMLElement): void {
+  renderLayoutsPopover(header: HTMLElement, trigger: HTMLElement): void {
     const plugin = this.plugin;
     const backdrop = header.createDiv({ cls: "tj-pop-backdrop" });
-    backdrop.addEventListener("click", () => {
-      this.layoutsOpen = false;
-      this.rerenderHeaderOnly();
-    });
     const pop = header.createDiv({ cls: "tj-popover tj-layouts" });
     pop.addEventListener("click", (e) => e.stopPropagation());
+    const close = (): void => {
+      this.layoutsOpen = false;
+      trigger.removeClass("is-active");
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
     pop.createDiv({ cls: "tj-pop-section", text: "Home layouts" });
     // What a layout IS, in one line, above the list. A fresh vault opens this to
     // an empty box with a Save button and no idea what saving would produce.
@@ -2265,7 +2304,7 @@ export abstract class WidgetGridView extends ItemView {
         this.widgetMenuOpen = false;
         this.rerenderHeaderOnly();
       });
-      if (this.periodMenuOpen) this.renderMorePeriodMenu(main);
+      if (this.periodMenuOpen) this.renderMorePeriodMenu(main, trigger);
       return;
     }
 
@@ -2315,16 +2354,19 @@ export abstract class WidgetGridView extends ItemView {
     }
   }
 
-  private renderMorePeriodMenu(host: HTMLElement): void {
+  private renderMorePeriodMenu(host: HTMLElement, trigger: HTMLElement): void {
     const backdrop = host.createDiv({ cls: "tj-pop-backdrop tj-period-more-backdrop" });
-    backdrop.addEventListener("click", () => {
+    const pop = host.createDiv({ cls: "tj-popover tj-period-more-menu" });
+    pop.addEventListener("click", (event) => event.stopPropagation());
+    const close = (): void => {
       this.periodMenuOpen = false;
       this.customPickerOpen = false;
       this.periodValidation = "";
-      this.rerenderHeaderOnly();
-    });
-    const pop = host.createDiv({ cls: "tj-popover tj-period-more-menu" });
-    pop.addEventListener("click", (event) => event.stopPropagation());
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
     pop.createDiv({ cls: "tj-pop-section", text: this.customPickerOpen ? "Custom range" : "More periods" });
 
     if (!this.customPickerOpen) {
@@ -3093,14 +3135,19 @@ export abstract class WidgetGridView extends ItemView {
 
 
 
-  renderFilterPopover(header: HTMLElement): void {
+  renderFilterPopover(header: HTMLElement, trigger: HTMLElement): void {
     const backdrop = header.createDiv({ cls: "tj-pop-backdrop" });
-    backdrop.addEventListener("click", () => {
-      this.filtersOpen = false;
-      this.rerenderHeaderOnly();
-    });
     const pop = header.createDiv({ cls: "tj-popover tj-popover-filters" });
     pop.addEventListener("click", (e) => e.stopPropagation());
+    const close = (): void => {
+      this.filtersOpen = false;
+      // The button stays lit only while a filter is actually in force.
+      trigger.toggleClass("is-active", this._accountIds.length + this._accountTypes.length > 0);
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
 
     // The box is named, like its three siblings. A floating card of two 10px
     // labels with no title was the weakest header control in the plugin.
@@ -3148,7 +3195,7 @@ export abstract class WidgetGridView extends ItemView {
       const firm = catalogLabel(acc.firmId) ?? "Other";
       const label = acc.name && acc.name !== "Custom Account"
         ? acc.name
-        : `${firm}${acc.size ? ` $${(acc.size / 1000).toFixed(0)}K` : ""} ${typeLabel(acc.type)}`.trim();
+        : `${firm}${acc.size ? ` ${fmtMoneyCompact(acc.size)}` : ""} ${typeLabel(acc.type)}`.trim();
       const on = this._accountIds.includes(acc.id);
       const row = accList.createEl("button", {
         cls: "tj-pop-acc" + (on ? " is-on" : ""),
@@ -3211,11 +3258,17 @@ export abstract class WidgetGridView extends ItemView {
 
     // Account scope: the selected account, else the account-type filter, else all
     // — the same filter every other widget answers to.
+    // The Home scope is a multi-select (`_accountIds`/`_accountTypes`). The
+    // legacy single-value getters collapse to null/"all" as soon as two are
+    // chosen, which silently widened this widget to every account on the page.
+    const ids = this._accountIds;
+    const types = this._accountTypes;
     const inScope = (acc: { id: string; type: string }): boolean => {
-      if (this.accountId) return acc.id === this.accountId;
-      if (this.filter === "all") return true;
-      if (this.filter === "live") return acc.type === "live" || acc.type === "personal";
-      return acc.type === this.filter;
+      if (ids.length && !ids.includes(acc.id)) return false;
+      if (types.length) {
+        return types.some((f) => f === acc.type || (f === "live" && acc.type === "personal"));
+      }
+      return true;
     };
 
     const scoped = (this.plugin.settings.payouts ?? []).filter((p) => {
@@ -3227,7 +3280,7 @@ export abstract class WidgetGridView extends ItemView {
     // apply: demos drop only while no account or account type was picked on
     // purpose. An explicit demo selection keeps its payouts, and it is checked
     // AFTER the scope above so the two rules never fight over the same row.
-    const explicitScope = !!this.accountId || this.filter !== "all";
+    const explicitScope = ids.length > 0 || types.length > 0;
     const excludeDemos = this.plugin.settings.excludeDemosFromPortfolio !== false && !explicitScope;
     const payouts = excludeDemos ? scoped.filter((p) => byId.get(p.accountId)?.type !== "demo") : scoped;
 
@@ -3245,7 +3298,14 @@ export abstract class WidgetGridView extends ItemView {
     const payoutsOf = (list: typeof rows): number =>
       list.reduce((s, p) => s + (isFiniteNumber(p.amount) ? p.amount : 0), 0);
 
-    const total = payoutsOf(rows);
+    // A journal reports what was recorded; it does not decide when money arrived.
+    // The headline is what was actually paid, and a payout still marked
+    // "requested" is shown beside it as what it is — asked for, not received.
+    const paidRows = rows.filter((p) => p.status !== "requested");
+    const requestedRows = rows.filter((p) => p.status === "requested");
+    const split = payoutTotals(rows);
+    const total = split.paid;
+    const requested = split.requested;
     const money = (n: number): string => fmtMoneyAbs(n, 2);
 
     const summary = body.createDiv({ cls: "tj-payout-summary" });
@@ -3254,20 +3314,28 @@ export abstract class WidgetGridView extends ItemView {
     setIcon(icon, "wallet");
     const amount = head.createDiv({ cls: "tj-payout-summary-value", text: money(total) });
     attachTip(amount, {
-      title: "Total payouts",
+      title: "Paid out",
       value: money(total),
-      sub: rows.length
-        ? "Cash paid out in the selected period and account scope; not P&L."
-        : "No payouts in this period and account scope.",
+      sub: paidRows.length
+        ? "Cash actually paid out in the selected period and account scope; not P&L."
+        : "No payout has been paid yet in this period and account scope.",
     });
     let sub: HTMLElement | null = null;
-    if (rows.length) {
+    if (paidRows.length || requestedRows.length) {
       const year = dateInZone(this.plugin.settings.timeZone).slice(0, 4);
-      const yearTotal = payoutsOf(rows.filter((p) => p.date.startsWith(year)));
-      sub = summary.createDiv({
-        cls: "tj-payout-summary-sub",
-        text: `${rows.length} payout${rows.length === 1 ? "" : "s"} · ${money(yearTotal)} in ${year}`,
+      const yearTotal = payoutsOf(paidRows.filter((p) => p.date.startsWith(year)));
+      sub = summary.createDiv({ cls: "tj-payout-summary-sub" });
+      sub.createSpan({
+        text: paidRows.length
+          ? `${paidRows.length} paid · ${money(yearTotal)} in ${year}`
+          : "Nothing paid yet in this period",
       });
+      if (requestedRows.length) {
+        sub.createSpan({
+          cls: "tj-payout-summary-pending",
+          text: ` · requested ${money(requested)}, not received`,
+        });
+      }
     }
     if (!rows.length) summary.createDiv({ cls: "tj-payout-summary-empty", text: "No payouts this period" });
 
@@ -4963,7 +5031,9 @@ export abstract class WidgetGridView extends ItemView {
         tiles,
         className: "tj-bd-treemap",
         maxTiles: dim.timeline ? tiles.length : undefined,
-        formatMoney: fmtMoneyCompact,
+        formatMoney: fmtMoneyTier,
+        // The tile is a label; its own hover card keeps the cents.
+        formatTip: fmtMoney2,
         onTileClick: openTile,
       });
     };

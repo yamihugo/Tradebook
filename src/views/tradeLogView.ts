@@ -3,10 +3,11 @@ import { hasSingleStrategy, hasValidRating } from "../lib/strategySelection";
 import type TradebookPlugin from "../main";
 import { Trade } from "../types";
 import { mountDateField } from "../lib/dates";
-import { dateInZone, periodBounds, type PeriodId } from "../lib/periods";
+import { dateInZone, ledgerPeriodId, periodBounds, type PeriodId } from "../lib/periods";
 import { renderAppShell, accountFilters } from "../ui";
 import { reviewStatus, matchesReviewFilter, hasPrint, type ReviewFilter } from "../lib/review";
 import { setTradeMistakeTags, updateTradeArrayFields, updateTradeFields, setTradeStrategy } from "../storage";
+import { bindPopover } from "../lib/a11y";
 import { attachTip } from "../lib/tip";
 import { renderEmptyState as renderEmptyBox } from "../lib/emptyState";
 import { analyticsTrades, journalDayKey } from "../lib/scope";
@@ -286,7 +287,7 @@ export class TradeLogView extends ItemView {
       if (f) {
         // This Month used to be stored as "1m"; read the old value once and keep
         // going with the clear id.
-        this.period = f.period === "1m" ? "thismonth" : (f.period ?? this.period);
+        this.period = ledgerPeriodId(f.period ?? this.period);
         this.symbolFilter = f.symbol ?? this.symbolFilter;
         // Each of these used to hold a single value; read that once and keep going
         // with the list, so an old view opens with exactly the same trades in it.
@@ -318,9 +319,11 @@ export class TradeLogView extends ItemView {
         // last week should not open with 150 trades. It always starts at 50 again.
       }
     }
-    // No period was ever saved, so open on the journal's default period.
+    // No period was ever saved, so open on the journal's default period. The
+    // setting's PeriodId calls the current month "1m"; the ledger's buttons call
+    // it "thismonth", so the default crosses the same mapping as saved prefs.
     if (!prefs?.filters?.period && this.plugin.settings.defaultPeriod) {
-      this.period = this.plugin.settings.defaultPeriod;
+      this.period = ledgerPeriodId(this.plugin.settings.defaultPeriod);
     }
     await this.refresh();
 
@@ -447,11 +450,9 @@ export class TradeLogView extends ItemView {
   navigate(nav: TradeLogNav): void {
     this.clearFilters();
     const scope = nav.scope ?? {};
-    // "1m" is the grid's id for the current month; the ledger calls it thismonth.
-    const periodMap: Record<string, string> = { "1m": "thismonth" };
     this.scopedPeriodLabel = scope.dateBounds?.label ?? "";
     this.scopedPeriodBounds = scope.dateBounds ? { start: scope.dateBounds.start, end: scope.dateBounds.end } : null;
-    this.period = periodMap[scope.period ?? ""] ?? scope.period ?? "all";
+    this.period = scope.period ? ledgerPeriodId(scope.period) : "all";
     if (this.period === "custom") {
       this.customFrom = this.scopedPeriodBounds?.start ?? scope.customFrom ?? "";
       this.customTo = this.scopedPeriodBounds?.end ?? scope.customTo ?? "";
@@ -845,7 +846,7 @@ export class TradeLogView extends ItemView {
     // and tucked at the bottom of the filters panel nobody found it.
     const colBtn = actions.createEl("button", {
       cls: "tj-filterbtn" + (this.columnsOpen ? " is-active" : ""),
-      attr: { type: "button" },
+      attr: { type: "button", "aria-expanded": "false" },
     });
     colBtn.createSpan({ cls: "tj-sr-only", text: "Columns" });
     attachTip(colBtn, { title: "Columns", sub: "What the ledger shows. The order is shared with each account's table." });
@@ -858,7 +859,7 @@ export class TradeLogView extends ItemView {
     });
 
     if (activeCount > 0) fbtn.createSpan({ cls: "tj-filterbtn-count", text: String(activeCount) });
-    if (this.columnsOpen) this.renderColumnsPopover(head);
+    if (this.columnsOpen) this.renderColumnsPopover(head, colBtn);
 
     // The attention queue — the gaps that usually cause it.
     this.renderAttention(main, s);
@@ -928,6 +929,20 @@ export class TradeLogView extends ItemView {
       const el = this.contentEl.querySelector(`[data-trade="${attrValue(this.anchor)}"]`);
       if (el) (el as HTMLElement).scrollIntoView({ block: "center" });
     }
+
+    // Back from a trade: the ledger was rebuilt by a brand-new view, so put the
+    // reader back on the row and at the offset they left. `preventScroll` keeps
+    // the restore from fighting the focus.
+    const place = this.plugin.tradeLogPlace;
+    if (place && (!place.anchor || place.anchor === this.anchor || !this.anchor)) {
+      this.plugin.tradeLogPlace = null;
+      const scroller = this.contentEl.querySelector<HTMLElement>(".tj-app-main");
+      const row = place.anchor
+        ? this.contentEl.querySelector<HTMLElement>(`[data-trade="${attrValue(place.anchor)}"]`)
+        : null;
+      if (scroller && place.scrollY) scroller.scrollTop = place.scrollY;
+      if (row) row.focus({ preventScroll: true });
+    }
   }
 
   /**
@@ -973,6 +988,10 @@ export class TradeLogView extends ItemView {
       onRowClick: (t) => {
         // Remember the row, so coming back from the trade lands on it again.
         this.anchor = t.id || "";
+        // The view is about to be replaced by the trade detail, so the place is
+        // kept on the plugin: a new view instance reads it once and forgets it.
+        const scroller = this.contentEl.querySelector<HTMLElement>(".tj-app-main");
+        this.plugin.tradeLogPlace = { anchor: this.anchor, scrollY: scroller?.scrollTop ?? 0 };
         void this.plugin.openTradeDetail({
           id: t.id || "",
           from: {
@@ -1865,14 +1884,20 @@ export class TradeLogView extends ItemView {
     paint();
   }
 
-  private renderColumnsPopover(header: HTMLElement): void {
+  private renderColumnsPopover(header: HTMLElement, trigger: HTMLElement): void {
     const backdrop = header.createDiv({ cls: "tj-pop-backdrop" });
-    backdrop.addEventListener("click", () => {
-      this.columnsOpen = false;
-      this.render();
-    });
     const pop = header.createDiv({ cls: "tj-popover tj-tl-pop tj-tl-colpop" });
     pop.addEventListener("click", (e) => e.stopPropagation());
+    // Closing removes just this panel: the ledger behind it is not touched, so
+    // the scroll position and the keyboard stay where the trader left them.
+    const close = (): void => {
+      this.columnsOpen = false;
+      trigger.removeClass("is-active");
+      backdrop.remove();
+      pop.remove();
+    };
+    backdrop.addEventListener("click", close);
+    bindPopover(trigger, pop, close);
     pop.createDiv({ cls: "tj-pop-section", text: "Columns" });
 
     /* ── Vertical list with drag handles + checkboxes ── */
@@ -2186,7 +2211,7 @@ export class TradeLogView extends ItemView {
     // 4 — when it happened, read as a session rather than a clock. Folded: the
     // clock is the question a trader asks last, so it does not open the drawer.
     g = section("Session", true);
-    pills(g, [["all", "All"], ["rth", "RTH"], ["off", "Overnight"], ["newyork", "New York"], ["london", "London"], ["asia", "Asia"], ["none", "No time"]], [this.sessionFilter], (v) => { this.sessionFilter = v; this.renderPreservingDrawerScroll(); });
+    pills(g, [["all", "All"], ["off", "Off hours"], ["newyork", "New York"], ["london", "London"], ["asia", "Asia"], ["none", "No time"]], [this.sessionFilter], (v) => { this.sessionFilter = v; this.renderPreservingDrawerScroll(); });
 
     // 5 — what the note was missing. Folded with the tags below: both are the
     // second pass over a journal, not the first.

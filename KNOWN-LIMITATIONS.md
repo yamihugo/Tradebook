@@ -36,6 +36,9 @@ mistaken for a missing feature.
   same initial risk distance. Both need a recorded stop that defines the risk and a contract
   the journal can price. Without them the values read as a dash. A later recorded stop is shown
   separately and never rewrites the initial risk the ratios were measured against.
+- **R is measured against the dollars the trade shows at risk.** Where the stop came from the risk
+  rule rather than from the note, the ratio is still shown — the row looks the same on every trade,
+  with no marker and no per-trade explanation. Averages and scores read only stops a trade records.
 
 ## Import formats
 
@@ -58,7 +61,8 @@ mistaken for a missing feature.
   - Must have the complete observed header: `Trade number, Type, Date and time, Signal, Price USD, Size (qty), Net PnL USD, Commission USD`
   - No account column (the importer assigns "TradingView Replay" as the account label)
   - Each trade number must be one entry and one exit. Any other shape is left out and counted in the import receipt instead of being reconstructed.
-  - The file's commission and net P&L are held for review rather than applied, so a Replay trade is not written silently with a cost treatment that has not been checked.
+  - Only contracts this journal prices can be imported. A trade on any other symbol is left out, named in the import receipt, and nothing from it is recorded — its money is derived from the contract's point value, and a stand-in would be a number nobody can trust. Ask for the contract to be added and the same file imports cleanly.
+  - The file's commission is recorded on the trade, and its Net P&L is checked against the gross calculation before the trade is saved. A trade whose commission cannot be read is left out and counted in the import receipt rather than saved with a guessed cost.
   - A Replay stamp that cannot be resolved to an instant is stored as unresolved and left out of the day, hour and session figures rather than placed on a guessed one.
   - Replay comes in on its own. A selection that mixes a Replay file with broker reports or cash history is refused, so every trade keeps one clear source.
 
@@ -103,6 +107,17 @@ If you use a platform not listed above and can share an **anonymized export samp
   the same trade. Reconcile them and the generated model becomes history.
 - **Deleting a base trade deletes the generated copier legs** it created. An actual broker
   fill is never removed.
+
+## Snapshots and backup files
+
+- **A snapshot lives inside the vault it protects.** It holds your settings, every trade note and the paths of the prints those notes expect — never the image bytes. Deleting the vault, or losing the disk, takes the snapshots with it; keep a copy of the folder outside Obsidian if the journal matters.
+- **How many are kept is bounded.** Up to 7 daily, 4 weekly and 6 monthly snapshots survive inside a 100 MB budget, and the newest two are never deleted. When the budget is full the oldest go first; when only the floor is left, nothing more is deleted and the folder grows instead.
+- **A snapshot that fails its own check is refused.** Each one carries a checksum, a byte count, a note count and a character total over what it wrote. A file that does not verify is refused rather than restored, and a snapshot written before 1.1.3 has no check block — it is listed, but it cannot be restored.
+- **Restoring is per note, and it keeps what it replaces.** The note is written back from the snapshot, and the version it replaced is kept beside it as a pre-restore record, so a restore is not a one-way door.
+- **A backup file is the copy you keep elsewhere.** It carries settings and notes for moving a journal to another vault or device; the chart images stay where they are.
+- **A snapshot is taken when Obsidian opens, at most once a day.** A session left running for days takes no further snapshot until it is reopened.
+- **An export refuses rather than guesses.** If a note cannot be read, or comes back empty, nothing is written and the note is named; the file that is kept is read back first.
+- **The backup-file restore checks every path** — inside the journal folder, no duplicates, never the reserved `_tradebook` folder — and writes notes before settings, so a note that cannot be written leaves your settings as they were.
 
 ## Manual executions and review
 
@@ -153,8 +168,11 @@ If you use a platform not listed above and can share an **anonymized export samp
 
 ## Reporting, never enforcing
 
-- The journal never blocks, refuses, limits or locks anything — no order blocking, no
-  trade limits, no lockouts, no symbol blocks.
+- The journal never blocks, limits or locks anything you trade — no order blocking, no
+  trade limits, no lockouts, no account locks. One refusal exists and it is deliberate: a
+  contract the journal cannot price is not saved, because its P&L, risk and R would all be
+  guesses. Both the manual form and every import refuse it by name, and nothing from that
+  trade is written.
 - Where a prop-firm limit is breached, the number reads as **breached**. Limiting is the
   platform's job; reporting is ours.
 - A breached or unknown value reads as breached or unknown. Tradebook never guesses an

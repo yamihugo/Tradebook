@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { test } from "node:test";
 
 const settingsPath = new URL("../src/settings.ts", import.meta.url).pathname;
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-const settingsSource = readFileSync(new URL("../src/settings.ts", import.meta.url), "utf8");
+const settingsSource = [
+  readFileSync(new URL("../src/settings.ts", import.meta.url), "utf8"),
+  ...readdirSync(new URL("../src/settings/", import.meta.url))
+    .filter((file) => file.endsWith(".ts"))
+    .sort()
+    .map((file) => readFileSync(new URL(`../src/settings/${file}`, import.meta.url), "utf8")),
+].join("\n");
 const stubModules = {
   "./tz": "export const TIMEZONE_OPTIONS = []; export const detectSystemZone = () => 'UTC';",
   "./lib/brandIcons": "export const BRAND_MARKS = {}; export const appendBrandMark = () => {};",
@@ -14,6 +20,7 @@ const stubModules = {
   "./lib/diagnostics": "export const buildDiagnostics = async () => '';",
   "./views/backupRestore": "export const openBackupSummary = () => {};",
   "./views/settingsRestore": "export const openSettingsRestore = () => {};",
+  "./views/snapshotRestore": "export const openSnapshots = () => {};",
   "./lib/backup": "export const summariseBackup = () => ({});",
   "./lib/numeric": "export const freeNumeric = () => {};",
   "./lib/dropdown": "export const mountDropdown = () => {};",
@@ -21,6 +28,10 @@ const stubModules = {
   "./futures": "export const CORE_INSTRUMENTS = []; export const CORE_SYMBOLS = []; export const contractLabel = () => ''; export const futuresSpec = () => ({}); export const DEFAULT_ACCOUNT_RULES = [];",
   "./lib/accountTypes": "export const typeColor = () => ''; export const typeLabel = () => '';",
 };
+// Section modules import these with `../` as well as `./`; one stub serves both.
+for (const [specifier, source] of Object.entries({ ...stubModules })) {
+  if (specifier.startsWith("./")) stubModules[`../${specifier.slice(2)}`] = source;
+}
 
 const dom = new JSDOM("<!doctype html><html><body class='theme-light'></body></html>", { pretendToBeVisual: true });
 globalThis.document = dom.window.document;
@@ -44,6 +55,52 @@ proto.empty = function () { this.replaceChildren(); };
 proto.addClass = function (name) { this.classList.add(name); };
 proto.toggleClass = function (name, force) { this.classList.toggle(name, force); };
 
+const settingStub = `
+export class Setting {
+  constructor(container) {
+    this.settingEl = document.createElement("div");
+    this.settingEl.className = "setting-item";
+    this.nameEl = document.createElement("div");
+    this.nameEl.className = "setting-item-name";
+    this.descEl = document.createElement("div");
+    this.descEl.className = "setting-item-description";
+    this.controlEl = document.createElement("div");
+    this.controlEl.className = "setting-item-control";
+    this.settingEl.append(this.nameEl, this.descEl, this.controlEl);
+    container.appendChild(this.settingEl);
+  }
+  setName(text) { this.nameEl.textContent = text; return this; }
+  setDesc(text) { this.descEl.textContent = text; return this; }
+  setHeading() { return this; }
+  addText(cb) {
+    const input = document.createElement("input");
+    this.controlEl.appendChild(input);
+    cb({ inputEl: input, setPlaceholder() { return this; }, setValue(v) { input.value = v; return this; }, onChange() { return this; } });
+    return this;
+  }
+  addToggle(cb) {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    this.controlEl.appendChild(input);
+    cb({ setValue(v) { input.checked = !!v; return this; }, onChange() { return this; } });
+    return this;
+  }
+  addButton(cb) {
+    const el = document.createElement("button");
+    const api = {
+      setButtonText(text) { el.textContent = text; return api; },
+      setDisabled(value) { el.disabled = value; return api; },
+      setWarning() { return api; },
+      setCta() { return api; },
+      onClick(fn) { el.addEventListener("click", () => void fn()); return api; },
+    };
+    cb(api);
+    this.controlEl.appendChild(el);
+    return this;
+  }
+}
+`;
+
 const bundle = await build({
   entryPoints: [settingsPath],
   bundle: true,
@@ -58,14 +115,19 @@ const bundle = await build({
       build.onLoad({ filter: /^obsidian$/, namespace: "settings-test" }, () => ({
         contents: `
           export class App {}
+            export class Modal {
+              constructor(app) { this.app = app; this.contentEl = document.createElement('div'); this.titleEl = document.createElement('div'); this.contentEl.appendChild(this.titleEl); }
+              open() { document.body.appendChild(this.contentEl); this.onOpen && this.onOpen(); }
+              close() { this.onClose && this.onClose(); this.contentEl.remove(); }
+            }
           export class Notice { constructor() {} }
           export class PluginSettingTab { constructor(app, plugin) { this.app = app; this.plugin = plugin; this.containerEl = document.createElement('div'); } }
-          export class Setting {}
+          ${settingStub}
           export const setIcon = () => {};
         `,
         loader: "js",
       }));
-      build.onResolve({ filter: /^\.\/(?:tz|lib\/(?:brandIcons|diagnostics|backup|numeric|dropdown|tags|accountTypes)|views\/(?:renamePreview|backupRestore|settingsRestore)|futures)$/ }, (args) => ({ path: args.path, namespace: "settings-test" }));
+      build.onResolve({ filter: /^\.\.?\/(?:tz|lib\/(?:brandIcons|diagnostics|backup|numeric|dropdown|tags|accountTypes)|views\/(?:renamePreview|backupRestore|settingsRestore|snapshotRestore)|futures)$/ }, (args) => ({ path: args.path, namespace: "settings-test" }));
       build.onLoad({ filter: /.*/, namespace: "settings-test" }, (args) => ({ contents: stubModules[args.path], loader: "js" }));
     },
   }],
@@ -81,49 +143,58 @@ test("Support card displays the loaded manifest version", () => {
   tab.containerEl.remove();
 });
 
-test("Settings home sections can be reached and activated with keyboard controls", () => {
-  const tab = new SettingsTab({}, { manifest: { version: "test" } });
-  dom.window.document.body.appendChild(tab.containerEl);
-  let refreshes = 0;
-  tab.refresh = () => {
-    refreshes += 1;
-    tab.containerEl.empty();
-    tab.containerEl.createEl("button", { cls: "tj-set-back" });
+test("Settings headers are real buttons and move with the arrow, Home and End keys", () => {
+  const plugin = {
+    manifest: { version: "test" },
+    settings: {
+      journalName: "Alex",
+      currency: "$",
+      dateFormat: "YYYY-MM-DD",
+      use24HourTime: false,
+      showSeconds: false,
+      weekStart: "monday",
+    },
+    saveSettings: async () => {},
+    reloadAllViews: async () => {},
   };
+  const tab = new SettingsTab({}, plugin);
+  dom.window.document.body.appendChild(tab.containerEl);
   tab.display();
-  const rows = [...tab.containerEl.querySelectorAll(".tj-set-item")];
-  assert.ok(rows.length >= 7, "all settings sections are rendered");
-  const general = rows.find((row) => row.querySelector(".tj-set-title")?.textContent === "General");
-  assert.ok(general);
-  assert.equal(general.getAttribute("role"), "button");
-  assert.equal(general.getAttribute("aria-label"), "General");
-  assert.ok(general.getAttribute("aria-description"));
-  assert.equal(general.tabIndex, 0);
-  general.focus();
-  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-  general.dispatchEvent(enter);
-  assert.equal(enter.defaultPrevented, true, "Enter is handled without triggering browser behavior");
-  assert.equal(tab.active, "general");
-  assert.equal(refreshes, 1, "keyboard activation follows the same navigation path as clicking");
-  assert.equal(dom.window.document.activeElement.className, "tj-set-back", "focus moves into the opened settings section");
+  const headers = [...tab.containerEl.querySelectorAll(".tj-set-acc-head")];
+  assert.equal(headers.length, 6, "six card headers are rendered");
+  const first = headers[0];
+  assert.equal(first.tagName, "BUTTON", "a header is a real button, so Enter and Space work natively");
+  assert.equal(first.getAttribute("type"), "button");
+  assert.equal(first.getAttribute("aria-expanded"), "false");
+  assert.ok(first.getAttribute("aria-controls"), "the header names the body it controls");
 
-  tab.active = "root";
-  tab.display();
-  const journal = [...tab.containerEl.querySelectorAll(".tj-set-item")]
-    .find((row) => row.querySelector(".tj-set-title")?.textContent === "Journal");
-  journal.focus();
-  journal.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
-  assert.equal(tab.active, "journal");
-  assert.equal(refreshes, 2, "Space activates the section through the same click handler");
+  first.focus();
+  first.click();
+  assert.equal(first.getAttribute("aria-expanded"), "true", "clicking a header opens its card");
+  assert.equal(tab.containerEl.querySelectorAll(".tj-set-acc-item.is-open").length, 1, "one card at a time");
+
+  first.focus();
+  first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  assert.equal(dom.window.document.activeElement, headers[1], "ArrowDown moves focus to the next header");
+  headers[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+  assert.equal(dom.window.document.activeElement, headers[5], "End jumps to the last header");
+  headers[5].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+  assert.equal(dom.window.document.activeElement, headers[0], "Home jumps to the first header");
+  headers[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+  assert.equal(dom.window.document.activeElement, headers[5], "ArrowUp wraps to the previous header");
+
+  first.click();
+  assert.equal(first.getAttribute("aria-expanded"), "false", "clicking the open header closes it");
+  assert.equal(tab.containerEl.querySelectorAll(".tj-set-acc-item.is-open").length, 0);
   dom.window.close();
 });
 
-test("Settings home keyboard focus uses host theme tokens in Light and Dark", () => {
-  const focusRule = css.match(/\.tj-set-item:focus-visible\s*\{[^}]*\}/s);
-  assert.ok(focusRule, "Settings navigation rows have a visible keyboard-focus rule");
+test("Settings header keyboard focus uses host theme tokens in Light and Dark", () => {
+  const focusRule = css.match(/\.tj-set-acc-head:focus-visible\s*\{[^}]*\}/s);
+  assert.ok(focusRule, "Settings accordion headers have a visible keyboard-focus rule");
   assert.match(focusRule[0], /outline:[^;]*var\(--interactive-accent\)/);
-  assert.equal(/body\.theme-light[^{}]*\.tj-set-item:focus-visible/.test(css), false);
-  assert.equal(/body\.theme-dark[^{}]*\.tj-set-item:focus-visible/.test(css), false);
+  assert.equal(/body\.theme-light[^{}]*\.tj-set-acc-head:focus-visible/.test(css), false);
+  assert.equal(/body\.theme-dark[^{}]*\.tj-set-acc-head:focus-visible/.test(css), false);
 });
 
 test("Settings muted text follows the host Light token without overriding Dark", () => {

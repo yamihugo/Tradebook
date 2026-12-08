@@ -13,7 +13,7 @@
 // hour-of-day metrics need to place an entry's canonical instant on the clock.
 
 import type { Trade } from "../types";
-import { fmtMoney2 } from "../tz";
+import { fmtMoney2, fmtMoneyAbs } from "../tz";
 import { holdMinutesOf, tradeHourInZone, chronological } from "./instant";
 import { netPnl } from "./fees";
 import { streakStats } from "./process";
@@ -47,8 +47,7 @@ const dateKey: DayKey = (t) => t.date;
 const money = (v: number): string => fmtMoney2(v);
 const pct = (v: number): string => `${v.toFixed(1)}%`;
 /** Unsigned money (e.g. "-$1,086.00" where we add the sign ourselves). */
-const moneyAbs = (v: number): string =>
-  `$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const moneyAbs = (v: number): string => fmtMoneyAbs(v, 2);
 
 // One classification, decided by the shared Net summary: an unqualified
 // win/loss is the sign of the Net result of the logical decision. The only

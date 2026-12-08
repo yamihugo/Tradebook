@@ -9,6 +9,7 @@ data.json.bak*
 # Private working docs and dev material — never published
 /AGENTS.md
 /docs/*
+!/docs/UI-CONVENTIONS.md
 !/docs/archive/
 /docs/archive/*
 !/docs/archive/PHASE-5-REMAINING.md
@@ -20,5 +21,6 @@ data.json.bak*
 *.log
 .DS_Store
 
-# Hermes agent local state (verify recipe, agent scratch) — not source
-.hermes/
+
+# Dispatcher worktrees for in-flight cards — build artefacts, not source
+.worktrees/

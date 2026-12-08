@@ -216,6 +216,15 @@ export async function updatePrintInboxEntry(app: App, root: string, entry: Print
   await app.vault.modify(sidecar, printInboxMarkdown(entry));
 }
 
+/**
+ * Move one queue print — its sidecar and its image — to the trash.
+ *
+ * This primitive deletes files; it does not decide ownership. A bulk caller
+ * that prunes by date must exclude every image a trade note references first
+ * (`collectNoteReferencedPrintPaths` in `printReferences.ts`): `print-groups/`
+ * sits at the vault root and is not part of a backup, so a sidecar can never be
+ * the only record that a print is owned.
+ */
 export async function deletePrintInboxEntry(app: App, root: string, entry: PrintInboxEntry): Promise<void> {
   if (!isSafePrintInboxEntry(root, entry)) throw new Error("Print Queue entry path is invalid.");
   const image = app.vault.getAbstractFileByPath(entry.imagePath);

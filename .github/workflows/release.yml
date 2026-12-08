@@ -5,25 +5,39 @@ name: Release Obsidian plugin
 # The tag MUST match the version in manifest.json.
 # BRAT reads only these release assets: manifest.json, main.js, styles.css.
 # The release is created as a DRAFT: review it, add notes, then Publish release.
+#
+# The suite runs in four shards. A single job took about an hour on a GitHub
+# runner (the same suite is ten minutes on one CPU locally), which made every
+# red run a mystery and every green one a wait. Four jobs of a quarter each,
+# run in parallel; the release job only starts when all four are green.
 
 on:
   push:
     tags:
       - "*"
 
-# contents: create/upload the release · id-token + attestations: build provenance
-# attestation (recommended for submission to the Obsidian community directory).
 permissions:
   contents: write
   id-token: write
   attestations: write
 
 jobs:
-  release:
+  test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The upgrade gate reads the *published* 1.1.2 source out of this
+          # repository's object store. A shallow clone carries only the tagged
+          # commit, so the gate fails on a missing object — a red run that says
+          # nothing about the candidate. Full history makes the gate mean what
+          # it says.
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -33,6 +47,61 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Test shard ${{ matrix.shard }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          # The five browser tests measure a real Chromium. The runner has none we
+          # trust, and a probe that hangs or half-works turns a test run into a
+          # mystery. Point the probe at a path that cannot work: they skip, and the
+          # rest of the suite still runs.
+          CHROMIUM_BIN: /nonexistent/chromium
+        run: |
+          set -o pipefail
+          files=$(ls tests/*.test.mjs | sort | awk -v n="$SHARD" '(NR-1)%4==n')
+          count=$(printf '%s\n' "$files" | wc -l)
+          echo "shard $SHARD: $count files"
+          node --test $files 2>&1 | tee "$RUNNER_TEMP/test-output.log" || {
+            # The job log needs a sign-in. An annotation does not: name the failing
+            # tests where anyone can read them.
+            grep -E "^not ok" "$RUNNER_TEMP/test-output.log" | head -8 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          }
+
+      # The job log needs a sign-in to read. This summary does not, and it is the
+      # first thing anyone looks at when a tag run goes red.
+      - name: Test result
+        if: always()
+        run: |
+          {
+            echo "### Shard ${{ matrix.shard }}"
+            echo '```'
+            grep -E "not ok|^# (tests|pass|fail|skipped)|Error:" "$RUNNER_TEMP/test-output.log" | tail -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npx eslint src --max-warnings=10
 
       - name: Build
         run: npm run build

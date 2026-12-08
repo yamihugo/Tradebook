@@ -251,3 +251,36 @@ test("correcting imported execution sides preserves source identity and recomput
   assert.equal(updated.executionCorrection.original.fills[0].side, "buy");
   assert.match(content.value, /Synthetic note body stays intact\./);
 });
+
+test("a correction that moves the exit past midnight moves the exit date with it", async () => {
+  // Entry 23:50, exit 00:20 — the trade closed on the next civil day. The note
+  // used to keep its old exit_date, so the day it closed on contradicted the
+  // instant it recorded.
+  const start = { ...original, origin: "manual", date: "2026-11-06", exitDate: "2026-11-06", entryTime: "23:50:00", exitTime: "23:59:00", timezone: "America/New_York" };
+  const content = { value: storage.tradeToMarkdown(start) };
+  const updated = await storage.updateManualTradeExecutions(
+    appFor(content),
+    file,
+    start,
+    { quantity: 4, entryPrice: 100, entryTime: "23:50:00" },
+    [{ quantity: 4, price: 101, time: "00:20:00" }]
+  );
+  const reopened = storage.parseTradeFromMarkdown(content.value);
+  assert.equal(updated.exitDate, "2026-11-07");
+  assert.equal(reopened.exitDate, "2026-11-07", "the note must carry the day the exit fell on");
+  assert.equal(reopened.date, "2026-11-06", "the entry keeps its own day");
+});
+
+test("a body line that looks like a field is not touched by a field edit", async () => {
+  // writeTradeFields used to run its regexes over the whole file, so a pasted
+  // YAML line in the note body was rewritten or deleted for good.
+  const content = {
+    value: `${storage.tradeToMarkdown(original)}\nexit_reason_source: pasted from a broker note\n`,
+  };
+  await storage.updateTradeFields(appFor(content), file, { exit_reason: "target reached" });
+  assert.ok(
+    content.value.includes("exit_reason_source: pasted from a broker note"),
+    "the body line must survive untouched"
+  );
+  assert.match(content.value, /^exit_reason: "target reached"$/m, "the frontmatter field is still set");
+});

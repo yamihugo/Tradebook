@@ -1,0 +1,73 @@
+import type { SettingsSection } from "./sections";
+import { groupLabel, select, settingRow } from "./row";
+
+/** General: who you are, and how money, dates and times read. */
+export const generalSection: SettingsSection = {
+  id: "general",
+  card: "you",
+  icon: "settings",
+  title: "General",
+  summary: () => "Currency, your name and how dates and times are shown.",
+  value: () => "",
+  rows(ctx, containerEl) {
+    groupLabel(containerEl, "You");
+    settingRow(containerEl, "user-round", "Your name", "Used in the greeting on Home. Leave it empty if you would rather not see your name.")
+      .addText((text) =>
+        text
+          .setPlaceholder("Your name")
+          .setValue(ctx.plugin.settings.journalName)
+          .onChange(async (v) => {
+            ctx.plugin.settings.journalName = v.trim();
+            await ctx.plugin.saveSettings();
+            await ctx.plugin.reloadAllViews();
+          })
+      );
+    groupLabel(containerEl, "Money, dates and times");
+    select(
+      settingRow(containerEl, "coins", "Currency", "The symbol shown next to every amount. It changes how figures read; it never converts them."),
+      ([["$", "US Dollar  $"], ["€", "Euro  €"], ["£", "Pound Sterling  £"], ["¥", "Japanese Yen  ¥"], ["R$", "Brazilian Real  R$"]] as [string, string][])
+        .map(([id, label]) => ({ id, label })),
+      ctx.plugin.settings.currency || "$",
+      async (v) => {
+        ctx.plugin.settings.currency = v;
+        await ctx.plugin.saveSettings();
+        await ctx.plugin.reloadAllViews();
+        ctx.refreshValues?.();
+      }
+    );
+
+    // The label is the date itself, so the choice is read at a glance; the exact
+    // pattern it stands for is the small line under it, not the headline.
+    select(
+      settingRow(containerEl, "calendar-days", "Date format", "How dates read everywhere in Tradebook."),
+      [
+        { id: "YYYY-MM-DD", label: "2026-09-13", note: "ISO · year, month, day" },
+        { id: "DD/MM/YYYY", label: "13/09/2026", note: "day first" },
+        { id: "MM/DD/YYYY", label: "09/13/2026", note: "month first" },
+        { id: "D MMM YYYY", label: "13 Sep 2026", note: "13 Sept 2026 · words" },
+      ],
+      ctx.plugin.settings.dateFormat || "YYYY-MM-DD",
+      async (v) => {
+        ctx.plugin.settings.dateFormat = v;
+        await ctx.plugin.saveSettings();
+        await ctx.plugin.reloadAllViews();
+        ctx.refreshValues?.();
+      },
+      "This changes how dates are written and read everywhere in Tradebook. The dates themselves are never altered."
+    );
+    select(
+      settingRow(containerEl, "calendar-range", "Week starts on", "Sets where 'this week' begins, for the calendar and every weekly figure."),
+      [{ id: "monday", label: "Monday" }, { id: "sunday", label: "Sunday" }],
+      ctx.plugin.settings.weekStart ?? "monday",
+      async (v) => {
+        ctx.plugin.settings.weekStart = v as "monday" | "sunday";
+        await ctx.plugin.saveSettings();
+        await ctx.plugin.reloadAllViews();
+      }
+    );
+    // "24-hour time" and "Show seconds" were removed rather than merged: nothing
+    // in the app reads those two keys, so any control for them would be a switch
+    // that changes a stored value and nothing on screen. Wiring them means
+    // reformatting every place a time is shown, which is its own piece of work.
+  },
+};

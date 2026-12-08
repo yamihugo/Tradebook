@@ -1,7 +1,7 @@
 import { App, Notice, Plugin, PluginManifest, type TAbstractFile, TFile, addIcon, normalizePath, type WorkspaceLeaf } from "obsidian";
-import { AccountRule, DEFAULT_ACCOUNT_RULES, classifyAccount, futuresSpec } from "./futures";
+import { AccountRule, DEFAULT_ACCOUNT_RULES, classifyAccount, futuresSpec, knownFuturesSpec } from "./futures";
 import { PropAccount, Trade, Payout, Deposit, FeeAdjustment, AccountType, StrategyRecord } from "./types";
-import { saveTrade, parseTradeFromMarkdown, deleteTradeFile, tradeFilename, tradeMonthPath, setTradeAccount, setTradeFields, updateTradeFields, renameTradeStrategy, updateTradeArrayFields, updateTradeScreenshots } from "./storage";
+import { saveTrade, parseTradeFromMarkdown, deleteTradeFile, tradeFilename, tradeMonthPath, setTradeAccount, setTradeFields, updateTradeFields, renameTradeStrategy, updateTradeArrayFields, updateTradeScreenshots, rewriteTradeNote } from "./storage";
 import { remapPrintReference, remapTradePrintFields } from "./lib/renamePrintReferences";
 function normalizePrintPath(path: string): string {
   const parts: string[] = [];
@@ -82,16 +82,23 @@ import { CopierMatchProposal, linkFollower, proposeMatchesForAccount, sameDecisi
 import { analyticsTrades, AnalyticsScope } from "./lib/scope";
 import { accountBoundary, isTrackedTrade as isTrackedTradeOn, openingCapital, trackingStartOf } from "./lib/tracking";
 import {
+  BACKUP_RETENTION_DEFAULT,
   BackupNote,
   BackupPayload,
   backupFilename,
+  backupNotesProblem,
   buildBackup,
+  writeBackupWithRotation,
 } from "./lib/backup";
+import { keepCopy, keepUnreadable, preUpdateName, shouldSnapshotBeforeUpdate, snapshotStamp } from "./lib/settingsSafety";
+import { describeLastRun, runSnapshot, shouldRunSnapshot } from "./lib/backupService";
+import { mergeSettingsDelta, settingsChangedElsewhere } from "./lib/settingsMerge";
+import { collectNoteReferencedPrintPaths } from "./lib/printReferences";
 import { setTypePrefs } from "./lib/accountTypes";
 import { setCurrencySymbol } from "./tz";
 import { computeMaturity, MaturityInput, MaturityScore, Phase } from "./lib/maturity";
 import { SettingsTab } from "./settings";
-import { HOME_DEFAULT, WIDGET_ID_ALIASES } from "./views/dashboard";
+import { HOME_DEFAULT, canonicalWidgetId } from "./views/dashboard";
 import type { DashItem } from "./views/dashboard";
 import { AccountDashboardView, ACCOUNT_DASH_VIEW_TYPE } from "./views/accountDashboard";
 import { openAddTradeModal } from "./views/addTradeModal";
@@ -105,6 +112,10 @@ import { HomeView, HOME_VIEW_TYPE } from "./views/homeView";
 import { SetupsView, SETUPS_VIEW_TYPE } from "./views/setupsView";
 import { PrintQueueView, PRINT_QUEUE_VIEW_TYPE } from "./views/printQueueView";
 import { openTradeModal } from "./views/tradeModal";
+import { openAccountPicker, openTradePicker } from "./views/gotoSuggest";
+import { openWhatsNewModal } from "./views/whatsNewModal";
+import { RELEASE_NOTES_TITLE } from "./views/whatsNewRender";
+import { WHATS_NEW_RELEASES, isEditingTarget, shouldAutoOpen } from "./lib/whatsNew";
 import { buildDiagnostics, diagnosticsFilename } from "./lib/diagnostics";
 import { allocatedKeys, netPnl } from "./lib/fees";
 import { byEntryInstant } from "./lib/instant";
@@ -142,6 +153,20 @@ export interface TradebookSettings {
   tradesFolder: string;
   /** Schema version of `data.json`, for numbered idempotent migrations. */
   settingsVersion?: number;
+  /** Which plugin version last wrote this file — the trigger for the pre-update copy. */
+  writtenByVersion?: string;
+  // ---- Snapshots (the scheduled backup) ----
+  /** ISO 8601 instant of the last run that PRODUCED a snapshot, and the key for
+   *  the once-a-day (or once-a-week) rule. A failed or aborted run does not stamp
+   *  it, so the next launch tries again — the "nothing changed" rule still keeps
+   *  duplicate files out. */
+  lastSnapshotAt?: string;
+  /** The engine's own sentences about an incomplete copy, shown under the row. */
+  lastSnapshotWarnings?: string[];
+  /** The last run in plain language — `describeLastRun`'s sentence, verbatim. */
+  lastSnapshotSummary?: string;
+  /** How often the journal is copied, as the size rule last decided. */
+  snapshotCadence?: "daily" | "weekly";
   journalName: string;
   /** Home's named layouts. Each is a full grid; the active one is rendered.
    *  The migration seeds `Default` from HOME_DEFAULT (or the legacy single
@@ -159,6 +184,12 @@ export interface TradebookSettings {
   dashboardGridCols?: number;
   /** Master switch for UI animations (count-ups, transitions). */
   animations: boolean;
+  /**
+   * The release whose notes the user has already seen. Absent on a data file
+   * written before What's new existed; a fresh install seeds the running
+   * version in `loadSettings` so it never announces anything.
+   */
+  lastSeenVersion?: string;
   /** Trade Log view preferences (persisted so they survive reloads). */
   /** Which breakdown tab the account page last used. */
   accountBreakdownTab?: string;
@@ -440,6 +471,7 @@ const DEFAULT_SETTINGS: TradebookSettings = {
   homeLayouts: {},
   homeLayoutActive: "Default",
   animations: true,
+  snapshotCadence: "daily",
   tradeLog: {},
   currency: "$",
   openHomeOnStartup: false,
@@ -576,7 +608,7 @@ export default class TradebookPlugin extends Plugin {
 
     this.addCommand({
       id: "open-home",
-      name: "Open home",
+      name: "Go to home",
       callback: () => this.openHome(),
     });
     this.addCommand({
@@ -591,18 +623,45 @@ export default class TradebookPlugin extends Plugin {
     });
     this.addCommand({
       id: "add-trade",
-      name: "Manual trade",
+      name: "Add trade",
       callback: () => this.openAddPanel(),
     });
     this.addCommand({
       id: "import-csv",
-      name: "Import trades from CSV",
+      name: "Import trades (CSV or XLSX)",
       callback: () => this.openImport(),
     });
     this.addCommand({
       id: "review-copy-matches",
-      name: "Review real fills for copy matches",
+      name: "Review copy matches",
       callback: () => this.openCopyMatches(),
+    });
+
+    // Pickers, so a palette command that needs a target asks which one instead of
+    // guessing. Both are the discovery route for anything the user may want on a
+    // hotkey of their own (plugins must not ship default hotkeys).
+    this.addCommand({
+      id: "goto-trade",
+      name: "Go to trade…",
+      callback: () => {
+        void this.loadTrades().then((trades) =>
+          openTradePicker(this.app, trades, (trade) => void this.openTradeModal(trade))
+        );
+      },
+    });
+    this.addCommand({
+      id: "open-account",
+      name: "Open account…",
+      callback: () => {
+        const accounts = (this.settings.propAccounts ?? []).map((a) => ({
+          id: a.id,
+          name: a.name,
+          size: a.size,
+        }));
+        openAccountPicker(this.app, accounts, (account) => {
+          void this.openAccountDashboard(undefined, account.id);
+        });
+      },
     });
 
     this.addCommand({
@@ -617,7 +676,25 @@ export default class TradebookPlugin extends Plugin {
       callback: () => this.ensurePrintQueueLeaf(),
     });
 
+    // Discovery in v1 is deliberately two quiet surfaces — this command and the
+    // Settings → About row. No ribbon icon and no status-bar dot; a dot is the
+    // next step only if discovery proves poor (decisions/…-whats-new-evidence).
+    this.addCommand({
+      id: "whats-new",
+      name: RELEASE_NOTES_TITLE.toLowerCase(),
+      callback: () => this.openWhatsNew(),
+    });
+
     this.addSettingTab(new SettingsTab(this.app, this));
+
+    // The scheduled snapshot waits for the workspace, so reading the whole
+    // journal can never delay the plugin's load. `maybeRunDailySnapshot` owns
+    // the once-a-UTC-day rule, so a second registration on this launch is cheap.
+    if (typeof this.app.workspace.onLayoutReady === "function") {
+      this.app.workspace.onLayoutReady(() => {
+        void this.maybeRunDailySnapshot();
+      });
+    }
 
     // Keep the parsed-trade index in step with edits made outside the plugin.
     const vault = this.app.vault;
@@ -640,6 +717,11 @@ export default class TradebookPlugin extends Plugin {
     // Workspace APIs are optional — some mock/host environments may lack them.
     if (typeof this.app.workspace.onLayoutReady === "function") {
       this.app.workspace.onLayoutReady(async () => {
+
+        // The update note is scheduled first and in its own scope: it must not
+        // depend on the journal finishing its startup work. A throw in any step
+        // below used to abort this callback, and the note silently never came.
+        this.scheduleWhatsNewAnnouncement();
         try {
           await this.runMigrations();
         } catch (err) {
@@ -669,16 +751,93 @@ export default class TradebookPlugin extends Plugin {
     // Drop pending timers so a disabled or reloaded plugin leaves nothing running.
     if (this._cacheSaveTimer) window.clearTimeout(this._cacheSaveTimer);
     if (this._reloadTimer) window.clearTimeout(this._reloadTimer);
+    this.cancelWhatsNewAnnouncement();
   }
 
   private _journalLeaf: JournalLeaf | null = null;
   private _celebrationDismissed = new Set<string>();
   /** Last uncaught error this session (window error / unhandled rejection). */
   private _lastError = "";
+  /** Cancels the pending What's new timeout/idle callback, if one is scheduled. */
+  private _whatsNewCancel: (() => void) | null = null;
+  /** The automatic announcement is one attempt per session; manual opens stay available. */
+  private _whatsNewAutoHandled = false;
 
   /** Last uncaught error of this session, or an empty string. */
   lastError(): string {
     return this._lastError;
+  }
+
+  private cancelWhatsNewAnnouncement(): void {
+    if (!this._whatsNewCancel) return;
+    this._whatsNewCancel();
+    this._whatsNewCancel = null;
+  }
+
+  /**
+   * Schedule the update summary 2–3 seconds after the workspace is ready, then
+   * take an idle moment. Every update opens once, over the vault, so a trader
+   * sees what changed without going to Settings; `lastSeenVersion` means it is
+   * never shown twice, and the Settings row reopens it on demand.
+   */
+  private scheduleWhatsNewAnnouncement(): void {
+    this.cancelWhatsNewAnnouncement();
+
+    if (this._whatsNewAutoHandled) return;
+    if (!shouldAutoOpen(WHATS_NEW_RELEASES, this.manifest.version, this.settings.lastSeenVersion)) return;
+    const timer = window.setTimeout(() => this.announceWhatsNewWhenIdle(0), 2400);
+    this._whatsNewCancel = () => window.clearTimeout(timer);
+  }
+
+  private announceWhatsNewWhenIdle(attempt: number): void {
+    this._whatsNewCancel = null;
+    // An active edit wins over the announcement. Retry a few times; if the
+    // trader keeps typing, leave the version unseen so a later launch can ask
+    // instead of interrupting this one.
+    // Wait for the trader to stop typing, but not forever: an update that never
+    // shows because a search box had focus is the failure the owner saw. After
+    // four tries (~6s) the note opens anyway, once.
+    if (isEditingTarget(typeof document !== "undefined" ? document.activeElement : null)) {
+      if (attempt >= 4) {
+        this._whatsNewAutoHandled = true;
+        this.openWhatsNew(false);
+        return;
+      }
+      const retry = window.setTimeout(() => this.announceWhatsNewWhenIdle(attempt + 1), 1500);
+      this._whatsNewCancel = () => window.clearTimeout(retry);
+      return;
+    }
+    const idleHost = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof idleHost.requestIdleCallback === "function") {
+      const handle = idleHost.requestIdleCallback(() => {
+        this._whatsNewCancel = null;
+        this._whatsNewAutoHandled = true;
+        this.openWhatsNew(false);
+      }, { timeout: 500 });
+      this._whatsNewCancel = () => idleHost.cancelIdleCallback?.(handle);
+      return;
+    }
+    this._whatsNewAutoHandled = true;
+    this.openWhatsNew(false);
+  }
+
+  /**
+   * The one modal entry point. `manual` is the Settings row and the command,
+   * which show the running release after it was seen; the auto path passes
+   * false and is limited to the cumulative window since `lastSeenVersion`.
+   */
+  openWhatsNew(manual = true): boolean {
+    return openWhatsNewModal(this, { manual });
+  }
+
+  /** Remember the release whose notes were shown, so it is never re-shown. */
+  async markWhatsNewSeen(version: string): Promise<void> {
+    if (!version || this.settings.lastSeenVersion === version) return;
+    this.settings.lastSeenVersion = version;
+    await this.saveSettings();
   }
 
   /**
@@ -973,6 +1132,13 @@ export default class TradebookPlugin extends Plugin {
     await new Promise((r) => window.setTimeout(r, 800));
     return await tryOnce();
   }
+
+  /**
+   * Where the reader was in the Trade Log when they opened a trade. The view is
+   * destroyed on the way in (the leaf changes view state), so the row and the
+   * offset have to outlive it — otherwise "Back" lands at the top of the list.
+   */
+  tradeLogPlace: { anchor: string; scrollY: number } | null = null;
 
   /** Where the trade detail was opened from (so "Back" returns there). */
   tradeDetailOrigin: { type: "tradelog" | "account"; accountId?: string; tradeIds?: string[] } = { type: "tradelog" };
@@ -1830,6 +1996,18 @@ export default class TradebookPlugin extends Plugin {
         base.copyBaseKey = baseKey;
       }
 
+      // A corrected proposal must be able to correct the ratio. On an
+      // already-linked follower `linkFollower` is skipped, so the multiplier used
+      // to keep the value from the first accept, silently.
+      if (alreadyLinked) {
+        const current = Number(follower.copyMultiplier);
+        if (Number.isFinite(proposal.ratio) && proposal.ratio > 0 && current !== proposal.ratio) {
+          if (!(await setTradeFields(this.app, follower.id, { copy_multiplier: proposal.ratio }))) {
+            throw new Error(`Could not update the copy ratio on ${follower.id}`);
+          }
+          follower.copyMultiplier = proposal.ratio;
+        }
+      }
       const linked = alreadyLinked ? follower : linkFollower(follower, proposal, baseKey);
       if (!alreadyLinked && !(await setTradeFields(this.app, linked.id, {
         is_copied_trade: true,
@@ -1874,95 +2052,126 @@ export default class TradebookPlugin extends Plugin {
    */
   private async supersedeGeneratedLeg(actual: Trade, generated: Trade): Promise<Trade> {
     if (String(generated.supersededBy ?? "") === String(actual.id)) return actual;
-    const merged = mergeGeneratedIntoActual(actual, generated);
-
-    const fields: Record<string, string | number | boolean> = {};
-    const scalars: Array<[keyof Trade, string]> = [
-      ["notes", "notes"],
-      ["thesis", "thesis"],
-      ["review", "review"],
-      ["setup", "setup"],
-      ["mistake", "mistake"],
-      ["sessionOverride", "session_override"],
-      ["review_plan", "review_plan"],
-      ["review_evidence_source", "review_evidence_source"],
-      ["review_plan_timing", "review_plan_timing"],
-      ["review_plan_provenance", "review_plan_provenance"],
-      ["review_plan_adherence", "review_plan_adherence"],
-      ["review_what_happened", "review_what_happened"],
-      ["review_repeat_change", "review_repeat_change"],
-      ["review_post_exit_observation", "review_post_exit_observation"],
-      ["review_post_exit_source", "review_post_exit_source"],
-      ["exit_reason", "exit_reason"],
-    ];
-    const mergedRec = merged as unknown as Record<string, string | undefined>;
-    const actualRec = actual as unknown as Record<string, string | undefined>;
-    for (const [prop, key] of scalars) {
-      const value = mergedRec[prop];
-      if (typeof value === "string" && value.trim() && !(actualRec[prop] ?? "").trim()) fields[key] = value;
-    }
-    if (typeof merged.review_post_exit_points === "number" && typeof actual.review_post_exit_points !== "number") {
-      fields.review_post_exit_points = merged.review_post_exit_points;
-    }
-    for (const [prop, key] of [["review_planned_entry", "review_planned_entry"], ["review_planned_stop", "review_planned_stop"], ["review_planned_target", "review_planned_target"], ["review_planned_quantity", "review_planned_quantity"]] as const) {
-      const value = merged[prop];
-      if (typeof value === "number" && typeof actual[prop] !== "number") fields[key] = value;
-    }
-    if (typeof merged.reviewed === "boolean" && actual.reviewed === undefined) fields.reviewed = merged.reviewed;
-    if (typeof merged.review_context_unavailable === "boolean" && actual.review_context_unavailable === undefined) {
-      fields.review_context_unavailable = merged.review_context_unavailable;
-    }
-    if (typeof merged.psychologyAcknowledged === "boolean" && actual.psychologyAcknowledged === undefined) {
-      fields.psychology_acknowledged = merged.psychologyAcknowledged;
-    }
-    if (typeof merged.mistakesAcknowledged === "boolean" && actual.mistakesAcknowledged === undefined) {
-      fields.mistakes_acknowledged = merged.mistakesAcknowledged;
-    }
-    if (merged.rating && merged.rating > 0 && !(actual.rating && actual.rating > 0)) fields.rating = merged.rating;
-    const arrays: Record<string, string[]> = {};
-    for (const key of ["tags", "psychology_tags", "mistake_tags"] as const) {
-      const before = actual[key] ?? [];
-      const after = merged[key] ?? [];
-      if (after.length !== before.length) arrays[key] = after;
-    }
-    const screenshotsChanged = (merged.screenshots?.length ?? 0) !== (actual.screenshots?.length ?? 0);
-    const generatedHasReviewContent = [
-      generated.notes, generated.thesis, generated.review, generated.setup, generated.mistake, generated.sessionOverride,
-      generated.review_plan, generated.review_evidence_source, generated.review_plan_timing, generated.review_plan_provenance,
-      generated.review_plan_adherence, generated.review_what_happened, generated.review_repeat_change,
-      generated.review_post_exit_observation, generated.review_post_exit_source, generated.exit_reason,
-    ].some((value) => typeof value === "string" && value.trim().length > 0)
-      || [generated.tags, generated.psychology_tags, generated.mistake_tags].some((values) => (values?.length ?? 0) > 0)
-      || (generated.screenshots ?? []).some((shot) => !!shot && typeof shot.file === "string" && shot.file.trim().length > 0)
-      || [generated.review_planned_entry, generated.review_planned_stop, generated.review_planned_target,
-        generated.review_planned_quantity, generated.review_post_exit_points].some((value) => typeof value === "number" && Number.isFinite(value))
-      || (typeof generated.rating === "number" && generated.rating > 0)
-      || typeof generated.reviewed === "boolean"
-      || typeof generated.review_context_unavailable === "boolean"
-      || typeof generated.psychologyAcknowledged === "boolean"
-      || typeof generated.mistakesAcknowledged === "boolean";
-    if (generatedHasReviewContent) {
-      const provenance = `Review content reconciled from reconstructed copy: ${generated.id}. Actual trade facts take precedence.`;
-      const notes = typeof fields.notes === "string" ? fields.notes : actual.notes ?? "";
-      fields.notes = notes.includes(provenance) ? notes : [notes, provenance].filter(Boolean).join("\n\n");
-    }
     const actualFile = this.app.vault.getAbstractFileByPath(actual.id);
     const generatedFile = this.app.vault.getAbstractFileByPath(generated.id);
     if (!(actualFile instanceof TFile)) throw new Error(`Actual trade file is unavailable: ${actual.id}`);
     if (!(generatedFile instanceof TFile)) throw new Error(`Generated trade file is unavailable: ${generated.id}`);
-    const persistedScreenshots = screenshotsChanged
-      ? (merged.screenshots ?? []).filter((shot) => !!shot && typeof shot.file === "string" && shot.file.trim().length > 0)
-      : undefined;
-    if (Object.keys(fields).length && !(await setTradeFields(this.app, actual.id, fields))) {
-      throw new Error(`Could not persist merged review fields to ${actual.id}`);
-    }
-    if (Object.keys(arrays).length) await updateTradeArrayFields(this.app, actualFile, arrays);
-    if (persistedScreenshots) await updateTradeScreenshots(this.app, actualFile, persistedScreenshots);
 
-    // These helpers can resolve even when a malformed note has no writable
-    // frontmatter. Read the actual back before stamping the model as superseded;
-    // the linked actual + any still-unsuperseded model is the durable retry cue.
-    const persistedActual = parseTradeFromMarkdown(await this.app.vault.read(actualFile));
+    // Every decision below is taken from the note as it is at the moment of the
+    // write, and lands in one read-modify-write. The note is edited by other
+    // surfaces — Obsidian Sync, a second pane, the trade pop-up — and a decision
+    // made from a copy read earlier replaced what the trader had just written: a
+    // sentence, a tag, a print, gone, while the merge reported success because it
+    // verified against its own stale expectation.
+    const state: {
+      merged: Trade | null;
+      fields: Record<string, string | number | boolean>;
+      arrays: Record<string, string[]>;
+      shots?: Trade["screenshots"];
+    } = { merged: null, fields: {}, arrays: {} };
+
+    const persistedActual = await rewriteTradeNote(this.app, actualFile, (live) => {
+      // The parsed note carries no path of its own: the identity comes from the
+      // file being written, and every later step (the next model, the stamp, the
+      // caller's accumulation) needs it.
+      const base = Object.assign({}, live as Trade, { id: actual.id }) as Trade;
+      const merged = mergeGeneratedIntoActual(base, generated);
+
+      const fields: Record<string, string | number | boolean> = {};
+      const scalars: Array<[keyof Trade, string]> = [
+        ["notes", "notes"],
+        ["thesis", "thesis"],
+        ["review", "review"],
+        ["setup", "setup"],
+        ["mistake", "mistake"],
+        ["sessionOverride", "session_override"],
+        ["review_plan", "review_plan"],
+        ["review_evidence_source", "review_evidence_source"],
+        ["review_plan_timing", "review_plan_timing"],
+        ["review_plan_provenance", "review_plan_provenance"],
+        ["review_plan_adherence", "review_plan_adherence"],
+        ["review_what_happened", "review_what_happened"],
+        ["review_repeat_change", "review_repeat_change"],
+        ["review_post_exit_observation", "review_post_exit_observation"],
+        ["review_post_exit_source", "review_post_exit_source"],
+        ["exit_reason", "exit_reason"],
+      ];
+      const mergedRec = merged as unknown as Record<string, string | undefined>;
+      const liveRec = base as unknown as Record<string, string | undefined>;
+      for (const [prop, key] of scalars) {
+        const value = mergedRec[prop];
+        if (typeof value === "string" && value.trim() && !(liveRec[prop] ?? "").trim()) fields[key] = value;
+      }
+      if (typeof merged.review_post_exit_points === "number" && typeof base.review_post_exit_points !== "number") {
+        fields.review_post_exit_points = merged.review_post_exit_points;
+      }
+      for (const [prop, key] of [["review_planned_entry", "review_planned_entry"], ["review_planned_stop", "review_planned_stop"], ["review_planned_target", "review_planned_target"], ["review_planned_quantity", "review_planned_quantity"]] as const) {
+        const value = merged[prop];
+        if (typeof value === "number" && typeof base[prop] !== "number") fields[key] = value;
+      }
+      if (typeof merged.reviewed === "boolean" && base.reviewed === undefined) fields.reviewed = merged.reviewed;
+      if (typeof merged.review_context_unavailable === "boolean" && base.review_context_unavailable === undefined) {
+        fields.review_context_unavailable = merged.review_context_unavailable;
+      }
+      if (typeof merged.psychologyAcknowledged === "boolean" && base.psychologyAcknowledged === undefined) {
+        fields.psychology_acknowledged = merged.psychologyAcknowledged;
+      }
+      if (typeof merged.mistakesAcknowledged === "boolean" && base.mistakesAcknowledged === undefined) {
+        fields.mistakes_acknowledged = merged.mistakesAcknowledged;
+      }
+      if (merged.rating && merged.rating > 0 && !(base.rating && base.rating > 0)) fields.rating = merged.rating;
+
+      const arrays: Record<string, string[]> = {};
+      for (const key of ["tags", "psychology_tags", "mistake_tags"] as const) {
+        const before = base[key] ?? [];
+        const after = merged[key] ?? [];
+        if (after.length !== before.length) arrays[key] = after;
+      }
+
+      const screenshotsChanged = (merged.screenshots?.length ?? 0) !== (base.screenshots?.length ?? 0);
+      const generatedHasReviewContent = [
+        generated.notes, generated.thesis, generated.review, generated.setup, generated.mistake, generated.sessionOverride,
+        generated.review_plan, generated.review_evidence_source, generated.review_plan_timing, generated.review_plan_provenance,
+        generated.review_plan_adherence, generated.review_what_happened, generated.review_repeat_change,
+        generated.review_post_exit_observation, generated.review_post_exit_source, generated.exit_reason,
+      ].some((value) => typeof value === "string" && value.trim().length > 0)
+        || [generated.tags, generated.psychology_tags, generated.mistake_tags].some((values) => (values?.length ?? 0) > 0)
+        || (generated.screenshots ?? []).some((shot) => !!shot && typeof shot.file === "string" && shot.file.trim().length > 0)
+        || [generated.review_planned_entry, generated.review_planned_stop, generated.review_planned_target,
+          generated.review_planned_quantity, generated.review_post_exit_points].some((value) => typeof value === "number" && Number.isFinite(value))
+        || (typeof generated.rating === "number" && generated.rating > 0)
+        // A boolean counts as content only when it is TRUE. `reviewed: false`
+        // says "not reviewed", and it used to add a paragraph claiming the review
+        // came from the reconstructed copy — on a note with no review in it.
+        || generated.reviewed === true
+        || generated.review_context_unavailable === true
+        || generated.psychologyAcknowledged === true
+        || generated.mistakesAcknowledged === true;
+      if (generatedHasReviewContent) {
+        const provenance = `Review content reconciled from reconstructed copy: ${generated.id}. Actual trade facts take precedence.`;
+        const notes = typeof fields.notes === "string" ? fields.notes : base.notes ?? "";
+        fields.notes = notes.includes(provenance) ? notes : [notes, provenance].filter(Boolean).join("\n\n");
+      }
+
+      const shots = screenshotsChanged
+        ? (merged.screenshots ?? []).filter((shot) => !!shot && typeof shot.file === "string" && shot.file.trim().length > 0)
+        : undefined;
+
+      state.merged = merged;
+      state.fields = fields;
+      state.arrays = arrays;
+      state.shots = shots;
+      return { fields, arrays, shots: shots ?? null };
+    });
+
+    const { fields, arrays, shots: persistedScreenshots } = state;
+    const merged = state.merged;
+    if (!merged) throw new Error(`Could not plan the merge into ${actual.id}`);
+
+    // Rewriting through one operation is still verified: these helpers can resolve
+    // even when a malformed note has no writable frontmatter, so the note is read
+    // back and compared. A concurrent edit is now a loud failure, not a silent
+    // overwrite — and the linked actual + unsuperseded model remains the retry cue.
     const persistedRecord = persistedActual as unknown as Record<string, unknown>;
     const propertyByYamlKey: Record<string, string> = {
       session_override: "sessionOverride",
@@ -2149,7 +2358,10 @@ export default class TradebookPlugin extends Plugin {
 
       for (const t of ordered) {
         if (!t.stopLoss || !t.entryPrice) continue;
-        const spec = futuresSpec(t.symbol);
+        // A contract this journal cannot price has no honest risk figure; the
+        // $1-a-point fallback would quietly report a fraction of the real risk.
+        const spec = knownFuturesSpec(t.symbol);
+        if (!spec) continue;
         const qty = t.quantity && t.quantity > 0 ? t.quantity : 1;
         const risk = Math.abs(t.entryPrice - t.stopLoss) * spec.pointValue * qty;
         if (risk > 0) {
@@ -2305,6 +2517,144 @@ export default class TradebookPlugin extends Plugin {
     return normalizePath(`${this.getTradesFolder()}/_tradebook/backups`);
   }
 
+  /**
+   * Take a snapshot now, through the shared engine, and remember how it went.
+   *
+   * This method owns only the wiring: where the folder is, which notes are the
+   * journal, which print paths those notes name, and which of them are open in
+   * an editor. The order — read, refuse an empty read, compare, write, verify,
+   * prune — belongs to `runSnapshot`, and none of it is re-decided here.
+   *
+   * It never throws into its caller. The daily run happens behind a workspace
+   * callback, and a backup that fails is a sentence in Settings, not a broken
+   * plugin load. A report that says the copy failed keeps the previous summary,
+   * because the last good sentence is still the truth about the last good copy;
+   * a thrown error leaves both fields untouched.
+   */
+  async runSnapshotNow(trigger: "daily" | "manual"): Promise<void> {
+    const previousAt = this.settings.lastSnapshotAt;
+    const previousSummary = this.settings.lastSnapshotSummary;
+    const root = this.getTradesFolder();
+    const folder = this.getBackupFolder();
+    const adapter = this.app.vault.adapter;
+    const at = new Date();
+    try {
+      if (typeof adapter.exists === "function" && !(await adapter.exists(folder))) {
+        if (typeof adapter.mkdir === "function") await adapter.mkdir(folder);
+      }
+
+      // The print list is references, not bytes. A scan that cannot finish is
+      // reported and the notes still travel: the copy's payload is the notes.
+      let prints: string[] = [];
+      try {
+        prints = [...(await collectNoteReferencedPrintPaths({ app: this.app, getTradesFolder: () => root }))];
+      } catch (err) {
+        console.error("[tradebook] could not read print references for the snapshot:", err);
+      }
+
+      const files = new Map(this.journalMarkdownFiles().map((file) => [file.path, file]));
+      const openInEditor = new Set<string>();
+      if (typeof this.app.workspace?.getLeavesOfType === "function") {
+        for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+          const path = (leaf.view as { file?: TFile | null }).file?.path;
+          if (path) openInEditor.add(path);
+        }
+      }
+
+      const report = await runSnapshot({
+        adapter,
+        folder,
+        root,
+        listNotes: () => [...files.keys()],
+        readNote: (path) => {
+          const file = files.get(path);
+          if (!file) return Promise.reject(new Error(`the note disappeared before it could be read: ${path}`));
+          return this.app.vault.cachedRead(file);
+        },
+        isOpenInEditor: (path) => openInEditor.has(path),
+        settings: this.settings,
+        manifestVersion: this.manifest.version,
+        device: this.snapshotDeviceId(),
+        now: at,
+        options: {
+          trigger,
+          prints,
+          vault: typeof this.app.vault.getName === "function" ? this.app.vault.getName() : "",
+        },
+      });
+
+      // A run that did not produce a snapshot does not consume the day: leaving
+      // the stamp alone means the next launch tries again. Stamping an aborted run
+      // (a note sync had not delivered yet) used to silence snapshots until the
+      // next UTC day.
+      // `written` covers both "made a file" and "the newest one already matched".
+      const produced = report.status === "written";
+      if (produced) this.settings.lastSnapshotAt = at.toISOString();
+      this.settings.snapshotCadence = report.cadence;
+      // The summary always describes THIS run: keeping the previous run's "saved"
+      // sentence beside a failure produced "Snapshot saved: … The snapshot was not
+      // saved …" on the one row a trader reads to know whether their journal is
+      // being copied.
+      this.settings.lastSnapshotSummary = describeLastRun(report);
+      // The engine computes the sentences that explain an incomplete copy — a note
+      // open in an editor, a file it would not touch, a snapshot it left in place.
+      // They were thrown away, which is how a note can be missing from every copy
+      // and never mentioned.
+      this.settings.lastSnapshotWarnings =
+        report.status === "written" && Array.isArray(report.warnings) ? [...report.warnings] : [];
+      await this.saveSettings();
+    } catch (err) {
+      // The engine already reports its own failures; reaching here means the
+      // wiring itself broke. Keep the previous report, and let startup go on.
+      console.error("[tradebook] snapshot run failed:", err);
+      this.settings.lastSnapshotAt = previousAt;
+      this.settings.lastSnapshotSummary = previousSummary;
+    }
+  }
+
+  /**
+   * The scheduled run: only when the UTC day has turned since the last attempt.
+   * Called from `onLayoutReady`, so it is never part of the load path.
+   */
+  async maybeRunDailySnapshot(): Promise<void> {
+    try {
+      const cadence = this.settings.snapshotCadence === "weekly" ? "weekly" : "daily";
+      if (!shouldRunSnapshot(this.settings.lastSnapshotAt, new Date(), "daily", cadence)) return;
+      await this.runSnapshotNow("daily");
+    } catch (err) {
+      console.error("[tradebook] daily snapshot failed:", err);
+    }
+  }
+
+  /**
+   * A stable four-hex device token, kept in `localStorage`. Diagnostic only —
+   * it lets two devices' snapshots be told apart in one shared folder — so a
+   * host without storage gets a fresh random one rather than no snapshot.
+   */
+  private snapshotDeviceId(): string {
+    const key = "tradebook-device";
+    try {
+      const saved = typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
+      if (saved && /^[0-9a-f]{4}$/.test(saved)) return saved;
+    } catch {
+      /* storage may be unavailable; a per-session token is still enough */
+    }
+    let device = "";
+    try {
+      const bytes = new Uint8Array(2);
+      crypto.getRandomValues(bytes);
+      device = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    } catch {
+      device = Math.floor(Math.random() * 0x10000).toString(16).padStart(4, "0");
+    }
+    try {
+      if (typeof window !== "undefined") window.localStorage.setItem(key, device);
+    } catch {
+      /* nothing to remember it with; the token is still valid for this run */
+    }
+    return device;
+  }
+
   /** Every markdown file under the journal root, minus the reserved folders. */
   private journalNoteFiles(): TFile[] {
     const folder = this.getTradesFolder();
@@ -2336,29 +2686,63 @@ export default class TradebookPlugin extends Plugin {
     const files = this.journalMarkdownFiles();
     const notes: BackupNote[] = [];
     for (const f of files) {
+      // An export is the copy a trader keeps off the device, so it may not be
+      // silently incomplete. A note that cannot be read — not downloaded yet, open
+      // in an editor mid-save — stops the export with its name; an empty read is
+      // the same failure, because a blank note here becomes a blank note restored.
+      let content: string;
       try {
-        const content = await this.app.vault.cachedRead(f);
-        notes.push({ path: f.path, content });
+        content = await this.app.vault.cachedRead(f);
       } catch (err) {
-        console.error("[tradebook] could not read a note for backup:", f.path, err);
+        throw new Error(
+          `Backup not written: ${f.path} could not be read (${err instanceof Error ? err.message : String(err)}). Nothing was saved.`,
+        );
       }
+      if (content === "") {
+        throw new Error(
+          `Backup not written: ${f.path} came back empty. Wait for it to finish saving, then save the backup again. Nothing was saved.`,
+        );
+      }
+      notes.push({ path: f.path, content });
     }
     return notes.sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  /** Write the whole journal to one JSON file and say where it went. */
-  async exportEverything(): Promise<{ path: string; bytes: number; counts: BackupPayload["counts"] }> {
+  /**
+   * Write the whole journal to one JSON file and say where it went. The write is
+   * atomic (temp file, read back, rename) and the folder is rotated: a second
+   * export on the same day gets a time suffix instead of replacing the first,
+   * and only the newest `BACKUP_RETENTION_DEFAULT` exports are kept. A file the
+   * user marked `manual` is never pruned.
+   */
+  async exportEverything(): Promise<{ path: string; bytes: number; counts: BackupPayload["counts"]; pruned: string[] }> {
     const payload = buildBackup({
       settings: this.settings,
       pluginVersion: this.manifest.version,
       notes: await this.collectJournalNotes(),
     });
     const folder = this.getBackupFolder();
-    if (!(await this.app.vault.adapter.exists(folder))) await this.app.vault.adapter.mkdir(folder);
-    const path = normalizePath(`${folder}/${backupFilename()}`);
+    const adapter = this.app.vault.adapter;
+    if (!(await adapter.exists(folder))) await adapter.mkdir(folder);
     const json = JSON.stringify(payload);
-    await this.app.vault.adapter.write(path, json);
-    return { path, bytes: json.length, counts: payload.counts };
+    const written = await writeBackupWithRotation(adapter, folder, json, { keep: BACKUP_RETENTION_DEFAULT });
+    // Read the file that is now under the good name and compare it with what was
+    // meant to be there. The writer proves its temp copy; this proves the copy a
+    // trader will actually take away.
+    let back: string;
+    try {
+      back = await adapter.read(written.path);
+    } catch (err) {
+      throw new Error(
+        `The backup was written but could not be read back (${err instanceof Error ? err.message : String(err)}), so it cannot be trusted. Nothing else was changed.`,
+      );
+    }
+    if (back !== json) {
+      throw new Error(
+        `The backup under ${written.path} does not match what was written, so it was not kept. Nothing else was changed.`,
+      );
+    }
+    return { path: written.path, bytes: written.bytes, counts: payload.counts, pruned: written.pruned };
   }
 
   /**
@@ -2369,23 +2753,34 @@ export default class TradebookPlugin extends Plugin {
   async applyBackup(
     payload: BackupPayload,
     opts: { restoreNotes: boolean }
-  ): Promise<{ accounts: number; notesRestored: number; notesKept: number; snapshot: string }> {
+  ): Promise<{ accounts: number; notesRestored: number; notesKept: number; notesFailed: string[]; snapshot: string }> {
+    // Validate the whole payload before touching anything — not only the file
+    // picker's summary, because this method is also callable directly. A damaged
+    // notes list must fail here, with settings and the vault still untouched.
+    const notesProblem = backupNotesProblem(payload?.notes, { root: this.getTradesFolder() });
+    if (notesProblem) throw new Error(notesProblem);
+
     const configDir = this.app.vault.configDir;
     const dir = this.manifest.dir ?? `${configDir}/plugins/${this.manifest.id}`;
     const snapshot = normalizePath(`${dir}/data.pre-import-${Date.now()}.json`);
     try {
       await this.app.vault.adapter.write(snapshot, JSON.stringify(this.settings, null, 2));
     } catch (err) {
-      console.error("[tradebook] could not write the pre-import snapshot", err);
+      // The row promises "your settings are saved as a safety copy first". If that
+      // copy cannot be written, the promise is false at the moment it matters, so
+      // the restore stops here with nothing changed.
+      throw new Error(
+        `Your settings could not be saved as a safety copy (${err instanceof Error ? err.message : String(err)}), so nothing was restored.`
+      );
     }
 
     // Replace, do not merge: a restore means "this is what my journal was".
-    this.settings = { ...DEFAULT_SETTINGS, ...payload.settings };
-    this.applyTypePrefs();
-    await this.saveSettings();
-
+    // Settings are replaced LAST, after every note has been written. The old
+    // order replaced them first, so a note that failed to write left the trader
+    // with new settings and half a journal, reported as a success.
     let notesRestored = 0;
     let notesKept = 0;
+    const notesFailed: string[] = [];
     if (opts.restoreNotes) {
       for (const note of payload.notes) {
         const path = normalizePath(note.path);
@@ -2402,16 +2797,26 @@ export default class TradebookPlugin extends Plugin {
           await this.app.vault.create(path, note.content);
           notesRestored++;
         } catch (err) {
-          console.error("[tradebook] could not restore a trade note:", path, err);
+          notesFailed.push(`${path} (${err instanceof Error ? err.message : String(err)})`);
         }
+      }
+      if (notesFailed.length) {
+        throw new Error(
+          `Nothing else was restored: ${notesFailed.length} note${notesFailed.length === 1 ? "" : "s"} could not be written — ` +
+            `${notesFailed.slice(0, 3).join("; ")}${notesFailed.length > 3 ? "; …" : ""}. Your settings were left as they are.`,
+        );
       }
     } else {
       notesKept = payload.notes.length;
     }
 
+    this.settings = { ...DEFAULT_SETTINGS, ...payload.settings };
+    this.applyTypePrefs();
+    await this.saveSettings();
+
     this.clearTradeCache();
     await this.reloadAllViews();
-    return { accounts: (this.settings.propAccounts ?? []).length, notesRestored, notesKept, snapshot };
+    return { accounts: (this.settings.propAccounts ?? []).length, notesRestored, notesKept, notesFailed, snapshot };
   }
 
   /** The plugin's own folder, where `data.json` and the snapshots live. */
@@ -2451,14 +2856,17 @@ export default class TradebookPlugin extends Plugin {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("that file is not a settings snapshot");
     }
-    // Snapshot the current settings first, so this restore is undoable too.
+    // Snapshot the current settings first, so this restore is undoable too. If it
+    // cannot be written, stop: an undo that does not exist is not an undo.
     try {
       await adapter.write(
         normalizePath(`${this.pluginDataDir()}/data.pre-import-${Date.now()}.json`),
         JSON.stringify(this.settings, null, 2)
       );
     } catch (err) {
-      console.error("[tradebook] could not snapshot before a settings restore", err);
+      throw new Error(
+        `Your settings could not be saved as a safety copy (${err instanceof Error ? err.message : String(err)}), so nothing was changed.`
+      );
     }
     this.settings = { ...DEFAULT_SETTINGS, ...(parsed as Partial<TradebookSettings>) };
     this.applyTypePrefs();
@@ -3099,12 +3507,76 @@ export default class TradebookPlugin extends Plugin {
   }
 
   async loadSettings() {
-    const saved: unknown = await this.loadData();
+    // A settings file that cannot be read must not stop the journal from opening:
+    // start from defaults, keep whatever bytes are there, and say where they went.
+    let saved: unknown = null;
+    let unreadable = false;
+    try {
+      saved = await this.loadData();
+    } catch (err) {
+      unreadable = true;
+      console.error("[tradebook] could not read the settings file", err);
+    }
     // `data.json` is this plugin's own file, read back: `unknown` until it is
     // known to be an object, so a string or an array cannot spill index keys
     // into the settings that get written out again.
     this.settings = Object.assign({}, DEFAULT_SETTINGS, isRecord(saved) ? saved : {});
+    // What this session loaded. A write compares the file on disk against this to
+    // tell "my change" from "another device's change".
+    this._settingsAsLoaded = JSON.stringify(isRecord(saved) ? saved : {});
+    // A hand-edited or half-synced file can carry a scalar where an array belongs;
+    // the migrations below push into these, so they are arrays before anything runs.
+    if (!Array.isArray(this.settings.propAccounts)) this.settings.propAccounts = [];
+    if (!Array.isArray(this.settings.archivedAccounts)) this.settings.archivedAccounts = [];
+    // A vault with no data.json has never run Tradebook: this is an install,
+    // not an update, so What's new must stay closed. Seeding the running
+    // version gives the next real update a baseline. An existing data file
+    // without the field keeps it absent, which `shouldAutoOpen` reads as
+    // "seen nothing" — the first release that can announce is announced.
+    if (!isRecord(saved)) {
+      this.settings.lastSeenVersion = this.manifest.version;
+      try {
+        // Queued like every other settings write: a loose saveData here would
+        // race the first real save and one of the two changes would vanish.
+        await this.saveSettings();
+      } catch (err) {
+        console.warn("[tradebook] could not seed the seen release:", err);
+      }
+    }
     setCurrencySymbol(this.settings.currency || "$");
+
+    // Keep the previous file before an update replaces its shape, and keep a
+    // damaged one before starting from defaults. Both are best effort: failing to
+    // copy is never a reason for the journal not to open.
+    const settingsDir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    const settingsAdapter = this.app.vault.adapter;
+    const settingsPath = normalizePath(`${settingsDir}/data.json`);
+    const writtenBy = isRecord(saved) ? saved.writtenByVersion : undefined;
+    if (unreadable) {
+      const kept = normalizePath(`${settingsDir}/data.unreadable-${snapshotStamp(Date.now())}.json`);
+      const savedCopy = await keepUnreadable(settingsAdapter, settingsPath, kept);
+      new Notice(
+        "Tradebook could not read its settings file, so it started from defaults." +
+          (savedCopy ? ` The file was kept as ${kept.split("/").pop()}.` : ""),
+        0,
+      );
+    } else {
+      // Unstamped means the file was written by 1.1.2 or earlier, so the version
+      // rule cannot fire on the update that introduces it. That file gets one
+      // copy under a fixed name — fixed, so a reload does not make another.
+      const name = preUpdateName(writtenBy, this.manifest.version);
+      if (name) {
+        const either = normalizePath(`${settingsDir}/${name}`);
+        const fixedSlot = name.endsWith("-from-unknown.json");
+        const taken = await settingsAdapter.exists(either);
+        if (!(fixedSlot && taken)) {
+          const target = fixedSlot ? either : either.replace(/\.json$/, `-${snapshotStamp(Date.now())}.json`);
+          if (await keepCopy(settingsAdapter, settingsPath, target)) {
+            console.debug(`[tradebook] kept the previous settings before this update: ${target}`);
+          }
+        }
+      }
+    }
     // The first default order was Funded → … → Personal. Accounts that never
     // touched the Types tab still carry it, so they move to the new default
     // (personal first) on their own instead of needing a click.
@@ -3215,7 +3687,7 @@ export default class TradebookPlugin extends Plugin {
     const rewrite = (list?: DashItem[]): DashItem[] | undefined => {
       if (!Array.isArray(list)) return list;
       for (const it of list) {
-        if (it && WIDGET_ID_ALIASES[it.i]) it.i = WIDGET_ID_ALIASES[it.i];
+        if (it && it.i) it.i = canonicalWidgetId(it.i);
       }
       // Aliases can collapse several old ids onto one; keep the largest tile
       // (the one the user likely resized), else the first seen.
@@ -3445,9 +3917,93 @@ export default class TradebookPlugin extends Plugin {
     this.writeHomeLayout(name || this.activeHomeLayoutName(), HOME_DEFAULT.map((t) => ({ ...t })));
   }
 
-  async saveSettings() {
+  /**
+   * Writes are queued behind one another.
+   *
+   * `saveData` replaces the whole file. Two calls racing — a settings change and a
+   * snapshot summary landing together — could interleave and leave whichever
+   * finished last, with the other change simply absent. A promise chain costs
+   * nothing and removes the race.
+   */
+  private _settingsWrite: Promise<void> = Promise.resolve();
+  /** True while this plugin is writing `data.json`, so a reload cannot race it. */
+  private _settingsWriteActive = false;
+  /** Another device changed the file while we were writing: reload when we stop. */
+  private _settingsReloadPending = false;
+  /** The `data.json` this session last read or wrote, for the write-time merge. */
+  private _settingsAsLoaded = "";
+
+  async saveSettings(): Promise<void> {
     setCurrencySymbol(this.settings.currency || "$");
+    // Stamped at the write, not the load: this is what tells the next version
+    // that an update is crossing the file.
+    this.settings.writtenByVersion = this.manifest.version;
     this.applyTypePrefs();
-    await this.saveData(this.settings);
+    const snapshot = JSON.stringify(this.settings);
+    this._settingsWrite = this._settingsWrite
+      .catch(() => undefined)
+      .then(async () => {
+        this._settingsWriteActive = true;
+        try {
+          // Read the file immediately before writing it. If another device changed
+          // it since this session loaded, keep their fields and write only ours —
+          // otherwise our whole-object save silently reverts their change.
+          let toWrite: Record<string, unknown> = JSON.parse(snapshot) as Record<string, unknown>;
+          if (this._settingsAsLoaded) {
+            try {
+              const disk = await this.loadData();
+              if (isRecord(disk) && settingsChangedElsewhere(disk, this._settingsAsLoaded)) {
+                toWrite = mergeSettingsDelta(disk, JSON.parse(this._settingsAsLoaded), toWrite);
+                this.settings = Object.assign({}, DEFAULT_SETTINGS, toWrite) as typeof this.settings;
+              }
+            } catch (err) {
+              console.error("[tradebook] could not read data.json before writing it", err);
+            }
+          }
+          await this.saveData(toWrite as never);
+          this._settingsAsLoaded = JSON.stringify(toWrite);
+        } finally {
+          this._settingsWriteActive = false;
+          if (this._settingsReloadPending) {
+            // The change arrives, we reload it — dropping the event would mean our
+            // next save writes over the other device's, which is the clobber this
+            // hook exists to prevent.
+            this._settingsReloadPending = false;
+            void this.onExternalSettingsChange();
+          }
+        }
+      });
+    await this._settingsWrite;
+  }
+
+  /**
+   * Another device wrote `data.json` (Obsidian Sync, a second window).
+   *
+   * Without this the plugin keeps its own copy in memory and the next save
+   * overwrites the other device's change — the classic stale-device clobber. The
+   * reload is skipped while our own write is in flight, so it cannot race itself.
+   */
+  async onExternalSettingsChange(): Promise<void> {
+    if (this._settingsWriteActive) {
+      this._settingsReloadPending = true;
+      return;
+    }
+    try {
+      const saved = await this.loadData();
+      if (!isRecord(saved)) return;
+      const before = JSON.stringify(this.settings);
+      this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+      this._settingsAsLoaded = JSON.stringify(saved);
+      if (!Array.isArray(this.settings.propAccounts)) this.settings.propAccounts = [];
+      if (!Array.isArray(this.settings.archivedAccounts)) this.settings.archivedAccounts = [];
+      setCurrencySymbol(this.settings.currency || "$");
+      this.applyTypePrefs();
+      if (JSON.stringify(this.settings) !== before) {
+        this.clearTradeCache();
+        await this.reloadAllViews();
+      }
+    } catch (err) {
+      console.error("[tradebook] could not reload settings changed by another device", err);
+    }
   }
 }

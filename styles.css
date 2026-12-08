@@ -2628,7 +2628,10 @@
   font-weight: var(--tj-w-medium);
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--tj-fg-3);
+  /* A field label names what you are about to write, so it carries the second
+     tier of the text ramp rather than the quietest one: at 10px uppercase the
+     quietest grey read as decoration. */
+  color: var(--tj-fg-2);
   margin-bottom: 6px;
 }
 .tj-td-field-label .tj-td-char-count {
@@ -3216,7 +3219,10 @@
   position: relative;
   overflow: visible;
 }
-/* Kill every background/focus/click box a theme or Obsidian core might paint */
+/* Kill every background/click box a theme or Obsidian core might paint.
+   Outline is deliberately NOT suppressed here: mouse focus still inherits the
+   `outline: none` from the base rule above, while keyboard focus opts back in
+   below and keeps its position on the rail visible (NAV-1). */
 .tj-nav-item:hover,
 .tj-nav-item:focus,
 .tj-nav-item:focus-visible,
@@ -3226,7 +3232,16 @@
   background-color: transparent !important;
   border: none !important;
   box-shadow: none !important;
-  outline: none !important;
+}
+/* NAV-1 — keyboard position on the rail must stay visible. Reuse the 2px
+   accent ring from the top-price control (line 19); the negative offset draws
+   it inside the row so it cannot clip or shift layout. The sidebar-scoped
+   selector out-ranks `.tj-nav-sidebar .tj-nav-item { outline: none }` below,
+   and the accent token resolves per theme, so one rule covers both themes. */
+.tj-nav-item:focus-visible,
+.tj-nav-sidebar .tj-nav-item:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
 }
 .tj-nav-item:hover {
   color: var(--text-normal);
@@ -3264,7 +3279,10 @@
 }
 .tj-dashboard .tj-app-main {
   padding-top: 0;
-  overflow-x: hidden;
+  /* The cards are placed in absolute pixels; if a saved arrangement is wider
+     than the pane, the page must be able to reach it. Hiding the overflow cut
+     the right edge off with no scrollbar and no way to see it. */
+  overflow-x: auto;
   overflow-y: auto;
 }
 .tj-header {
@@ -5265,6 +5283,23 @@
   font-size: var(--tj-fs-body);
   color: var(--tj-fg-2);
 }
+/* The contract picker for a Replay ledger whose filename lost the market. */
+.tj-import-symbolrow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.tj-import-symbolrow .tj-select { min-width: 120px; }
+
+/* A trade the journal refused to import says why, next to the count it changed. */
+.tj-import-refused {
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--tj-tone-mid);
+  background: color-mix(in srgb, var(--tj-tone-mid) 10%, transparent);
+  border-radius: 6px;
+  font-size: var(--tj-fs-body);
+  color: var(--tj-fg-1);
+}
+.tj-import-refused p { margin: 0; }
+.tj-import-refused p + p { margin-top: 4px; }
+
 .tj-import-review {
   margin-top: 16px;
   border: 1px solid var(--background-modifier-border);
@@ -6151,7 +6186,6 @@ textarea.tj-anno-textinput {
     .tj-import-net,
     .tj-payout-summary-value,
     .tj-pcal-val,
-    .tj-pcal-tip-val,
     .tj-pcal-wkpnl,
     .tj-tilt-impact-net,
     .tj-rv-impact-net
@@ -6182,7 +6216,6 @@ textarea.tj-anno-textinput {
     .tj-import-net,
     .tj-payout-summary-value,
     .tj-pcal-val,
-    .tj-pcal-tip-val,
     .tj-pcal-wkpnl,
     .tj-tilt-impact-net,
     .tj-rv-impact-net
@@ -6214,6 +6247,117 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   cursor: pointer;
 }
 .tj-set-list .tj-set-item:last-child { border-bottom: none; }
+/* Chrome's scroll anchoring would re-adjust the centring scroll after the rAF
+   run ends (a taller card opening below the viewport is the trigger). The
+   accordion owns the scroll position while it animates, so exclude the whole
+   settings page from anchor selection. */
+.tj-settings { overflow-anchor: none; }
+/* The page, not the window, is the width that matters: a settings pane can be
+   narrow inside a wide desktop window, and the drill-down pages are as narrow
+   as the accordion cards. Every responsive row rule below queries this box. */
+.tj-settings { container-type: inline-size; }
+/* Settings — the accordion (six cards, all closed on entry). The card body is
+   a grid row so it can animate 0fr → 1fr without JS measuring heights.
+   minmax(0, …) is required: a plain 0fr track keeps the content's minimum and
+   the closed card never collapses. */
+.tj-set-acc { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 4px; }
+/* A flex column may shrink its children when the pane is shorter than the list;
+   a settings card must never be squeezed into a sliver. */
+.tj-set-acc > .tj-set-acc-item { flex: 0 0 auto; }
+.tj-set-acc-item {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  background: var(--background-secondary);
+  overflow: hidden;
+}
+.tj-set-acc-item.is-open {
+  border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+  box-shadow: var(--shadow-s);
+}
+.tj-set-acc-head {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 20px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  /* The host styles every <button> with a fixed control height (~30px), which is
+     right for a button and wrong for a header that carries a name, a summary and
+     an icon. Without these two lines the six cards render as 24px slivers with
+     their icons cut off — seen in Obsidian 1.15.1 on 2026-12-05. */
+  height: auto !important;
+  min-height: 62px;
+  flex: none;
+  padding: 13px 14px;
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tj-set-acc-head:hover { background: var(--background-modifier-hover) !important; }
+/* The card clips its body (`overflow: hidden`), so a ring outside the header's
+   border box is clipped away — especially on entry, when a closed card is just
+   the header. Paint the ring *inside* the header instead: it stays visible in
+   Chromium and still marks the control, not only the card. */
+.tj-set-acc-head:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -3px;
+}
+.tj-set-acc-ico {
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 9px;
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  color: var(--interactive-accent);
+}
+.tj-set-acc-ico svg { width: 18px; height: 18px; }
+.tj-set-acc-text { min-width: 0; }
+.tj-set-acc-name {
+  display: block;
+  font-size: var(--tj-fs-strong);
+  font-weight: var(--tj-w-medium);
+  color: var(--text-normal);
+}
+.tj-set-acc-desc,
+.tj-set-acc-value {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--tj-fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tj-set-acc-desc { margin-top: 2px; }
+.tj-set-acc-value { text-align: right; }
+.tj-set-acc-chev { text-align: center; color: var(--text-muted); }
+.tj-set-acc-chev-open { display: none; }
+.tj-set-acc-item.is-open .tj-set-acc-chev { color: var(--interactive-accent); }
+.tj-set-acc-item.is-open .tj-set-acc-chev-closed { display: none; }
+.tj-set-acc-item.is-open .tj-set-acc-chev-open { display: inline; }
+.tj-set-acc-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 0fr);
+  transition: grid-template-rows 280ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.tj-set-acc-item.is-open .tj-set-acc-panel { grid-template-rows: minmax(0, 1fr); }
+.tj-set-acc-inner {
+  overflow: hidden;
+  min-height: 0;
+  padding: 2px 14px 14px 60px;
+  visibility: hidden;
+  /* Stay visible for the collapse, then leave the tab order and the a11y
+     tree. A closed panel must not be reachable with the keyboard. */
+  transition: visibility 0s linear 280ms;
+}
+.tj-set-acc-item.is-open .tj-set-acc-inner { visibility: visible; transition-delay: 0s; }
+/* Room at the end so the LAST card can still reach the middle. */
+.tj-set-tail { height: 0; }
+.tj-settings.has-open .tj-set-tail { height: 38vh; }
+@media (prefers-reduced-motion: reduce) {
+  .tj-set-acc-panel { transition: none; }
+  .tj-set-acc-inner { transition: none; }
+}
 .tj-set-item:hover { background: var(--background-modifier-hover); }
 .tj-set-item:focus-visible {
   outline: 2px solid var(--interactive-accent);
@@ -6267,17 +6411,33 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
    instead of stacking two on top of each other. */
 .tj-set-lead { margin-bottom: 0; }
 .tj-settings .setting-item.tj-set-opt {
-  display: flex; align-items: center; gap: 12px;
+  /* Grid, not flex: with three real columns the description cannot slide under
+     the control, whatever the host's own `.setting-item` rules say. Flex let a
+     long sentence and a 190px picker overlap on "Which account a name belongs
+     to" (seen in Obsidian 1.15.1, 2026-12-06).
+     Both content columns carry a floor, and the control's floor is the picker's
+     own 190px measure. A `minmax(0, auto)` control track could be squeezed
+     narrower than the control inside it, and `justify-self:end` then painted
+     that control leftwards over the sentence — the 431–559px transition band in
+     the 1.1.3 review. With 190px as the track's minimum the row's own minimum is
+     24 + 12 + 140 + 12 + 190 = 378px: if a host ever hands this row less than
+     that, the row overflows the card instead of hiding one column under another,
+     and the container query below keeps that state out of the product. */
+  display: grid; grid-template-columns: 24px minmax(140px, 1fr) minmax(190px, auto);
+  align-items: center; column-gap: 12px;
   padding: 12px 10px;
   border: none;
   border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
   border-radius: 8px;
 }
 .tj-settings .setting-item.tj-set-opt:hover { background: var(--background-modifier-hover); }
-.tj-set-opt .setting-item-info { flex: 1 1 auto; min-width: 0; }
+.tj-set-opt .setting-item-info { min-width: 0; }
+/* A stored path, account name or contract code is one long token with no space
+   to wrap at: let it break instead of painting past the card on a phone. */
+.tj-settings .tj-set-opt .setting-item-description { overflow-wrap: anywhere; }
 /* A selection on a settings line reads right-aligned against a fixed measure, so
    two rows of different label lengths still line their pickers up. */
-.tj-set-opt .setting-item-control { flex: 0 0 auto; min-width: 190px; }
+.tj-set-opt .setting-item-control { min-width: 190px; justify-self: end; }
 .tj-set-opt .setting-item-control.tj-mg-dd.is-block { min-width: 190px; }
 /* The picker reads as a control without becoming a box: a persistent hairline
    under the value, a chevron, and a hover that brightens both. Before this it
@@ -6303,7 +6463,33 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   transition: color 140ms ease;
 }
 .tj-set-opt-icon svg { width: 18px; height: 18px; }
+/* A row that only applies while its toggle is on: kept in the DOM so flipping the
+   toggle never has to re-render the page, and out of the tab order while hidden. */
+.tj-settings .setting-item.tj-set-opt.tj-is-hidden { display: none; }
 .tj-settings .setting-item.tj-set-opt:hover .tj-set-opt-icon { color: var(--interactive-accent); }
+/* Narrow card: the sentence and a 190px picker no longer fit on one line. Keep
+   the icon and text on the first line and give the control its own full-width
+   line, so the picker stays usable and no word is ever painted underneath it.
+   The threshold is measured, not guessed: the row's columns need 378px, and a
+   483px pane already leaves a row less than that (Chromium, shipped sheet), so
+   the three-column layout only fits from about a 575px pane. The first pass
+   flipped at 500px — inside the band the review caught. Rows inside a folded
+   tool panel (`.tj-set-disclosure-panel`, 46px narrower) query that panel
+   instead, so they stay stacked until the panel itself is wide enough. */
+@container (max-width: 560px) {
+  .tj-settings .setting-item.tj-set-opt {
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+    row-gap: 10px;
+  }
+  .tj-set-opt .setting-item-control,
+  .tj-set-opt .setting-item-control.tj-mg-dd.is-block {
+    grid-column: 2 / -1;
+    min-width: 0;
+    justify-self: stretch;
+  }
+  .tj-set-opt-icon { margin-top: 1px; }
+}
 
 /* Settings — review tags as chips */
 .tj-set-chiptitle {
@@ -6419,13 +6605,24 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
    24px icon column, the same title over description hierarchy, the same 12px
    gaps. Only the last cell differs — a value and a chevron, not a control. */
 .tj-set-disclosure-btn {
-  display: flex;
+  /* Grid for the same reason the option rows are: a long sentence and a value on
+     the right overlapping is a flex consequence, not a content one. Seen on
+     "Review vocabulary" and "Broker account names" in Obsidian 1.15.1, 2026-12-06.
+     Same 378px row minimum as an option row (24 icon + 140 text + 162 value +
+     16 chevron + three 12px gaps), so the same container query below can stack it
+     before either column has to be squeezed. */
+  display: grid;
+  grid-template-columns: 24px minmax(140px, 1fr) 162px 16px;
   align-items: center;
-  gap: 12px;
+  column-gap: 12px;
   width: 100%;
   /* A floor, never a ceiling: the breathing room below is in the text block, so
      a description that wraps grows the row instead of being squeezed. */
   min-height: 74px;
+  /* The host gives every <button> a fixed control height; this one carries a
+     title and a description, so its content must be able to grow it. Without
+     this the narrow layout's second row (the value) sat on top of the words. */
+  height: auto !important;
   padding: 12px 10px;
   font: inherit;
   border: 0;
@@ -6447,8 +6644,8 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   display: flex;
   flex-direction: column;
   gap: 3px;
-  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   /* The paragraph margin a description carries in every other settings row. This
      one is a span in a flex column, so it had none and the row collapsed to
      bare content height — visibly shorter than General despite the identical
@@ -6466,11 +6663,14 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   color: var(--text-normal);
 }
 /* The same measure as every other settings description, so the two tools carry
-   the same weight as the rows on General. */
+   the same weight as the rows on General. A long stored path ("Tradebook/
+   _tradebook/backups") has no space to wrap at, so let it break inside the
+   column instead of painting under the value. */
 .tj-set-disclosure-sub {
   font-size: var(--tj-fs-body);
   line-height: 1.4;
   color: var(--tj-fg-3);
+  overflow-wrap: anywhere;
 }
 /* The state is a value and it sits in the value slot: the same measure a control
    keeps and the same hairline under the words a picker draws. Without that the
@@ -6478,8 +6678,7 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
    is still not a badge — a capsule here would make the two quietest tools in
    Settings the loudest things on the page. */
 .tj-set-state {
-  flex: 0 0 auto;
-  width: 162px;
+  width: 100%;
   padding: 4px 4px 5px;
   text-align: right;
   font-size: var(--tj-fs-body);
@@ -6493,10 +6692,53 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-set-disclosure-btn:hover .tj-set-state {
   border-bottom-color: color-mix(in srgb, var(--interactive-accent) 55%, transparent);
 }
-/* A narrow pane cannot afford a full control column, so the value gives the
-   space back to the name instead of pushing the description onto four lines. */
-@media (max-width: 560px) {
-  .tj-set-state { width: 118px; }
+/* Phone-width card: the value beside the sentence plus the chevron no longer
+   fits, so the value moves under the text and the chevron keeps the icon's
+   line. Wide panes keep the value on the right where it lines up with the
+   pickers on every other row. The breakpoint is the same 560px row minimum as
+   the option rows, and it is a container query, not a media query: a settings
+   pane can be narrow inside a wide window (the media rule that used to narrow
+   the value column keyed on the window and missed exactly that case). */
+@container (max-width: 560px) {
+  .tj-set-disclosure-btn {
+    grid-template-columns: 24px minmax(0, 1fr) 16px;
+    align-items: start;
+    row-gap: 6px;
+  }
+  .tj-set-disclosure-chev { grid-column: 3; grid-row: 1; justify-self: end; }
+  .tj-set-state { grid-column: 2 / -1; grid-row: 2; }
+  .tj-set-disclosure-left { padding-bottom: 0; }
+  .tj-set-disclosure-btn .tj-set-opt-icon { margin-top: 1px; }
+}
+/* Engines without container queries (none in Obsidian 1.7.2+, which is the
+   minimum this plugin declares) still get the stacked rows from the window
+   width rather than the bug. 700px is the page the 560px container threshold
+   corresponds to at a typical settings-pane width; erring wider only stacks a
+   little longer, it never brings the overlap back. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 700px) {
+    .tj-settings .setting-item.tj-set-opt {
+      grid-template-columns: 24px minmax(0, 1fr);
+      align-items: start;
+      row-gap: 10px;
+    }
+    .tj-set-opt .setting-item-control,
+    .tj-set-opt .setting-item-control.tj-mg-dd.is-block {
+      grid-column: 2 / -1;
+      min-width: 0;
+      justify-self: stretch;
+    }
+    .tj-set-opt-icon { margin-top: 1px; }
+    .tj-set-disclosure-btn {
+      grid-template-columns: 24px minmax(0, 1fr) 16px;
+      align-items: start;
+      row-gap: 6px;
+    }
+    .tj-set-disclosure-chev { grid-column: 3; grid-row: 1; justify-self: end; }
+    .tj-set-state { grid-column: 2 / -1; grid-row: 2; }
+    .tj-set-disclosure-left { padding-bottom: 0; }
+    .tj-set-disclosure-btn .tj-set-opt-icon { margin-top: 1px; }
+  }
 }
 .tj-set-disclosure-chev {
   display: flex;
@@ -6516,6 +6758,13 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
    a 12px gap) and ending on its own right edge. The card is the floor — there is
    no second container, no grey wall and no new page underneath. */
 .tj-set-disclosure-panel {
+  /* Its own query container: the panel sits 46px further in than a top-level
+     row, so a row here needs the panel's width, not the page's, to decide when
+     its three columns fit. Without this a 500px pane turned the columns on and
+     the panel's sentence painted under its button (1.1.3 review, widths
+     431–559). The rows' queries are unnamed, so they resolve against the
+     nearest container — this one — instead of `.tj-settings` outside it. */
+  container-type: inline-size;
   padding: 10px 10px 14px 46px;
   border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
 }
@@ -6793,7 +7042,7 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   border: none !important; background: transparent !important; box-shadow: none !important;
   color: var(--tj-fg-3); cursor: pointer; flex: 0 0 auto;
   display: flex; align-items: center; justify-content: center; font-size: var(--tj-fs-display); line-height: 1;
-  opacity: 0.6; transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+  opacity: 0.85; transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
 }
 .tj-pcal-nav:hover {
   background: color-mix(in srgb, var(--text-normal) 8%, transparent) !important;
@@ -6815,6 +7064,11 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 }
 .tj-pcal-cell:hover { border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border)); }
 .tj-pcal-cell.is-dim { opacity: 0.32; border-color: transparent; cursor: default; }
+/* A neighbouring month's day that traded: present, and clearly not this month's. */
+.tj-pcal-cell.is-other { opacity: 0.7; cursor: pointer; }
+.tj-pcal-cell.is-other:hover,
+.tj-pcal-cell.is-other:focus-visible { opacity: 1; }
+.tj-pcal-cell:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .tj-pcal-cell.is-weekend-empty { opacity: 0.55; }
 .tj-pcal-cell.today { outline: 1.5px solid color-mix(in srgb, var(--interactive-accent) 55%, transparent); outline-offset: -2px; }
 .tj-pcal-num { font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium); color: var(--tj-fg-3); line-height: 1; }
@@ -6895,8 +7149,27 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-pcal-cell.is-neg .tj-pcal-val { color: color-mix(in srgb, var(--tj-home-bad) 55%, var(--tj-fg-1)); }
 .tj-pcal-cell.is-pos .tj-pcal-num { color: color-mix(in srgb, var(--tj-home-good) 32%, var(--text-muted)); }
 .tj-pcal-cell.is-neg .tj-pcal-num { color: color-mix(in srgb, var(--tj-home-bad) 32%, var(--text-muted)); }
-.tj-pcal-tip-val.tj-pos { color: color-mix(in srgb, var(--tj-home-good) 55%, var(--tj-fg-1)); }
-.tj-pcal-tip-val.tj-neg { color: color-mix(in srgb, var(--tj-home-bad) 55%, var(--tj-fg-1)); }
+/* The day number never takes the month's tone outside the month: the amount
+   carries the result, the muted number says "this date belongs next door". */
+.tj-pcal-cell.is-other .tj-pcal-num { color: var(--tj-fg-3); }
+/* Light mode: 0.7 opacity on a pale cell has nothing to lose, so the next
+   month's day looked exactly like this month's. Quiet the fill and the border
+   instead, and leave the amount readable. */
+body.theme-light .tj-app .tj-pcal-cell.is-other { opacity: 1; cursor: pointer; }
+body.theme-light .tj-app .tj-pcal-cell.is-other.is-pos {
+  background: color-mix(in srgb, var(--tj-home-good) 7%, transparent);
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--tj-home-good) 26%, transparent);
+}
+body.theme-light .tj-app .tj-pcal-cell.is-other.is-neg {
+  background: color-mix(in srgb, var(--tj-home-bad) 7%, transparent);
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--tj-home-bad) 26%, transparent);
+}
+body.theme-light .tj-app .tj-pcal-cell.is-other .tj-pcal-num { color: var(--text-faint); }
+body.theme-light .tj-app .tj-pcal-cell.is-other .tj-pcal-val { opacity: 0.8; }
+body.theme-light .tj-app .tj-pcal-cell.is-other:hover,
+body.theme-light .tj-app .tj-pcal-cell.is-other:focus-visible { border-style: solid; }
 
 /* Dashboard: let the background pattern show through the widgets */
 .tj-dashboard .tj-app .tj-gridcard {
@@ -6926,18 +7199,8 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 /* Date line inside the chart hover card */
 .tj-eq-card-date { font-size: var(--tj-fs-small); color: var(--tj-fg-3); margin-top: 2px; }
 
-/* Calendar day hover card */
+/* Calendar day hover card — the shared tip, styled with the charts' card */
 .tj-pcal-cell:hover { filter: brightness(1.16); }
-.tj-pcal-tip {
-  position: fixed; z-index: 1000; pointer-events: none;
-  background: var(--background-secondary); border: 1px solid var(--background-modifier-border);
-  border-radius: 8px; padding: 7px 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  opacity: 0; transition: opacity 100ms ease; min-width: 92px;
-}
-.tj-pcal-tip.is-visible { opacity: 1; }
-.tj-pcal-tip-date { font-size: var(--tj-fs-small); color: var(--tj-fg-3); margin-bottom: 2px; }
-.tj-pcal-tip-val { font-size: var(--tj-fs-strong); font-weight: var(--tj-w-bold); }
-.tj-pcal-tip-sub { font-size: var(--tj-fs-small); color: var(--tj-fg-3); margin-top: 2px; }
 
 /* Seamless sidebar search — no field chrome, part of the sidebar */
 .tj-nav-search { padding: 2px 5px 8px; }
@@ -7483,9 +7746,9 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-tag { font-size: var(--tj-fs-label); letter-spacing: 0.08em; text-transform: uppercase; font-weight: var(--tj-w-bold); padding: 3px 7px; border-radius: 6px; }
 .tj-tag-eval { color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 15%, transparent); }
 .tj-tag-funded { color: var(--color-green-bright, #34d17a); background: color-mix(in srgb, var(--color-green-bright, #34d17a) 14%, transparent); }
-.tj-tag-live, .tj-tag-personal { color: var(--tj-fg-3); background: rgba(255,255,255,.07); }
-.tj-tag-demo { color: var(--tj-fg-3); background: rgba(255,255,255,.07); }
-.tj-tag-base { color: #fff; background: rgba(255,255,255,.13); }
+.tj-tag-live, .tj-tag-personal { color: var(--tj-fg-2); background: color-mix(in srgb, var(--text-normal) 8%, transparent); }
+.tj-tag-demo { color: var(--tj-fg-2); background: color-mix(in srgb, var(--text-normal) 8%, transparent); }
+.tj-tag-base { color: var(--text-normal); background: color-mix(in srgb, var(--text-normal) 13%, transparent); }
 .tj-tag-passed { color: var(--color-green-bright, #34d17a); background: color-mix(in srgb, var(--color-green-bright, #34d17a) 12%, transparent); }
 .tj-tag-ico { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
 .tj-tag-ico svg { width: 11px; height: 11px; }
@@ -9527,6 +9790,15 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-tbl tbody td.l {
   text-align: left;
 }
+/* The ledger is one Tab stop and the arrows move inside it, so the focused row
+   has to be unmistakable: the ring is drawn on the row itself. */
+.tj-tbl tbody .tj-tbl-row:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.tj-tbl tbody .tj-tbl-row:focus-visible > td:first-child {
+  box-shadow: inset 3px 0 0 var(--interactive-accent);
+}
 .tj-tbl-row {
   cursor: pointer;
 }
@@ -10194,6 +10466,203 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
+}
+
+/* Snapshots — the in-vault copies. The warning line is deliberately quiet but
+   bordered: it is the one sentence on the page that a trader must not skim,
+   because it is the difference between a snapshot and a backup. */
+.tj-set-warnnote {
+  border-left: 2px solid color-mix(in srgb, var(--color-orange, #f2a03d) 60%, transparent);
+  padding-left: 10px;
+  color: var(--tj-fg-2);
+}
+.tj-snap-warn {
+  border-left: 2px solid color-mix(in srgb, var(--color-orange, #f2a03d) 60%, transparent);
+  padding-left: 10px;
+  margin: 0 0 12px;
+  color: var(--tj-fg-2);
+}
+/* The modal box: wide enough for the sentences, never wider than the window. */
+.modal.tj-snap-modal {
+  width: min(880px, 94vw);
+  max-width: min(880px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+/* The scrolling part. Vertical scrolling is expected; horizontal is a bug. */
+.modal.tj-snap-modal .modal-content {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.tj-snap-modal .modal-content h2 {
+  margin-top: 0;
+}
+/* The buttons stay reachable while the body scrolls. */
+.tj-snap-modal .tj-backup-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0 2px;
+  background: var(--background-primary);
+  border-top: 1px solid var(--background-modifier-border);
+}
+.tj-snap-listlabel {
+  font-size: var(--tj-fs-small);
+  font-weight: var(--tj-w-medium);
+  color: var(--tj-fg-3);
+  margin: 6px 0;
+}
+.tj-snap-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 168px;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.tj-snap-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
+  box-shadow: none;
+  cursor: pointer;
+}
+.tj-snap-item:last-child {
+  border-bottom: none;
+}
+.tj-snap-item:hover {
+  background: var(--background-modifier-hover);
+}
+.tj-snap-item.is-selected {
+  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+}
+.tj-snap-when {
+  display: flex;
+  gap: 10px;
+  font-size: var(--tj-fs-body);
+  color: var(--text-normal);
+}
+.tj-snap-size {
+  color: var(--tj-fg-3);
+}
+.tj-snap-previewhead {
+  margin: 4px 0 8px;
+}
+.tj-snap-previewtitle {
+  font-weight: var(--tj-w-medium);
+}
+.tj-snap-previewmeta {
+  font-size: var(--tj-fs-small);
+  color: var(--tj-fg-3);
+  margin-top: 2px;
+}
+.tj-snap-wording {
+  font-size: var(--tj-fs-small);
+  color: var(--tj-fg-3);
+  line-height: 1.45;
+  margin: 4px 0;
+}
+.tj-snap-nothing {
+  font-size: var(--tj-fs-body);
+  color: var(--tj-fg-2);
+  margin: 8px 0;
+}
+.tj-snap-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0 6px 12px;
+  border-left: 2px solid var(--background-modifier-border);
+}
+.tj-snap-line.is-create {
+  border-left-color: color-mix(in srgb, var(--interactive-accent) 70%, transparent);
+}
+.tj-snap-line.is-differ {
+  border-left-color: color-mix(in srgb, var(--color-orange, #f2a03d) 70%, transparent);
+}
+.tj-snap-line.is-print,
+.tj-snap-line.is-conflict {
+  border-left-color: color-mix(in srgb, var(--color-yellow, #e0c34a) 60%, transparent);
+}
+.tj-snap-linetext {
+  font-size: var(--tj-fs-body);
+  color: var(--text-normal);
+}
+.tj-snap-paths summary {
+  cursor: pointer;
+  font-size: var(--tj-fs-small);
+  color: var(--tj-fg-3);
+}
+.tj-snap-pathlist {
+  max-height: 140px;
+  overflow-y: auto;
+  padding: 4px 0 2px 6px;
+}
+.tj-snap-path {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--tj-fg-3);
+  line-height: 1.5;
+  word-break: break-all;
+}
+.tj-snap-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 2px;
+}
+.tj-snap-opt {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.tj-snap-optbox {
+  margin-top: 3px;
+}
+.tj-snap-opttext {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tj-snap-opttitle {
+  font-size: var(--tj-fs-body);
+}
+.tj-snap-optdesc {
+  font-size: var(--tj-fs-small);
+  color: var(--tj-fg-3);
+  line-height: 1.4;
+}
+.tj-snap-resulthead {
+  font-weight: var(--tj-w-medium);
+  margin: 12px 0 4px;
+}
+.tj-snap-resulthead.is-ok {
+  color: var(--text-success, #4caf7d);
+}
+.tj-snap-resulthead.is-part {
+  color: var(--color-orange, #f2a03d);
+}
+.tj-snap-details {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--tj-fg-3);
+  max-height: 160px;
+  overflow-y: auto;
+  margin-bottom: 8px;
 }
 
 /* Multi-value filters (Trade Log → Filters): a filter can hold several accounts,
@@ -10865,6 +11334,14 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-payout-summary-icon { display: inline-flex; flex: 0 0 auto; color: var(--tj-fg-3); }
 .tj-payout-summary-icon svg { width: 18px; height: 18px; }
 .tj-payout-summary-value { color: var(--tj-fg-1); font-size: var(--tj-fs-hero); font-weight: var(--tj-w-bold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The ratio is real but its denominator came from the risk rule, not from this
+   trade: marked in place, never silently mixed into an average. */
+.tj-td-r-assumed { margin-left: 2px; font-size: var(--tj-fs-small); color: var(--tj-fg-3); }
+
+/* A payout still marked "requested" is money asked for, not received: it sits in
+   the sub-line, in the muted voice, never in the headline figure. */
+.tj-payout-summary-pending { color: var(--tj-fg-3); }
+
 .tj-payout-summary-sub { color: var(--tj-fg-3); font-size: var(--tj-fs-small); font-variant-numeric: tabular-nums; }
 .tj-payout-summary-empty { position: absolute; right: 8px; bottom: 4px; left: 8px; color: var(--tj-fg-3); font-size: var(--tj-fs-small); text-align: center; }
 
@@ -11724,6 +12201,7 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
    state. The period bar keeps `margin-right: auto`, so these sit to its right
    and the active-filter chips wrap underneath when there are any. */
 .tj-tl-search {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -11733,6 +12211,40 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
   border-bottom: 1px solid var(--background-modifier-border);
   border-radius: 0;
   background: transparent;
+}
+/* Tap targets (WCAG 2.2 AA, SC 2.5.8: 24x24 CSS px). The period pills, the
+   Breakdown/Psychology tabs and the search field are 15-21px tall, all under
+   the floor while their text is 11px.
+   The search field grows a transparent pseudo-element pad: no layout change,
+   nothing new to see, and its row has no overflow to clip it.
+   The pills and tabs sit inside horizontal scroll containers
+   (`.tj-periodbar`, `.tj-bd-tabs`) that clip anything outside their own box, so
+   a pad there is unreachable. Those grow their own box by 6px above and below
+   instead (21 -> 33px), with the active underline pulled back so it stays 2px
+   under the label. That makes two header rows 12px taller; nothing else moves. */
+.tj-tl-search::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  bottom: -6px;
+  /* The pad exists to grow the hit area, not to be a surface: an absolutely
+     positioned box paints above a static input and swallowed every click, so the
+     field could not be clicked at all. The input below carries its own height. */
+  pointer-events: none;
+}
+.tj-pbtn,
+.tj-tl-periodbar .tj-pbtn,
+.tj-bd-tab,
+.tj-tags-tab {
+  padding-top: 9px;
+  padding-bottom: 11px;
+}
+.tj-pbtn.active::after,
+.tj-bd-tab.on::after,
+.tj-tags-tab.on::after {
+  bottom: 7px;
 }
 .tj-tl-search:focus-within {
   border-color: var(--interactive-accent);
@@ -11748,10 +12260,12 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 }
 .tj-tl-search input {
   width: 190px;
+  /* Real height, so the field is clickable on its own: 6px above and below the
+     text brings the target past the 24px floor without moving the row. */
+  padding: 6px 0 !important;
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
-  padding: 0 !important;
   font-size: var(--tj-fs-body);
   color: var(--text-normal);
 }
@@ -13871,8 +14385,8 @@ justify-content: space-between;
 body.theme-light .tj-app:not([style*="--tj-bg:"]) {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
-  --tj-fg-4: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
+  --tj-fg-4: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #805000;
   --tj-tone-bad: #B3261E;
@@ -13901,8 +14415,8 @@ body.theme-light .tj-import-modal,
 body.theme-light:has(.tj-import-modal) .tj-mg-dd-list.is-portal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
-  --tj-fg-4: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
+  --tj-fg-4: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #805000;
   --tj-tone-bad: #B3261E;
@@ -13997,6 +14511,9 @@ body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-mini.tj-del:hover { backgr
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-acc-passed-banner { animation-name: tjBreatheLight; }
 /* Keep out-of-month labels quiet without fading their glyphs into the surface. */
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-dim { opacity: 1; }
+body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-other { opacity: 0.8; }
+body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-other:hover,
+body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-other:focus-visible { opacity: 1; }
 /* Give radar reference geometry enough neutral contrast on a Light surface. */
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-radar-ring,
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-radar-axis {
@@ -14012,11 +14529,11 @@ body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-focus-ring-ar
     var(--tj-tone-good) var(--tj-focus-hi, 0%)
   );
 }
-body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-bd-treemap .tj-treemap-v.tj-pos {
-  color: var(--tj-tone-good);
-}
+/* The tile's fill already carries the sign; painting the value in the same
+   green/red inside the tint put it at 3.49:1. Ink, not tone, for the label. */
+body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-bd-treemap .tj-treemap-v.tj-pos,
 body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-bd-treemap .tj-treemap-v.tj-neg {
-  color: var(--tj-tone-bad);
+  color: var(--text-normal);
 }
 /* Give headline metric labels more ink with less tracking. */
 body.theme-light .tj-app.tj-dashboard:not([style*="--tj-bg:"]) .tj-metric.is-fixed-text .tj-metric-label {
@@ -14076,7 +14593,7 @@ body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acc-eqchart:hover) .tj
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acct-chart:hover) .tj-eq-card {
   --tj-tone-good: #187A43;
   --tj-tone-bad: #B3261E;
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
 }
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-eq-chart:hover) .tj-eq-chart-tip,
 body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acc-eqchart:hover) .tj-eq-chart-tip,
@@ -14084,18 +14601,8 @@ body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-acct-chart:hover) .tj-
   --tj-tone-good: #187A43;
   --tj-tone-bad: #B3261E;
   --color-red-bright: var(--tj-tone-bad);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
 }
-body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip {
-  --tj-tone-good: #187A43;
-  --tj-tone-bad: #B3261E;
-  --tj-home-good: var(--tj-tone-good);
-  --tj-home-bad: var(--tj-tone-bad);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
-}
-body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip-val.tj-pos { color: var(--tj-tone-good); }
-body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell:hover) .tj-pcal-tip-val.tj-neg { color: var(--tj-tone-bad); }
-body.theme-light:has(.tj-app:not([style*="--tj-bg:"]) .tj-pcal-cell.is-flat:hover) .tj-pcal-tip-val.tj-pos { color: var(--text-normal); }
 
 /* Preserve the equity curve and reference-line colors; cash-flow marks stay neutral. */
 body.theme-light .tj-app:not([style*="--tj-bg:"]) .tj-eq-target { --color-green-bright: #1f633b; }
@@ -14282,7 +14789,7 @@ body.theme-light:has(.tj-app.tj-trade-detail:not([style*="--tj-bg:"])) .tj-td-ta
 body.theme-light .tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([style*="--tj-bg:"]) {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #A36800;
   --tj-tone-bad: #B3261E;
@@ -14354,7 +14861,7 @@ body.theme-light .tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([s
 body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([style*="--tj-bg:"]) .tj-add-ctl .tj-mg-dd-btn[aria-expanded="true"]) .tj-mg-dd-list.is-portal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #A36800;
   --tj-tone-bad: #B3261E;
@@ -14381,7 +14888,7 @@ body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:no
 body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([style*="--tj-bg:"]) .tj-tip-anchor:focus) .tj-tip {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --color-green-bright: #187A43;
   --color-red-bright: #B3261E;
   color: var(--text-normal);
@@ -14408,7 +14915,7 @@ body.theme-light .tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([s
 body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:not([style*="--tj-bg:"]) .tj-datefield) .tj-cal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   color: var(--text-normal);
   border-color: color-mix(in srgb, var(--text-normal) 50%, var(--background-secondary)) !important;
   box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
@@ -14648,14 +15155,26 @@ body.theme-light:has(.tj-addtrade-modal:not([style*="--tj-bg:"]) .tj-addpanel:no
   outline-offset: 2px;
 }
 
-/* These account dialogs sit outside .tj-app, so give only their host-Light
-   surfaces the same readable text and semantic ramp as the app. */
+/* Body-mounted modals sit outside .tj-app, so the Light ramp never reached them:
+   a white panel painted with the dark palette's greys (2.2:1 for secondary text,
+   3.2:1 for the quietest tier). The wizard, account settings and the import
+   modal were each fixed by name; this is the general rule, so the trade modal and
+   the confirm dialogs — which are opened from a card, not from a page — get the
+   same readable ramp. A modal that sets its own --tj-bg keeps it. */
+body.theme-light > .tj-modal-overlay > .tj-modal:not([style*="--tj-bg:"]),
 body.theme-light > .tj-modal-overlay > .tj-modal.tj-account-wizard:not([style*="--tj-bg:"]),
 body.theme-light > .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*="--tj-bg:"]),
-body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]) {
+body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]),
+/* The hover cards, the date picker and the price editor mount on <body> for
+   the same reason the modals do — so they sat outside the page's ramp and
+   painted dark-theme greys (2.90:1) on their light panel. Same rule, same
+   values. */
+body.theme-light > .tj-tip:not([style*="--tj-bg:"]),
+body.theme-light > .tj-cal:not([style*="--tj-bg:"]),
+body.theme-light > .tj-td-price-editor:not([style*="--tj-bg:"]) {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   --tj-tone-good: #187A43;
   --tj-tone-mid: #A36800;
   --tj-tone-bad: #B3261E;
@@ -14780,7 +15299,7 @@ body.theme-light .tj-manage-modal:not([style*="--tj-bg:"]) .tj-mg-dd-item.is-act
 body.theme-light:has(.tj-manage-modal:not([style*="--tj-bg:"])) .tj-mg-dd-list.is-portal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   color: var(--text-normal);
   background: var(--background-secondary);
   border-color: color-mix(in srgb, var(--text-normal) 48%, var(--background-secondary));
@@ -14790,7 +15309,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-account-wizard:not([styl
 body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*="--tj-bg:"])) .tj-cal {
   --tj-fg-1: var(--text-normal);
   --tj-fg-2: var(--text-muted);
-  --tj-fg-3: color-mix(in srgb, var(--text-normal) 66%, var(--background-primary));
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
   color: var(--text-normal);
   border-color: color-mix(in srgb, var(--text-normal) 48%, var(--background-secondary));
   box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
@@ -14809,3 +15328,682 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
   outline: 2px solid color-mix(in srgb, var(--interactive-accent) 80%, var(--text-normal)) !important;
   outline-offset: 1px;
 }
+
+
+/* Settings — the plugin's own confirmation.
+   window.confirm draws a system box with "Ok" and "Cancel" where neither button
+   says what it does. This is the same question with real labels, the safe button
+   first, and a tint only when the action removes something. */
+.tj-confirm .tj-confirm-line {
+  margin: 0 0 12px;
+  font-size: var(--tj-fs-body);
+  line-height: 1.55;
+  color: var(--text-normal);
+}
+.tj-confirm .tj-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.tj-confirm .tj-confirm-btn {
+  height: auto;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-normal);
+  border-radius: 7px;
+}
+.tj-confirm .tj-confirm-btn:hover { background: var(--background-modifier-hover); }
+.tj-confirm .tj-confirm-go {
+  border-color: color-mix(in srgb, var(--interactive-accent) 55%, var(--background-modifier-border));
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  color: var(--text-normal);
+}
+.tj-confirm .tj-confirm-go.is-danger {
+  border-color: color-mix(in srgb, var(--background-modifier-error) 60%, var(--background-modifier-border));
+  background: color-mix(in srgb, var(--background-modifier-error) 16%, transparent);
+}
+/* ---------------- Release Brief (in-app release notes) ----------------
+   A paged brief: one page for the update, then one page per change with the
+   picture that shows it and a line on how to use it.
+
+   Every colour comes from the host's tokens through the `--wn-*` ramp below.
+   The block must never use the product's `--tj-fg-*` ramp: that is a dark-theme
+   ramp defined on `:root`, and the dialog is not inside `.tj-app`, so light
+   mode rendered near-white text on white.
+
+   Motion is one-shot and bounded: the frame rises, the first page fades in,
+   each page change slides 10px. Off when the Animation toggle is off and under
+   prefers-reduced-motion. */
+
+.tj-wn-modal.modal {
+  position: relative;
+  width: min(1120px, calc(100vw - 40px));
+  max-width: 1120px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--text-normal) 16%, transparent);
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--background-primary);
+  box-shadow: 0 28px 70px -18px rgba(0, 0, 0, 0.45), 0 2px 8px -2px rgba(0, 0, 0, 0.18);
+}
+/* The host draws its own close button in the corner; it now sits on the hero
+   wash, so it gets its own surface to stay legible on both themes. */
+.tj-wn-modal .modal-close-button {
+  top: 14px;
+  right: 14px;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--background-primary) 55%, transparent);
+}
+.tj-wn-modal .modal-close-button:hover {
+  background: color-mix(in srgb, var(--background-primary) 80%, transparent);
+  color: var(--text-normal);
+}
+
+.tj-wn {
+  --wn-fg: var(--text-normal);
+  --wn-fg-2: color-mix(in srgb, var(--text-normal) 88%, var(--background-primary));
+  --wn-fg-3: color-mix(in srgb, var(--text-normal) 70%, var(--background-primary));
+  --wn-line: color-mix(in srgb, var(--text-normal) 12%, transparent);
+  --wn-surface: color-mix(in srgb, var(--text-normal) 5.5%, var(--background-primary));
+  --wn-surface-2: color-mix(in srgb, var(--text-normal) 10%, var(--background-primary));
+  --wn-accent: var(--interactive-accent);
+  --wn-accent-ink: var(--text-on-accent, #ffffff);
+  --wn-good: var(--color-green, #2e9e5b);
+  --wn-fix: var(--color-orange, #d9a441);
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  max-height: min(90vh, 700px);
+  overflow: hidden;
+  color: var(--wn-fg);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* --------------------------------------------------------------- the pages */
+
+.tj-wn-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.tj-wn-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 14px;
+  min-height: 0;
+  padding: 22px 26px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-normal) 22%, transparent) transparent;
+  scrollbar-gutter: stable;
+}
+.tj-wn-page[hidden] { display: none; }
+/* A page taller than the window scrolls itself, never the frame. 62px is the
+   footer, which must stay put. */
+.tj-wn-page { max-height: calc(min(90vh, 700px) - 62px); }
+.tj-wn-page::-webkit-scrollbar { width: 8px; }
+.tj-wn-page::-webkit-scrollbar-track { background: transparent; }
+.tj-wn-page::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: content-box;
+  background-color: color-mix(in srgb, var(--text-normal) 20%, transparent);
+}
+.tj-wn-page::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text-normal) 34%, transparent);
+}
+
+/* an item page is text beside its picture; without a picture, text alone and centred */
+.tj-wn-page.tj-wn-intro { gap: 0; }
+.tj-wn-intro-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: 13px;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* On the cover the header is one column, so it carries no band of its own. */
+.tj-wn-intro .tj-wn-hero { padding: 0; background: none; border-bottom: 0; }
+.tj-wn-page.tj-wn-intro { padding: 22px 26px; }
+.tj-wn-item-page {
+  display: grid;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: 24px;
+}
+.tj-wn-item-page.is-wide {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 16px;
+}
+.tj-wn-item-page.is-wide .tj-wn-figure { width: 100%; }
+.tj-wn-item-page.is-wide .tj-wn-shot img { max-height: 30vh; }
+.tj-wn-item-page.is-marked {
+  grid-template-columns: minmax(0, 620px);
+  justify-content: center;
+  align-content: center;
+}
+.tj-wn-item-page.is-text-only {
+  grid-template-columns: minmax(0, 640px);
+  justify-content: center;
+  align-content: center;
+}
+.tj-wn-item-copy { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+
+/* ------------------------------------------------------------------- hero */
+
+.tj-wn-hero {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 26px 26px 20px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--wn-accent) 20%, transparent);
+  border-radius: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--wn-accent) 20%, transparent), transparent 64%),
+    linear-gradient(180deg, color-mix(in srgb, var(--wn-accent) 8%, transparent), transparent 85%);
+}
+.tj-wn-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--wn-fg-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.tj-wn-eyebrow-mark {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--wn-accent), color-mix(in srgb, var(--wn-accent) 30%, transparent));
+}
+.tj-wn-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tj-wn-title {
+  margin: 0;
+  color: var(--wn-fg);
+  font-size: 27px;
+  font-weight: var(--tj-w-bold, 700);
+  letter-spacing: -0.022em;
+  line-height: 1.1;
+}
+.tj-wn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--wn-accent) 38%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wn-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--wn-accent) 72%, var(--text-normal));
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tj-wn-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--wn-accent); }
+.tj-wn-meta { color: var(--wn-fg-2); font-size: 12px; }
+
+.tj-wn-headline {
+  margin: 0;
+  color: var(--wn-fg);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* the cover: big words on the left, the list of changes on the right */
+.tj-wn-intro-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 56px;
+  height: 100%;
+}
+.tj-wn-intro-left { display: flex; flex-direction: column; justify-content: center; gap: 16px; min-width: 0; }
+.tj-wn-intro-right { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.tj-wn-intro .tj-wn-title { font-size: 46px; letter-spacing: -0.03em; line-height: 1.04; }
+.tj-wn-intro .tj-wn-meta { font-size: 14.5px; }
+.tj-wn-intro .tj-wn-headline { font-size: 18px; line-height: 1.55; font-weight: 400; color: var(--wn-fg-2); }
+.tj-wn-points-rows { display: flex; flex-direction: column; gap: 18px; }
+.tj-wn-points-label {
+  margin-bottom: 14px;
+  color: var(--wn-fg-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.tj-wn-points-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  color: var(--wn-fg);
+  font-size: 16.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.tj-wn-points-num {
+  flex: 0 0 auto;
+  width: 20px;
+  color: var(--wn-fg-3);
+  font-size: 16.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.tj-wn-points-text { min-width: 0; }
+
+/* the picture that earns the click */
+/* the cover: words on the left, the real pictures on the right */
+.tj-wn-intro-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 44%);
+  gap: 34px;
+  align-items: start;
+  min-height: 0;
+  height: 100%;
+}
+.tj-wn-intro-left { min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-start; gap: 14px; }
+.tj-wn-intro-left .tj-wn-previous { margin-top: auto; }
+.tj-wn-intro .tj-wn-intro-body { flex: 0 0 auto; overflow: visible; justify-content: flex-start; }
+.tj-wn-page.is-single .tj-wn-intro-grid { grid-template-columns: minmax(0, 620px); justify-content: center; }
+.tj-wn-cover-gallery {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 16px;
+  min-width: 0;
+  height: 100%;
+  padding-top: 34px;
+  padding-right: 2px;
+}
+.tj-wn-cover-gallery.is-1 .tj-wn-cover-shot { flex: 1 1 auto; }
+.tj-wn-cover-shot {
+  margin: 0;
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tj-wn-cover-shot img {
+  width: 100%;
+  height: auto;
+  max-height: 236px;
+  object-fit: contain;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid var(--wn-line);
+  background: var(--wn-surface);
+  box-shadow: 0 10px 24px -18px rgb(0 0 0 / 0.45);
+}
+.tj-wn-cover-cap { color: var(--wn-fg-3); font-size: 11.5px; letter-spacing: 0.02em; }
+.tj-wn-cover-shot.is-logo { display: flex; align-items: center; justify-content: center; padding: 24px; flex: 0 0 118px; }
+.tj-wn-cover-shot.is-logo img { width: auto; height: auto; max-width: 78%; max-height: 44px; object-fit: contain; }
+.tj-wn-points-go { margin-left: auto; color: var(--wn-fg-3); font-size: 16px; }
+
+/* the closing page: the rest of the release, one plain line each */
+.tj-wn-rest { gap: 18px; justify-content: safe center; }
+.tj-wn-rest-head { display: flex; flex-direction: column; gap: 3px; }
+.tj-wn-rest-title { margin: 0; color: var(--wn-fg); font-size: 20px; font-weight: 600; }
+.tj-wn-rest-sub { color: var(--wn-fg-2); font-size: 13px; }
+.tj-wn-rest-list { columns: 2; column-gap: 28px; }
+.tj-wn-rest-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+  break-inside: avoid;
+  color: var(--wn-fg-2);
+  font-size: 16px;
+  line-height: 1.7;
+}
+.tj-wn-rest-row .tj-wn-dot {
+  flex: 0 0 auto;
+  width: 4px;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 50%;
+  background: var(--wn-fg-3);
+}
+.tj-wn-rest-text { min-width: 0; }
+
+.tj-wn-group-head { display: flex; align-items: center; gap: 8px; }
+.tj-wn-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.is-added { --wn-mark: color-mix(in srgb, var(--wn-good) 82%, var(--text-normal)); }
+.is-improved { --wn-mark: color-mix(in srgb, var(--wn-accent) 82%, var(--text-normal)); }
+.is-fixed { --wn-mark: color-mix(in srgb, var(--wn-fix) 88%, var(--text-normal)); }
+.tj-wn-group-head .tj-wn-dot,
+.tj-wn-tally-pill .tj-wn-dot,
+.tj-wn-agenda-row .tj-wn-dot { color: var(--wn-mark); background: var(--wn-mark); }
+
+.tj-wn-group-title {
+  margin: 0;
+  color: var(--wn-fg-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.tj-wn-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding-left: 2px;
+}
+.tj-wn-mark img { height: 15px; width: auto; display: block; }
+.tj-wn-item-ver {
+  margin-left: auto;
+  color: var(--wn-fg-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.tj-wn-item-text {
+  margin: 0;
+  color: var(--wn-fg);
+  font-size: 18.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.tj-wn-how { padding: 0; border: 0; background: none; }
+.tj-wn-how-label {
+  margin-bottom: 3px;
+  color: var(--wn-fg-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.tj-wn-how-text { margin: 0; color: var(--wn-fg-2); font-size: 14.5px; line-height: 1.58; text-wrap: pretty; }
+
+/* ---------------------------------------------------------------- pictures */
+
+.tj-wn-figure { min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; }
+.tj-wn-item-page.is-text-only { grid-template-columns: minmax(0, 660px); justify-content: center; align-content: center; }
+.tj-wn-shot {
+  margin: 0;
+  width: 100%;
+  border: 1px solid var(--wn-line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--wn-surface);
+  box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.5);
+}
+.tj-wn-shot img { display: block; width: 100%; height: auto; max-height: 52vh; object-fit: contain; }
+/* A logo is shown at its own proportion, on a quiet plate, never stretched. */
+.tj-wn-shot.is-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 32px;
+  min-height: 300px;
+  height: 100%;
+}
+.tj-wn-shot.is-logo img { width: auto; max-width: 78%; max-height: 132px; }
+.tj-wn-shot.is-logo figcaption { border-top: 0; padding-top: 0; }
+.tj-wn-shot figcaption {
+  padding: 8px 10px;
+  border-top: 1px solid var(--wn-line);
+  color: var(--wn-fg-3);
+  font-size: 12px;
+}
+
+/* --------------------------------------------------------- older / kept */
+
+.tj-wn-previous { border-top: 1px solid var(--wn-line); padding-top: 8px; }
+.tj-wn-previous summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wn-fg-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-left: -10px;
+  list-style: none;
+}
+.tj-wn-previous summary::-webkit-details-marker { display: none; }
+.tj-wn-previous summary::before {
+  content: "▸";
+  font-size: 11px;
+  transition: transform 140ms ease;
+}
+.tj-wn-previous[open] summary::before { transform: rotate(90deg); }
+
+.tj-wn-previous-list { display: flex; flex-direction: column; gap: 18px; margin-top: 12px; }
+.tj-wn-previous-ver {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--wn-fg);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tj-wn-previous-date { color: var(--wn-fg-3); font-size: 12px; font-weight: 400; }
+.tj-wn-previous-headline { margin: 2px 0 8px; color: var(--wn-fg-2); font-size: 13px; }
+.tj-wn-previous-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 6px;
+  color: var(--wn-fg-2);
+  font-size: 13px;
+}
+.tj-wn-item-mark {
+  flex: 0 0 auto;
+  width: 4px;
+  height: 4px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--wn-fg-3);
+}
+.tj-wn-preserved {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--wn-good) 32%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--wn-good) 9%, transparent);
+  color: var(--wn-fg);
+  font-size: 13.5px;
+}
+.tj-wn-preserved-mark { color: var(--wn-good); font-weight: 700; }
+.tj-wn-truncated { margin: 0; color: var(--wn-fg-3); font-size: 12px; }
+
+/* ------------------------------------------------------------------ footer */
+
+.tj-wn-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 22px;
+  border-top: 1px solid var(--wn-line);
+  background: var(--background-primary);
+}
+.tj-wn-dots { display: flex; align-items: center; gap: 6px; }
+.tj-wn-dot-btn {
+  width: 22px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-normal) 22%, transparent);
+  cursor: pointer;
+  transition: background-color 140ms ease, width 140ms ease;
+}
+.tj-wn-dot-btn:hover { background: color-mix(in srgb, var(--text-normal) 38%, transparent); }
+.tj-wn-dot-btn.is-current { background: var(--wn-accent); }
+.tj-wn-nav { display: flex; align-items: center; gap: 8px; }
+.tj-wn-back {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--wn-line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--wn-fg-2);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.tj-wn-back:hover { color: var(--wn-fg); background: var(--wn-surface); }
+.tj-wn-back.is-hidden { visibility: hidden; }
+.tj-wn-nav .tj-wn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--wn-fg);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+.tj-wn-nav .tj-wn-primary::after {
+  content: "→";
+  color: var(--wn-fg-3);
+  font-size: 14px;
+  transition: transform 160ms ease;
+}
+.tj-wn-nav .tj-wn-primary.is-last::after { content: "✓"; }
+.tj-wn-primary-label { line-height: 1; }
+.tj-wn-primary:focus-visible,
+.tj-wn-back:focus-visible,
+.tj-wn-dot-btn:focus-visible,
+.tj-wn-previous summary:focus-visible {
+  outline: 2px solid var(--wn-accent);
+  outline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- motion */
+
+@keyframes wnFrameIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.988); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes wnPageIn {
+  0% { opacity: 0; transform: translate3d(18px, 0, 0) scale(0.985); }
+  60% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes wnPageBack {
+  0% { opacity: 0; transform: translate3d(-18px, 0, 0) scale(0.985); }
+  60% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes wnAside {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes wnDotPulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--wn-accent) 55%, transparent); }
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.tj-wn.is-animated { animation: wnFrameIn 300ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.tj-wn.is-animated .tj-wn-page.is-active { animation: wnPageIn 340ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.tj-wn.is-animated .tj-wn-page.is-active.is-back { animation-name: wnPageBack; }
+/* Inside a page, the picture lands a beat after the words, so a change reads
+   in the order a person reads it. */
+.tj-wn.is-animated .tj-wn-page.is-active .tj-wn-hero,
+.tj-wn.is-animated .tj-wn-page.is-active .tj-wn-headline,
+.tj-wn.is-animated .tj-wn-page.is-active .tj-wn-tally,
+.tj-wn.is-animated .tj-wn-page.is-active .tj-wn-points,
+.tj-wn.is-animated .tj-wn-page.is-active .tj-wn-item-copy { animation: wnAside 380ms 40ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.tj-wn.is-animated .tj-wn-page.is-active .tj-wn-figure { animation: wnAside 460ms 130ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.tj-wn.is-animated .tj-wn-chip-dot { animation: wnDotPulse 1.5s ease-out 2; }
+.tj-wn.is-animated .tj-wn-shot img { transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+.tj-wn:not(.is-animated) * { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tj-wn.is-animated,
+  .tj-wn.is-animated * { animation: none !important; }
+}
+
+/* A laptop window gives the dialog roughly 700px. Stack the picture under the
+   text there rather than squeezing two columns. */
+/*
+ * A narrow window stacks the cover: words first, then one picture. Two pictures
+ * side by side in a 700px card shrink to unreadable stamps, which is worse than
+ * no picture at all — the pages after the cover still show them full size.
+ */
+@media (max-width: 1080px) {
+  .tj-wn-intro { padding: 18px 18px 16px; }
+  .tj-wn-intro-grid { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+  .tj-wn-cover-gallery { height: auto; padding-top: 0; gap: 10px; justify-content: flex-start; }
+  .tj-wn-cover-shot { flex: 0 0 auto; }
+  .tj-wn-cover-shot:nth-child(n + 2) { display: none; }
+  .tj-wn-cover-shot img { max-height: 190px; }
+}
+
+@media (max-width: 820px) {
+  .tj-wn-rest-list { columns: 1; }
+  .tj-wn { height: min(88vh, 640px); }
+  .tj-wn-item-page { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+  .tj-wn-title { font-size: 25px; }
+  .tj-wn-item-text { font-size: 15.5px; }
+  .tj-wn-shot img { max-height: 32vh; }
+}
+
+/* The Settings → About row sits inside the support card, not on a hairline. */
+.tj-set-about-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.tj-set-about-rowtext { min-width: 0; }
+.tj-set-about-rowname { color: var(--text-normal); font-size: var(--tj-fs-body); font-weight: var(--tj-w-medium); }
+.tj-set-about-rowdesc { color: var(--tj-fg-3); font-size: var(--tj-fs-small); margin-top: 1px; }
+.tj-set-about-rowbtn {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 6px;
+  font-size: var(--tj-fs-body);
+  cursor: pointer;
+}
+.tj-set-about-rowbtn:hover { border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border)); }
+.tj-set-about-rowbtn:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }

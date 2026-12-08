@@ -19,6 +19,23 @@ const periodResult = await build({
 });
 const periods = await import(`data:text/javascript;base64,${Buffer.from(periodResult.outputFiles[0].text).toString("base64")}`);
 
+test("the ledger's month id maps both ways", () => {
+  assert.equal(periods.ledgerPeriodId("1m"), "thismonth", "the setting's id becomes the ledger's id");
+  assert.equal(periods.ledgerPeriodId("thismonth"), "thismonth", "an id already in the ledger's vocabulary is untouched");
+  assert.equal(periods.ledgerPeriodId("thisweek"), "thisweek", "every other period passes through");
+  assert.equal(periods.ledgerPeriodId("all"), "all");
+});
+
+test("the Trade Log applies that mapping to a saved default, not only to saved prefs", async () => {
+  const { readFileSync } = await import("node:fs");
+  const view = readFileSync(new URL("../src/views/tradeLogView.ts", import.meta.url), "utf8");
+  assert.match(
+    view,
+    /this\.period = ledgerPeriodId\(this\.plugin\.settings\.defaultPeriod\)/,
+    "opening with the journal default maps 1m to thismonth",
+  );
+});
+
 test("completed week, month, quarter, and year use the preceding calendar period", () => {
   assert.deepEqual(comparisons.periodComparison("lastweek", "2026-04-15").baseline, { start: "2026-03-30", end: "2026-04-05" });
   assert.deepEqual(comparisons.periodComparison("lastmonth", "2026-04-15").baseline, { start: "2026-02-01", end: "2026-02-28" });

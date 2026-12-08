@@ -15,10 +15,19 @@ export interface TradingViewReplayZones {
 }
 
 export interface TradingViewReplayParseResult extends ParsedResult {
-  /** Complete trades excluded until commission/P&L treatment is checked. */
+  /** Complete trades excluded because their cost or net P&L could not be read. */
   heldForReview: number;
   /** Trade-number groups outside the supported one-entry/one-exit shape. */
   unsupportedPatterns: number;
+  /** Imported trades whose file reported a nonzero commission. */
+  commissionTrades: number;
+  /**
+   * The ledger is a valid Replay export but its filename no longer names the
+   * market, so the caller can offer a contract picker instead of guessing.
+   * TradingView writes the symbol only into the generated filename; nothing in
+   * the file's contents identifies it.
+   */
+  needsSymbol?: boolean;
 }
 
 type ReplayRecord = Record<string, unknown>;
@@ -56,9 +65,40 @@ function cellText(value: unknown): string {
 }
 const normalizedHeader = (value: unknown): string => cellText(value).trim().toLowerCase();
 
-function emptyResult(warning?: string): TradingViewReplayParseResult {
+/**
+ * The Replay export's `Signal` column names how a leg was entered and how it
+ * closed. The exit wording is mapped only where the file states it plainly;
+ * anything else stays unset so the trader's own declaration is never invented.
+ *
+ * Provenance follows the `exitTypeSource` precedent: a value read from the file
+ * carries `exitReasonSource: "file"` (see the Trade type).
+ */
+const REPLAY_EXIT_REASON_BY_SIGNAL = new Map<string, NonNullable<Trade["exit_reason"]>>([
+  ["bracket take profit", "target/planned objective reached"],
+  ["bracket stop loss", "stop/invalidation reached"],
+]);
+
+/** Collapse formatting noise without changing the words the file used. */
+function normalizedSignal(value: unknown): string {
+  return cellText(value).trim().replace(/\s+/g, " ");
+}
+
+function replayExitReason(signal: string): NonNullable<Trade["exit_reason"]> | null {
+  return REPLAY_EXIT_REASON_BY_SIGNAL.get(signal.toLowerCase()) ?? null;
+}
+
+/** Entry wording only — an exit row's signal is not an order type. */
+function replayEntryOrderType(signal: string): "limit" | "market" | null {
+  const lower = signal.toLowerCase();
+  if (lower.includes("limit")) return "limit";
+  if (lower.includes("market")) return "market";
+  return null;
+}
+
+function emptyResult(warning?: string, needsSymbol = false): TradingViewReplayParseResult {
   return {
     trades: [],
+    needsSymbol,
     warnings: warning ? [warning] : [],
     skipped: 0,
     unfilled: 0,
@@ -66,6 +106,7 @@ function emptyResult(warning?: string): TradingViewReplayParseResult {
     accountsSeen: [],
     heldForReview: 0,
     unsupportedPatterns: 0,
+    commissionTrades: 0,
   };
 }
 
@@ -141,6 +182,7 @@ function parseReplayRecords(
   rows: ReplayRecord[],
   fileName: string,
   zones: TradingViewReplayZones,
+  symbolOverride?: string,
 ): TradingViewReplayParseResult {
   const headerSet = new Set(headers.map(normalizedHeader));
   const seenReplayHeaders = new Set<string>();
@@ -163,10 +205,18 @@ function parseReplayRecords(
     }
     return canonical;
   });
-  const symbol = replaySymbol(fileName);
+  // The market lives in TradingView's generated filename, not in the ledger. A
+  // renamed file is a valid Replay file with no ticker, so it says exactly that
+  // and lets the caller offer a contract instead of guessing from prices.
+  const chosen = String(symbolOverride ?? "").trim().toUpperCase();
+  const symbol = chosen || replaySymbol(fileName);
   const spec = symbol ? knownFuturesSpec(symbol) : null;
   if (!symbol || !spec) {
-    return emptyResult("The Replay filename does not identify a supported continuous futures contract, so no symbol was guessed.");
+    return emptyResult(
+      "This is a valid TradingView Replay ledger, but its filename no longer names the market. " +
+        "Restore the original filename, or choose the contract.",
+      true,
+    );
   }
 
   const result = emptyResult();
@@ -215,11 +265,16 @@ function parseReplayRecords(
 
     const entryCommission = numberCell(entry.row["Commission USD"]);
     const exitCommission = numberCell(exit.row["Commission USD"]);
-    if (entryCommission === null || exitCommission === null || entryCommission !== 0 || exitCommission !== 0) {
+    // A normal Replay export charges commission on each leg; that is the trade's
+    // cost, so it is recorded rather than treated as a reason to refuse the trade.
+    // Only a cell that cannot be read kills the arithmetic for the whole group.
+    if (entryCommission === null || exitCommission === null) {
       result.heldForReview += 1;
-      warnings.add("Replay trades with nonzero or unreadable commission are held out until their P&L treatment is verified.");
+      const leg = entryCommission === null && exitCommission === null ? "entry and exit" : entryCommission === null ? "entry" : "exit";
+      warnings.add(`Replay trade ${tradeNumber} has an unreadable ${leg} Commission USD cell, so it was not imported.`);
       continue;
     }
+    const commission = round2(Math.abs(entryCommission) + Math.abs(exitCommission));
 
     const entryStamp = cellText(entry.row["Date and time"]).trim();
     const exitStamp = cellText(exit.row["Date and time"]).trim();
@@ -244,12 +299,28 @@ function parseReplayRecords(
 
     const direction = entry.direction;
     const sign = direction === "long" ? 1 : -1;
+    // Read the Signal column once for each leg. Only the entry row can name an
+    // order type; only the exit row can name a reason for closing.
+    const entrySignal = normalizedSignal(entry.row["Signal"]);
+    const exitSignal = normalizedSignal(exit.row["Signal"]);
+    const orderType = replayEntryOrderType(entrySignal);
+    const fileExitReason = replayExitReason(exitSignal);
     const points = (exitPrice - entryPrice) * sign;
     const grossPnl = round2(points * spec.pointValue * quantity);
     const reportedNet = numberCell(exit.row["Net PnL USD"]);
-    if (reportedNet === null || round2(reportedNet) !== grossPnl) {
+    // TradingView's "Net PnL USD" already has the file's commission deducted. The
+    // trade keeps its gross P&L and records the cost, so the journal's own net
+    // (pnl - commission - fees) is the figure the file must agree with — the same
+    // division of labour the Tradovate path uses.
+    const expectedNet = round2(grossPnl - commission);
+    // One cent of slack, and no more. The journal rounds the gross to cents before
+    // subtracting the commission; TradingView rounds once from the unrounded
+    // product. On a contract with a sub-cent tick (ZN, ZF, ZT, ZB) that is a
+    // one-cent gap on a perfectly valid trade, which used to be held for review.
+    // A real mismatch is at least the commission, far above a cent.
+    if (reportedNet === null || Math.abs(round2(reportedNet) - expectedNet) > 0.01) {
       result.heldForReview += 1;
-      warnings.add("Replay trades whose reported Net P&L does not match the journal's gross calculation are held for review.");
+      warnings.add("Replay trades whose reported Net P&L does not match the journal's gross P&L less the recorded commission are held for review.");
       continue;
     }
 
@@ -285,10 +356,15 @@ function parseReplayRecords(
       account: TRADINGVIEW_REPLAY_ACCOUNT,
       accountType: "demo",
       direction,
+      ...(orderType ? { orderType } : {}),
+      // A mapped exit wording is the file's own statement, so it is marked as
+      // file-derived. An unknown (or absent) signal leaves the trader's field
+      // unset rather than guessing a reason.
+      ...(fileExitReason ? { exit_reason: fileExitReason, exitReasonSource: "file" as const } : {}),
       quantity,
       entryPrice,
       exitPrice,
-      commission: 0,
+      commission,
       fees: 0,
       pnl: grossPnl,
       pnlPoints: points,
@@ -300,7 +376,14 @@ function parseReplayRecords(
       rating: 0,
       importKey,
     };
+    // One warning per distinct unknown wording, so a file that closes many
+    // trades the same unreadable way does not repeat the same line. A blank
+    // Signal cell is absence of information, not an unknown signal.
+    if (exitSignal && !fileExitReason) {
+      warnings.add(`Replay signal "${exitSignal}" was not recognised, so the exit reason was left unset.`);
+    }
     result.trades.push(trade);
+    if (commission !== 0) result.commissionTrades += 1;
   }
 
   if (result.unsupportedPatterns) {
@@ -308,6 +391,11 @@ function parseReplayRecords(
   }
   if (result.skipped) warnings.add("Replay rows with missing trade numbers or invalid timestamps were left out.");
   if (result.heldForReview) warnings.add(`${result.heldForReview} Replay trade${result.heldForReview === 1 ? " was" : "s were"} held for review and will not be imported.`);
+  if (result.commissionTrades) {
+    const count = result.commissionTrades;
+    const imported = result.trades.length;
+    warnings.add(`${count} of ${imported} imported Replay trade${imported === 1 ? "" : "s"} reported a file commission, recorded as the trade's cost.`);
+  }
   result.warnings = [...warnings];
   return result;
 }
@@ -320,19 +408,21 @@ export function parseTradingViewReplayCsv(
   text: string,
   fileName: string,
   zones: TradingViewReplayZones,
+  symbolOverride?: string,
 ): TradingViewReplayParseResult {
   if (!isTradingViewReplayCsv(text)) {
     return emptyResult("This CSV does not have the supported TradingView Replay Trades ledger headers.");
   }
   const rows = parseCsv(text);
   const headers = rows.length ? Object.keys(rows[0]) : [];
-  return parseReplayRecords(headers, rows, fileName, zones);
+  return parseReplayRecords(headers, rows, fileName, zones, symbolOverride);
 }
 
 export function parseTradingViewReplayWorkbook(
   data: ArrayBuffer | Uint8Array,
   fileName: string,
   zones: TradingViewReplayZones,
+  symbolOverride?: string,
 ): TradingViewReplayParseResult {
   try {
     const workbook = read(data, { type: "array", cellDates: false });
@@ -343,7 +433,7 @@ export function parseTradingViewReplayWorkbook(
     const matrix = utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: "", blankrows: false });
     if (!matrix.length) return emptyResult("The workbook Trades sheet is empty.");
     const { headers, rows } = recordsFromMatrix(matrix, Boolean(workbook.Workbook?.WBProps?.date1904));
-    return parseReplayRecords(headers, rows, fileName, zones);
+    return parseReplayRecords(headers, rows, fileName, zones, symbolOverride);
   } catch {
     return emptyResult("The workbook could not be read as a supported TradingView Replay export.");
   }

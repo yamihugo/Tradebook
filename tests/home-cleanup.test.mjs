@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import { chromiumAvailable } from "./support/chromium.mjs";
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -24,7 +25,7 @@ test('Focus list anchors rows at its top while retaining scroll overflow', async
   assert.match(rule, /overflow-y:\s*auto\s*;/);
 });
 
-const browserAvailable = spawnSync(process.env.CHROMIUM_BIN || 'chromium', ['--version']).status === 0;
+const browserAvailable = chromiumAvailable();
 test('Focus rows stay grouped below the ring across card shapes and remain scrollable', { skip: browserAvailable ? false : 'Chromium unavailable' }, async () => {
   const css = await readFile(path.join(root, 'styles.css'), 'utf8');
   const dir = await mkdtemp(path.join(tmpdir(), 'home-layout-'));

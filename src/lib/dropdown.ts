@@ -13,6 +13,7 @@
  * options off and grew a scrollbar. Fixed positioning escapes it.
  */
 
+import { focusSlot, returnFocus } from "./a11y";
 import { attachTip } from "./tip";
 
 export interface DropdownItem {
@@ -123,7 +124,7 @@ export function mountDropdown(
   host: HTMLElement,
   items: DropdownItem[],
   value: string,
-  onChange: (id: string) => void,
+  onChange: (id: string) => HTMLElement | null | void,
   opts: DropdownOpts = {}
 ): HTMLElement {
   const doc = host.ownerDocument;
@@ -199,8 +200,15 @@ export function mountDropdown(
     });
     el.addClass("on");
     el.setAttribute("aria-selected", "true");
+    // Where the keyboard was, read before the caller can throw the button away.
+    const slot = focusSlot(btn);
     close();
-    onChange(item.id);
+    const target = onChange(item.id);
+    // A picker's value usually lives somewhere else on the page, so a caller
+    // that redraws the panel takes its button with it. Returning an element
+    // says where the keyboard belongs instead; otherwise it goes back to the
+    // button, or to whatever the rebuild left in its place.
+    returnFocus(target && target.nodeType === 1 ? target : btn, slot);
   };
   for (const it of items) {
     // A heading is not an option: it is the name of the group of options that

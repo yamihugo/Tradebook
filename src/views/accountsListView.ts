@@ -11,7 +11,8 @@ import { renderLineChart } from "../lib/lineChart";
 import { computeAccountMetrics, drawdownUsage, AccountMetrics } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
-import { tradeCostCoverage } from "../lib/money";
+import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
+import { activatable, bindPopover } from "../lib/a11y";
 import { netOutcomes } from "../lib/process";
 import { analyticsTrades } from "../lib/scope";
 import { accountBoundary, isTrackedTrade, trackingStartOf, trackedReading, openingPeakOf } from "../lib/tracking";
@@ -724,7 +725,7 @@ export class AccountsListView extends ItemView {
     }
     const active = this.effectiveGroupBy(all);
     const current = modes.find((m) => m[0] === active) ?? modes[0];
-    const ghost = gbWrap.createDiv({ cls: "tj-acct-gb" });
+    const ghost = gbWrap.createDiv({ cls: "tj-acct-gb", attr: { "aria-expanded": "false" } });
     attachTip(ghost, { title: current[1], sub: current[3] });
     const ghostIcon = ghost.createSpan({ cls: "tj-acct-gb-ic" });
     setIcon(ghostIcon, current[2]);
@@ -741,7 +742,9 @@ export class AccountsListView extends ItemView {
       // How many sections this choice produces, so the label is never a guess.
       row.createSpan({ cls: "tj-acct-gb-n", text: String(this.buildSections(all, id).length) });
       attachTip(row, { title: label, sub: hint });
-      row.addEventListener("click", () => {
+      // A real control, not a div with a click handler: opening this menu with
+      // the keyboard has to leave somewhere to go.
+      activatable(row, () => {
         gbWrap.removeClass("is-open");
         if (this.groupBy === id) return;
         this.plugin.settings.accountsGroupBy = id;
@@ -749,10 +752,15 @@ export class AccountsListView extends ItemView {
         this.render();
       });
     }
-    ghost.addEventListener("click", () => {
+    // The trigger is a div, so it needs the same three moves every other
+    // click surface gets — a menu nothing can open is not a menu.
+    activatable(ghost, () => {
       const open = !gbWrap.hasClass("is-open");
       gbWrap.toggleClass("is-open", open);
       if (!open) return;
+      // Bound on open, not at render: the panel is display:none while closed,
+      // and focus must not be sent into a hidden menu.
+      bindPopover(ghost, pop, () => gbWrap.removeClass("is-open"));
       // Close on the next click anywhere else; removed as soon as it fires.
       const onDoc = (e: Event) => {
         if (gbWrap.contains(e.target as Node)) return;
@@ -1214,9 +1222,8 @@ export class AccountsListView extends ItemView {
       c.createDiv({ cls: "tj-acct-mini-v", text: value });
     }
 
-    tile.addEventListener("click", () => {
-      void this.plugin.openAccountDashboard(undefined, acc.id);
-    });
+    // The whole tile opens the account, from a click or from Enter/Space.
+    activatable(tile, () => void this.plugin.openAccountDashboard(undefined, acc.id), { role: "link" });
     return tile;
   }
 
@@ -1410,7 +1417,7 @@ export class AccountsListView extends ItemView {
       dayWin: ["Day win", m.dayCount ? `${m.dayWinRate.toFixed(0)}%` : "—"],
       withdrawn: ["Paid out", m.withdrawn ? fmtMoney(m.withdrawn) : "—"],
       avgR: ["Avg R", Number.isFinite(m.avgRiskR) && m.avgRiskR !== 0 ? `${m.avgRiskR > 0 ? "+" : ""}${m.avgRiskR.toFixed(1)}R` : "—"],
-      profitFactor: ["Profit factor", trackedReading(acc, st.count, Number.isFinite(m.profitFactor) ? m.profitFactor.toFixed(2) : "∞")],
+      profitFactor: ["Profit factor", st.count ? trackedReading(acc, st.count, fmtProfitFactor(m.profitFactor)) : "—"],
       toTarget: ["To target", m.daysToTarget !== null ? `${m.daysToTarget}d` : "—"],
       last: ["Last", this.lastSeen(st.last)],
       symbols: ["Symbols", st.symbols ? String(st.symbols) : "—"],

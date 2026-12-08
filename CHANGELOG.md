@@ -4,6 +4,196 @@ I keep the changes for each Tradebook release here.
 
 To update, open Obsidian's Settings → Community plugins, check for updates and update Tradebook. Back up your vault before updating.
 
+## [1.1.3] - 2026-12-08
+
+### Added
+
+- Update Notes: every update now opens a page that says what changed, over the vault, once. It stays
+  reachable in Settings → Advanced and in the command palette, and an update that changes a result
+  you may already have imported opens it by itself — this one does, because 1.1.2 skipped Replay
+  trades that carried a commission.
+- If you skipped several versions, the older release notes sit behind one "Previous versions" line
+  instead of being left out.
+
+### Changed
+
+- Home: the calendar shows a neighbouring month's day when it traded — faded, with its
+  result, a hover card and a click through to that day — and the week column totals the
+  whole row, so the week that crosses a month boundary reads one number in both months.
+  The week column now numbers the week of the year (49, 50…) instead of counting weeks
+  inside the month, so the same week is not "week 5" in one month and "week 1" in the next.
+  An empty day now answers "No trades" instead of nothing, and a day cell opens from the
+  keyboard with its date and result read out.
+
+- Settings opens as six cards — you, your journal, new trades, look, copies and advanced — all closed
+  when the page opens, one open at a time, and the one you open sits in the middle of the pane.
+- Settings, tidied: **Open Home on startup**
+  and **Open pages in** moved to Look, where you look for how the app opens; the default contract is one
+  picker with **Off** first instead of a switch that made a second row appear; re-entry sits with
+  **New trades**; the mistake chips and psychology tags fold behind one **Review vocabulary** line
+  (every tag in the library, counted); the import tools are one heading and the repair tools another, and diagnostics is a row
+  instead of a paragraph.
+- Advanced: the **Broker account names** screen is gone. An import already binds the name in the file to
+  the account of the same name, so the screen was a repair for a problem most traders never meet.
+- Copies: the two blocks of explanation are two sentences now — a snapshot dies with the vault, a backup
+  file is the copy you keep elsewhere and it carries no chart images.
+- Copies: the journal now keeps a snapshot of itself inside the vault — one a day, taken when Obsidian
+  opens, and one before an update replaces the settings file. Up to 7 daily, 4 weekly and 6 monthly
+  are kept inside a size budget, and the two newest are never deleted.
+- The actions that remove or replace something ask in the plugin's own window, with the safe choice
+  first and focused and Escape cancelling, instead of the system's own confirm box.
+
+### Fixed
+
+- Replay import records the commission the report states, and checks its Net P&L against the
+  gross before saving. A trade whose commission cannot be read is left out and counted in the
+  receipt instead of being dropped without a word.
+- Replay import reads the Signal column for the exit reason and the entry type, so a bracket
+  stop and a limit entry are labelled as the report labels them.
+- Print: both print surfaces resolve the same way and give the same message when a note cannot
+  be found. With two prints where the first is missing, the trade pop-up now shows the one that
+  exists instead of reporting "Print not found" for a trade Trade Detail displays.
+- Home: a saved tile whose old name needed two renames is no longer dropped when the page
+  loads.
+- Home: the Payouts card follows the account selection on the page instead of showing every
+  account while the rest of the page is filtered.
+- Home: the Payouts card headlines what was **paid**. A payout still marked "requested" used to be
+  counted in that figure as if the money had arrived; it is now reported beside it as requested,
+  not received.
+- Manual Trade: a trade with two or more exits is held to the same contract rule as a single-exit
+  trade. It used to be saved with no P&L at all — still in the ledger, missing from Home, search and
+  every total.
+- Manual Trade: a contract the journal cannot price is refused with the reason. It used to be
+  saved without a P&L and then disappear from Home, search and every total.
+- Streaks and tilt: a decision copied to several accounts counts once, not once per account.
+- Accounts: the tag badge keeps its contrast in light mode.
+- R shows on every trade that has a risk, in the same place and the same shape everywhere: no
+  markers, no messages, one look. A stop that came from the risk rule still defines the risk the row
+  shows, and the ratio is worked out the same way as any other. The ledger and every average keep
+  counting only stops a trade records.
+- The account card and Home read one financial population, so the same journal no longer shows
+  two different Net, win rate or profit factor figures. A decision copied to several accounts
+  counts once as a decision, and each account's own money still adds up in the total.
+- A trade closed in part counts the money it realized, on every surface, instead of being left
+  out of Net while it sits in the table.
+- "Why did I close?" offers short answers — Stop hit, Target hit, Breakeven, Trailing stop, Thesis
+  invalid, Session ended, News / context, Risk changed, Forced close, Mixed, Other — instead of
+  long compound names. What your notes store does not change.
+- A tag that contains a comma or a quote keeps its text when the note is saved and read
+  back, instead of being split into two tags or losing the quotes.
+- A stop you type in Trade Detail is recorded as yours, not as a stop the broker filed.
+- A cost the broker confirmed as zero stays confirmed when the vault is reopened, instead of
+  reading as a missing cost.
+- Correcting an execution that closes after midnight moves the trade's exit date with it, so the
+  note no longer says one day while its own timestamp says another.
+- The calendar no longer shows "-1", "0" or "32" in the cells that belong to the neighbouring
+  month.
+- Home: with weekends hidden, a week that starts on Sunday no longer loses its Friday — the day is
+  drawn with its result, and the week column counts it.
+- Replay import: a trade whose reported Net sits one cent away from the journal's arithmetic is
+  imported instead of held. That gap comes from rounding a sub-cent tick (ZN, ZF, ZT), not from a
+  wrong trade; a real mismatch is still held.
+- Import: a renamed file dropped into a batch that also holds a readable file is named in the
+  preview, instead of silently contributing nothing.
+- Light mode reaches the trade modal and the confirm dialogs. They mount outside the app shell,
+  so they were still painted with the dark palette's greys on a white panel.
+- A new account with no ratio yet reads a dash for profit factor on its card and on its page,
+  instead of reading as a perfect record on one of them.
+- The Trade Log session filter no longer offers RTH, which matched nothing, and its off-hours
+  option is named for the window it actually filters.
+- Import: a TradingView Replay file whose name no longer says which market it is now says exactly
+  that, and offers a contract picker. TradingView writes the contract only into the generated
+  filename, so a renamed file is valid but anonymous — it is no longer reported as "no trades
+  recognised".
+- Import: a position still open at the end of the file is counted in contracts, not in rows. One
+  unmatched 3-contract fill reads "3 contracts still open" instead of "1 fill not paired"; two accounts
+  holding three each read six. The trade stays open and is finished in the execution editor.
+- Only contracts this journal prices can be imported or added by hand. A trade on any other
+  symbol is refused and named, instead of being recorded with a risk and P&L worked out from a
+  $1-a-point stand-in. Ask for a contract and it can be added.
+- Keyboard: the main navigation rail shows a focus ring, so Tab always tells you which page
+  you are on, in both light and dark mode.
+- Keyboard: the menus that open from a click — Columns, Filters, the account Group-by, the colour
+  palette, the sidebar search scope — now take the keyboard when they open, close on Escape, hand it
+  back to the button that opened them, and report whether they are open.
+- Keyboard: picking a value in a menu no longer drops the keyboard on the page when the view
+  redraws underneath it; focus returns to the menu or to the control the caller names.
+- Keyboard: a trade row, an account tile and the import drop zone open with Enter or Space, not
+  only with a click.
+- Trade Detail: the arrow keys no longer jump to another trade while you are typing a review or
+  the annotation box, and no longer fight a modifier shortcut such as Ctrl+←. Inside a row of tag
+  chips they walk the chips and stop at the ends, instead of leaving the trade.
+- Trade Detail's headline points are labelled "Max points". The number is the furthest exit, as
+  designed, but beside the ledger's realized total it read as a contradiction.
+- Import: a file whose every trade is on a contract this journal does not price says exactly that,
+  names the contracts, and writes nothing — instead of reporting "no trades recognised" over a
+  file that was read perfectly well.
+- Print queue: "Clear previous days" can no longer delete a print that a trade note still
+  references, even when the print-group sidecars are missing (as they are after a restore).
+- Snapshots: the check no longer adds the journal folder twice, so images that were in the vault are
+  no longer reported as missing.
+- Snapshots: an older copy that named a print without its folder finds the file when one file has
+  that name, instead of saying the image is gone.
+- Startup: a settings file that cannot be read no longer stops the journal from opening. It starts
+  from defaults, keeps the damaged file beside it and says where, so the accounts can be recovered
+  from it instead of from an error message.
+- Updates keep the settings file they replace: before a new version changes it, the previous
+  `data.json` is copied to `data.pre-update-<version>.json`.
+- Backup: the file is written to a temporary name, read back, then renamed, so a failed write can
+  no longer leave a truncated file under the good name; a second export on the same day no longer
+  replaces the first, and the older exports are pruned by count.
+- Restore: the whole backup file is checked before anything is applied — the notes list, every path
+  inside your journal folder, and duplicates. A corrupt or partial file can no longer replace your
+  accounts and payouts and then report that the restore failed, and a note that cannot be written
+  leaves your settings exactly as they were.
+- Backup: an export stops and names the file if any note cannot be read or comes back empty, and the
+  written file is read back before it is kept — so a backup that says it holds your journal does.
+- Notes: a tag list that Obsidian's own Properties pane wrote one-per-line is replaced whole, and a
+  tag containing a comma, a quote or a line break survives the save and the reload.
+- Restore: if you ticked "Put my settings back too" and the restore stopped before the last note,
+  the result now says your settings were left alone, instead of dropping that half of the request.
+- Copies: when the newest snapshot cannot be opened, the Settings row says it is damaged and dates
+  the copy the restore screen will actually open, instead of naming a file nobody uses.
+- The trade pop-up reads the same money as Trade Detail: "Net P&L" when costs are recorded and
+  "Gross P&L" with a line saying so when they are not, instead of a bare "P&L" over a gross figure.
+  Its Costs chip reads a dash rather than $0.00 when nothing was recorded, and its Qty chip reads a
+  dash rather than "NaN" on a note with no quantity.
+- The trade pop-up saves what you typed before it closes — cross, Escape or a click outside — and
+  Escape now closes it at all. It announces itself as a dialog, and rating a trade keeps the focus on
+  the star you pressed.
+- Add Trade keeps your place: picking an account, a contract or a strategy rebuilds the form below
+  it, and that used to drop focus to the page — naming an account meant Tabbing back in from the top.
+- Trade Log: opening a trade and coming back leaves you on the row you clicked, at the offset you
+  were reading, instead of at the top of the list.
+- Copy trading: "delete copies" keeps a reconstructed leg that was already merged into the broker's
+  fill. It is the only record of what the journal modelled before the fill arrived.
+- Copy trading: a reconstructed leg carrying "not reviewed" no longer adds a line claiming the review
+  came from it, and accepting a corrected match now updates the copy ratio instead of keeping the
+  first one.
+- Copy trading: accepting a matched copier fill merges the reconstructed copy into the real note as
+  the note stands at that moment, in one write. A note edited while the merge ran — by sync, another
+  pane, the trade pop-up — used to have its sentence, tag or print replaced by the older text, with
+  no warning.
+- Home: the grid re-fits when the pane narrows instead of pushing its right-hand cards past the
+  edge with nothing to scroll.
+- Light mode: the quiet grey text reaches AA contrast, the calendar arrows are legible, and the
+  tooltips, date picker and price editor get the page's own ramp instead of the host's washed-out one.
+- Period chips, the Breakdown and Psychology tabs, and the Trade Log search field are 33px tall, so
+  they can be hit on a trackpad and on a tablet.
+- Money reads one way across a widget: the calendar cell and its own tooltip agree, a treemap tile
+  no longer rounds to "$2.3K" while the row beside it shows the figure, and break-even reads
+  "+$0.00" everywhere.
+- Trade Log: the search field can be clicked again. A transparent hit-area pad was painted over it
+  and swallowed every click.
+- Trade Log: a short search word now looks at the contract, the account and the strategy — not at the
+  prose of every note. Typing "ES" returns MES and ES instead of a Nasdaq trade whose review happened
+  to contain the letters.
+- Trade Log: the table is one Tab stop and the arrow keys walk it — ↑ ↓, Home and End, Enter
+  opens — instead of Tab stopping on every row and every button inside it.
+- Command palette: the commands are named with the words you would search for — "Add trade",
+  "Go to trade…", "Open account…", "Import trades (CSV or XLSX)" — so a keyboard path can be found
+  on Ctrl+P and bound to a key of your own. No default hotkeys are assigned.
+
 ## [1.1.2] - 2026-11-27
 
 This update adds a second import source, corrections for recorded executions, and a review

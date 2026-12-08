@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { chromiumAvailable } from "./support/chromium.mjs";
 import { mkdtemp, readFile, mkdir, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,7 +10,7 @@ import WebSocket from "ws";
 
 const root = path.resolve(import.meta.dirname, "..");
 const chromium = process.env.CHROMIUM_BIN || "chromium";
-const available = spawnSync(chromium, ["--version"], { encoding: "utf8" }).status === 0;
+const available = chromiumAvailable();
 
 test("real Chromium Trade Card selection matrix and preview/download parity", { timeout: 120000, skip: available ? false : "Chromium is required for the visual renderer test" }, async () => {
   const dir = process.env.TRADE_CARD_ARTIFACTS || await mkdtemp(path.join(tmpdir(), "trade-card-"));

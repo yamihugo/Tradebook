@@ -4,37 +4,29 @@
 // to that day.
 
 import { Trade } from "../types";
-import { fmtMoney } from "../tz";
+import { fmtMoney, fmtMoneyTier } from "../tz";
 import { formatDate } from "../lib/dates";
-import { attachTip } from "../lib/tip";
+import { attachTip, type TipParts } from "../lib/tip";
+import { activatable } from "../lib/a11y";
 import type { FinancialSummary } from "../lib/money";
 
 const WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
-/** Only one calendar tooltip may exist at a time, and it lives on <body>. */
-let ACTIVE_TIP: HTMLElement | null = null;
-let TIP_LISTENER = false;
-function killTip(): void {
-  if (ACTIVE_TIP) {
-    ACTIVE_TIP.remove();
-    ACTIVE_TIP = null;
-  }
-}
-function ensureTipListener(): void {
-  if (TIP_LISTENER) return;
-  TIP_LISTENER = true;
-  // Safety net: whenever the pointer leaves a calendar cell (anywhere in the
-  // app, any page), drop the tooltip so nothing can get stuck.
-  document.addEventListener(
-    "mousemove",
-    (e) => {
-      if (!ACTIVE_TIP) return;
-      const el = e.target as HTMLElement | null;
-      if (!el || !el.closest || !el.closest(".tj-pcal-cell")) killTip();
-    },
-    true
-  );
+/**
+ * The number of the ISO week a day falls in (1–53).
+ *
+ * Week 1 is the week that holds the year's first Thursday, so a week carries one
+ * number for all of it — including the week that straddles a month boundary,
+ * which the month grid used to number twice (WEEK 5 in November, WEEK 1 in
+ * December, for the same Monday-to-Friday).
+ */
+function isoWeekNumber(date: Date): number {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const weekday = d.getUTCDay() || 7; // Sunday is 7 in ISO numbering
+  d.setUTCDate(d.getUTCDate() + 4 - weekday); // the Thursday of this week
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
 }
 
 export interface PerfCalOpts {
@@ -78,7 +70,6 @@ export class PerformanceCalendarWidget {
   private titleEl: HTMLElement | null = null;
   private coverageTipAttached = false;
   private netCoverageNote = "";
-  private tipEl: HTMLElement | null = null;
   private gridEl: HTMLElement | null = null;
   private wdRowEl: HTMLElement | null = null;
 
@@ -92,10 +83,6 @@ export class PerformanceCalendarWidget {
     this.year = initial ? Number(initial[1]) : jday ? Number(jday[1]) : now.getFullYear();
     this.month = initial ? Number(initial[2]) - 1 : jday ? Number(jday[2]) - 1 : now.getMonth();
     this.el = container.createDiv({ cls: "tj-pcal" });
-    // Remove any orphaned tooltips left behind by previous instances / views.
-    document.querySelectorAll(".tj-pcal-tip").forEach((n) => n.remove());
-    ACTIVE_TIP = null;
-    ensureTipListener();
     this.render();
   }
 
@@ -163,15 +150,19 @@ export class PerformanceCalendarWidget {
 
     const grid = this.gridEl;
     if (!grid) return;
-    if (this.tipEl) { this.tipEl.remove(); this.tipEl = null; }
     grid.empty();
 
     // Weekday headers + "WEEK" column, on their own compact row. Weekends are
     // hidden unless the trader asked for them.
     const cols = this.opts.showWeekends === true ? 7 : 5;
-    const order = this.opts.weekStart === "sunday"
-      ? ["SUN", ...WEEKDAYS.slice(0, 6)]
-      : WEEKDAYS;
+    // With weekends hidden the grid has five columns, so the week it draws is
+    // Monday–Friday whatever "week starts on" says. A Sunday-start order under
+    // five columns still advanced seven days per row, so Friday was never drawn
+    // and a whole trading day's P&L vanished from the week total.
+    const order =
+      this.opts.showWeekends === true && this.opts.weekStart === "sunday"
+        ? ["SUN", ...WEEKDAYS.slice(0, 6)]
+        : WEEKDAYS;
     if (this.wdRowEl) {
       this.wdRowEl.empty();
       for (const wd of order.slice(0, cols)) this.wdRowEl.createDiv({ cls: "tj-pcal-wd", text: wd });
@@ -189,125 +180,133 @@ export class PerformanceCalendarWidget {
     const tm = today ? Number(today[2]) - 1 : new Date().getMonth();
     const td = today ? Number(today[3]) : new Date().getDate();
 
-    let rowsBefore = 0;
-    for (let r = 0; r < weeks; r++) {
-      let has = false;
-      for (let c = 0; c < cols; c++) {
-        const dn = r * 7 + c + 1 - lead;
-        if (dn >= 1 && dn <= daysInMonth) { has = true; break; }
-      }
-      if (has) break;
-      rowsBefore++;
-    }
-
     for (let w = 0; w < weeks; w++) {
       let weekPnl = 0;
       let weekHasData = false;
-      let weekHasMonth = false;
 
       for (let c = 0; c < cols; c++) {
         const dayNum = w * 7 + c + 1 - lead;
+        // The date the cell actually lands on. A leading cell is built with 0
+        // or -1 and rolls back into the previous month, so the key and the
+        // printed number both come from the date, never from the number passed in.
+        const date = new Date(this.year, this.month, dayNum);
         const inMonth = dayNum >= 1 && dayNum <= daysInMonth;
-        const key = `${this.year}-${String(this.month + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
-        const b = inMonth ? byDay.get(key) : undefined;
+        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+        // A neighbouring month's day keeps its result. The week that straddles
+        // a month boundary is one week: hiding half of it made the same week
+        // quote two different totals, depending on which month you were in.
+        const b = byDay.get(key);
         // A weekend day with no trades is shown, but faded: the calendar never
         // hides a day, it only quiets the ones the market was closed.
-        const dow = inMonth ? new Date(this.year, this.month, dayNum).getDay() : -1;
+        const dow = date.getDay();
         const weekendEmpty = inMonth && !b && (dow === 0 || dow === 6);
-        const cell = grid.createDiv({ cls: "tj-pcal-cell" + (inMonth ? "" : " is-dim") + (weekendEmpty ? " is-weekend-empty" : "") });
+        const cell = grid.createDiv({
+          cls:
+            "tj-pcal-cell" +
+            (inMonth ? "" : " is-dim") +
+            (!inMonth && b ? " is-other" : "") +
+            (weekendEmpty ? " is-weekend-empty" : ""),
+        });
         if (this.opts.animate && inMonth) {
           cell.addClass("tj-pcal-in");
           cell.style.animationDelay = `${(w * 30 + c * 12)}ms`;
         }
 
+        cell.createDiv({
+          cls: "tj-pcal-num" + (inMonth ? "" : " tj-pcal-num-out"),
+          attr: { "aria-hidden": "true" },
+          text: String(date.getDate()),
+        });
+
         if (inMonth) {
-          weekHasMonth = true;
-          cell.createDiv({ cls: "tj-pcal-num", text: String(dayNum) });
-          if (b) {
-            weekPnl += b.pnl;
-            weekHasData = true;
-            // Soft tints matching the equity chart palette (green #227a4a / red #8f2b1e).
-            // Colour lives in the stylesheet (.is-pos / .is-neg) so the theme
-            // can give it a soft-neon treatment.
-            cell.addClass(b.pnl > 0 ? "is-pos" : b.pnl < 0 ? "is-neg" : "is-flat");
-            cell.style.setProperty("--tj-pcal-strength", (0.16 + Math.min(1, Math.abs(b.pnl) / maxAbs) * 0.34).toFixed(2));
-            cell.createDiv({ cls: "tj-pcal-val", text: fmtMoney(b.pnl, 0) });
-            this.bindDayTip(cell, key, b);
-          }
           if (ty === this.year && tm === this.month && td === dayNum) cell.addClass("today");
-          cell.addEventListener("click", () => this.opts.onDayClick(key));
-        } else {
-          // Days from the previous/next month — shown, but faded into the background.
-          const prevDays = new Date(this.year, this.month, 0).getDate();
-          const outNum = dayNum < 1 ? prevDays + dayNum : dayNum - daysInMonth;
-          cell.createDiv({ cls: "tj-pcal-num tj-pcal-num-out", text: String(outNum) });
+        }
+
+        if (b) {
+          weekPnl += b.pnl;
+          weekHasData = true;
+          // Soft tints matching the equity chart palette (green #227a4a / red #8f2b1e).
+          // Colour lives in the stylesheet (.is-pos / .is-neg) so the theme
+          // can give it a soft-neon treatment.
+          cell.addClass(b.pnl > 0 ? "is-pos" : b.pnl < 0 ? "is-neg" : "is-flat");
+          const strength = 0.16 + Math.min(1, Math.abs(b.pnl) / maxAbs) * 0.34;
+          // A neighbouring month's day keeps this month's strength; the cell's
+          // own transparency and its quiet day number say it belongs next door.
+          cell.style.setProperty("--tj-pcal-strength", strength.toFixed(2));
+          cell.createDiv({ cls: "tj-pcal-val", attr: { "aria-hidden": "true" }, text: fmtMoneyTier(b.pnl) });
+        }
+
+        // Every day of this month opens its trades, and so does a neighbouring
+        // day that traded — from either month, the same click reaches the day.
+        if (inMonth || b) {
+          this.bindDay(cell, key, b);
+          activatable(cell, () => this.opts.onDayClick(key));
         }
       }
 
-      // Week number column — just the label, tinted by the week's Net result.
+      // Week column — the week's number in the year, and the whole row's Net
+      // result. The row is the week, so it adds up whatever month the days in it
+      // belong to, and it is numbered the same way from either month.
       const wk = grid.createDiv({ cls: "tj-pcal-wk" });
-      if (weekHasMonth) {
-        wk.createDiv({ cls: "tj-pcal-wknum", text: String(w - rowsBefore + 1) });
-        if (weekHasData) {
-          const tone = weekPnl > 0 ? "tj-pos" : weekPnl < 0 ? "tj-neg" : "";
-          wk.createDiv({ cls: "tj-pcal-wkpnl " + tone, text: fmtMoney(weekPnl, 0) });
-          wk.addClass(weekPnl > 0 ? "is-pos" : weekPnl < 0 ? "is-neg" : "is-flat");
-        }
+      const mondayDay = w * 7 + order.indexOf("MON") + 1 - lead;
+      wk.createDiv({
+        cls: "tj-pcal-wknum",
+        text: String(isoWeekNumber(new Date(this.year, this.month, mondayDay))),
+      });
+      if (weekHasData) {
+        const tone = weekPnl > 0 ? "tj-pos" : weekPnl < 0 ? "tj-neg" : "";
+        wk.createDiv({ cls: "tj-pcal-wkpnl " + tone, text: fmtMoneyTier(weekPnl) });
+        wk.addClass(weekPnl > 0 ? "is-pos" : weekPnl < 0 ? "is-neg" : "is-flat");
       }
     }
 
   }
 
-  /** Custom hover card for a day cell (the native title tooltip looks bad). */
-  private bindDayTip(cell: HTMLElement, key: string, b: DayBucket | undefined): void {
+  /**
+   * The hover card, the spoken name and the click for one day cell.
+   *
+   * The card is the app's shared one, so it also appears on keyboard focus,
+   * dismisses with Escape, and takes the light-mode colours the way every other
+   * card in the journal does.
+   */
+  private bindDay(cell: HTMLElement, key: string, b?: DayBucket): void {
+    // The name is a hidden line, not an aria-label: Obsidian draws its own
+    // tooltip over anything carrying an aria-label, and the reader gets two cards.
+    cell.createEl("span", { cls: "tj-sr-only", text: this.spokenDay(key, b) });
+    attachTip(cell, () => this.dayTip(this.dayLabel(key), b));
+  }
+
+  private dayLabel(key: string): string {
     const [y, m, d] = key.split("-");
-    const label = this.opts.dateFormat
+    return this.opts.dateFormat
       ? formatDate(key, this.opts.dateFormat)
       : `${parseInt(d, 10)} ${MONTHS[parseInt(m, 10) - 1] ?? ""} ${y}`;
-    cell.addEventListener("mouseenter", () => this.showDayTip(label, b));
-    cell.addEventListener("mousemove", (e) => this.moveTip(e));
-    cell.addEventListener("mouseleave", () => this.hideTip());
   }
 
-  private showDayTip(label: string, b?: DayBucket): void {
-    ensureTipListener();
-    killTip();
-    const tip = document.body.createDiv({ cls: "tj-pcal-tip" });
-    ACTIVE_TIP = tip;
-    this.tipEl = tip;
-    tip.empty();
-    tip.createDiv({ cls: "tj-pcal-tip-date", text: label });
-    if (b) {
-      const decided = b.wins + b.losses;
-      const rate = decided ? `${Math.round((b.wins / decided) * 100)}%` : "—";
-      tip.createDiv({ cls: "tj-pcal-tip-val " + (b.pnl >= 0 ? "tj-pos" : "tj-neg"), text: fmtMoney(b.pnl, 2) });
-      tip.createDiv({ cls: "tj-pcal-tip-sub", text: `${b.count} trade${b.count === 1 ? "" : "s"} · ${rate} Net win rate · Net P&L` });
-    } else {
-      tip.createDiv({ cls: "tj-pcal-tip-sub", text: "No trades" });
-    }
-    tip.addClass("is-visible");
+  /** What a screen reader says for a cell: the date never depends on the setting. */
+  private spokenDay(key: string, b?: DayBucket): string {
+    const [y, m, d] = key.split("-").map(Number);
+    const when = new Date(y, m - 1, d).toLocaleDateString("en-US", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
+    if (!b) return `${when}. No trades.`;
+    const decided = b.wins + b.losses;
+    const rate = decided ? `, ${Math.round((b.wins / decided) * 100)}% win` : "";
+    return `${when}. Net ${fmtMoney(b.pnl, 2)}. ${b.count} trade${b.count === 1 ? "" : "s"}${rate}.`;
   }
 
-  private moveTip(e: MouseEvent): void {
-    const tip = this.tipEl;
-    if (!tip) return;
-    const pad = 12;
-    const w = tip.offsetWidth || 120;
-    const h = tip.offsetHeight || 60;
-    let left = e.clientX + pad;
-    let top = e.clientY - h - pad;
-    if (left + w > window.innerWidth - 8) left = e.clientX - w - pad;
-    if (top < 8) top = e.clientY + pad;
-    tip.style.left = `${left}px`;
-    tip.style.top = `${top}px`;
-  }
-
-  private hideTip(): void {
-    if (this.tipEl) {
-      this.tipEl.remove();
-      if (ACTIVE_TIP === this.tipEl) ACTIVE_TIP = null;
-      this.tipEl = null;
-    }
+  private dayTip(label: string, b?: DayBucket): TipParts {
+    if (!b) return { title: label, sub: "No trades" };
+    const decided = b.wins + b.losses;
+    const rate = decided ? `${Math.round((b.wins / decided) * 100)}%` : "—";
+    return {
+      title: label,
+      value: fmtMoney(b.pnl, 2),
+      tone: b.pnl >= 0 ? "pos" : "neg",
+      sub: `${b.count} trade${b.count === 1 ? "" : "s"} · ${rate} Net win rate · Net P&L`,
+    };
   }
 }
 

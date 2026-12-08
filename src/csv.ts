@@ -189,6 +189,12 @@ export interface FillCosts {
   clearing: number;
   nfa: number;
   commission: number;
+  /**
+   * Which cost kinds the file actually stated for this fill. A zero commission
+   * that the broker printed is a fact; a commission the file never mentioned is
+   * a gap. The totals cannot tell those apart, so the presence travels too.
+   */
+  present?: { commission: boolean; fees: boolean };
 }
 
 /**
@@ -426,6 +432,10 @@ export function parseCashHistoryCsv(text: string): CashCosts {
     else if (kind === "clearing fee") entry.clearing += amount;
     else if (kind === "nfa fee") entry.nfa += amount;
     else entry.commission += amount;
+    entry.present = {
+      commission: (entry.present?.commission ?? false) || kind === "commission",
+      fees: (entry.present?.fees ?? false) || kind !== "commission",
+    };
     byFill.set(key, entry);
   }
 
@@ -460,6 +470,10 @@ export function mergeCashCosts(list: CashCosts[]): CashCosts {
         else if (row.kind === "clearing fee") entry.clearing += row.amount;
         else if (row.kind === "nfa fee") entry.nfa += row.amount;
         else entry.commission += row.amount;
+        entry.present = {
+          commission: (entry.present?.commission ?? false) || row.kind === "commission",
+          fees: (entry.present?.fees ?? false) || row.kind !== "commission",
+        };
         byFill.set(key, entry);
       }
       continue;
@@ -812,6 +826,13 @@ export function parseTradeovateCsv(
         // never rewrites the trade's result.
         target.commission = round2(target.commission + found.commission);
         target.fees = round2(target.fees + (found.exchange + found.clearing + found.nfa));
+        // The cash history is the broker's own bill. Where it stated a kind, that
+        // figure is known — including a printed zero, which without this flag
+        // looked like a missing cost the moment the note was reopened.
+        target.costCoverage = {
+          commission: (target.costCoverage?.commission ?? false) || found.present?.commission === true,
+          fees: (target.costCoverage?.fees ?? false) || found.present?.fees === true,
+        };
         costKeysUsed.add(key);
         recordedCost += total;
       } else {
@@ -833,15 +854,6 @@ export function parseTradeovateCsv(
     }
   }
 
-  // A contract the journal cannot price falls back to $1 a point, which quietly
-  // turns R and any price-derived P&L into a small wrong number. The import says
-  // so out loud instead of importing it silently.
-  const unpriced = [...new Set(executions.map((e) => e.symbol).filter((s) => knownFuturesSpec(s) === null))];
-  if (unpriced.length) {
-    warnings.push(
-      `${unpriced.length} contract(s) this journal does not price (${unpriced.slice(0, 6).join(", ")}${unpriced.length > 6 ? ", …" : ""}) — risk and any P&L worked out from prices will not be right until the symbol is recognised. Prices, cash history and times are imported as they are.`
-    );
-  }
 
   if (stops.ambiguous) {
     warnings.push(
@@ -899,8 +911,55 @@ export function parseTradeovateCsv(
 
   const totalIssues =
     timeIssues.gap + timeIssues.ambiguous + timeIssues.noZone + timeIssues.unknownZone;
+  // The cash history also says *which* costs the broker printed. A commission
+  // line of 0.00 is a fact, not a gap: matched here against the trade it belongs
+  // to (same window logic as the orphan pass), so a zero survives the reload.
+  if (costs?.rows?.length && trades.length) {
+    const byRoot = new Map<string, Trade[]>();
+    for (const t of trades) {
+      const root = rootSymbol(t.symbol);
+      byRoot.set(root, [...(byRoot.get(root) ?? []), t]);
+    }
+    for (const row of costs.rows) {
+      if (!row.stamp) continue;
+      const stamp = parseInstant(row.stamp, { sourceZone: zones?.sourceZone });
+      if (stamp.status !== "ok") continue;
+      const ms = stamp.instant.getTime();
+      const candidates = (byRoot.get(rootSymbol(row.contract)) ?? []).filter((t) => {
+        const w = windows.get(t.id);
+        return w ? ms >= w.openMs - 120000 && ms <= w.closeMs + 120000 : false;
+      });
+      // Two candidates would make this a coin flip, and a coin flip is not a cost.
+      if (candidates.length !== 1) continue;
+      const target = candidates[0];
+      const coverage = target.costCoverage ?? { commission: false, fees: false };
+      target.costCoverage = {
+        commission: coverage.commission || row.kind === "commission",
+        fees: coverage.fees || row.kind !== "commission",
+      };
+    }
+  }
+
+  // A contract this journal does not price is not imported at all. Its money is
+  // worked out from the contract's point value, and the $1-a-point stand-in would
+  // put a wrong figure in the vault. Saying no and being asked to add the
+  // contract is better than recording a number nobody can trust.
+  const priced = trades.filter((t) => knownFuturesSpec(t.symbol) !== null);
+  const refusedRoots = [
+    ...new Set(
+      trades
+        .filter((t) => knownFuturesSpec(t.symbol) === null)
+        .map((t) => rootSymbol(t.symbol) || t.symbol)
+    ),
+  ];
+  if (refusedRoots.length) {
+    const list = refusedRoots.slice(0, 6).join(", ") + (refusedRoots.length > 6 ? ", …" : "");
+    warnings.push(
+      `${trades.length - priced.length} trade(s) were not imported: this journal does not price ${list}. Nothing from those trades was recorded. Ask for the contract to be added and the same file imports cleanly.`
+    );
+  }
   return {
-    trades,
+    trades: priced,
     warnings,
     skipped,
     unfilled,
@@ -1241,8 +1300,10 @@ function pairRoundTrips(
     }
 
     // Whatever is still open at the end of this account+symbol group never
-    // closed, so it is a fill the journal cannot pair into a trade.
-    openFills += lots.length;
+    // closed, so it is a fill the journal cannot pair into a trade. Counted in
+    // CONTRACTS, not in rows: one unmatched 3-lot fill is a position of three,
+    // and a trader reading "1" would think they were flat.
+    openFills += lots.reduce((sum, lot) => sum + lot.qty, 0);
   }
 
   return { trades, openFills, windows };

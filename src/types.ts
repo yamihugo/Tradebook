@@ -170,7 +170,12 @@ export interface Trade {
    *
    * Absent on a hand-recorded stop, which needs no label.
    */
-  stopSource?: "broker" | "assumed";
+  /**
+   * Where the stop came from. `broker` = the platform filed it; `manual` = the
+   * trader typed it in the journal; `assumed` = the risk rule stood one in, which
+   * is not a recorded risk and therefore produces no R.
+   */
+  stopSource?: "broker" | "assumed" | "manual";
   /**
    * Every distinct stop level the platform's export holds for this trade, in
    * the order it was filed. More than one means the stop was moved (cancel and
@@ -238,10 +243,17 @@ export interface Trade {
   review_post_exit_points?: number;
   /** Provenance for post-exit movement; calculated is reserved for a future data source. */
   review_post_exit_source?: "manual" | "calculated";
-  /** Manual exit reason — the trader's own declaration, never inferred. */
+  /** Manual exit reason — the trader's own declaration by default, never inferred. */
   exit_reason?: "stop/invalidation reached" | "target/planned objective reached" | "breakeven/scratch exit" | "trailing/managed stop" | "thesis/setup no longer valid" | "time/session ended" | "market/news context changed" | "risk/comfort changed" | "forced/external close" | "mixed/multiple reasons" | "other"
     // Legacy values remain readable for backwards-compatible notes; new UI choices do not offer them.
     | "planned stop" | "target hit" | "early exit" | "trailing stop" | "discretionary" | "error";
+  /**
+   * Provenance for `exit_reason`, following the `exitTypeSource` precedent on
+   * fills. Absent means the trader declared it — the normal case. `"file"`
+   * marks a value the import read from the source file's own Signal column,
+   * never a guess; the importer must not overwrite a trader-set reason.
+   */
+  exitReasonSource?: "file";
   /** IANA zone the recorded times are wall-clock in (frozen at import/entry).
    *  Older notes have none and fall back to the journal's zone. */
   timezone?: string;
@@ -349,7 +361,7 @@ export interface ParsedResult {
   skipped: number;
   /** Order rows that carried no fill (working, cancelled, rejected tickets). */
   unfilled: number;
-  /** Fills recorded but never closed — an open or partial position. */
+  /** Contracts recorded but never closed — an open or partial position. */
   unpaired: number;
   /** Rows left out because their timestamp has no single instant (never guessed). */
   timeIssues?: TimeIssues;

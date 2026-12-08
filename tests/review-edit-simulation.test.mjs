@@ -14,6 +14,7 @@ const obsidianStub = {
         "globalThis.__TradeBookTestTFile = TFile;",
         "export class TFolder {}",
         "export class ItemView {}",
+        "export class Modal { constructor() {} open() {} close() {} }",
         "export class Notice {}",
         "export const normalizePath = (p) => p;",
         "export const setIcon = () => {};",

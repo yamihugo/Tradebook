@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { build } from "esbuild";
 import { test } from "node:test";
 
@@ -9,6 +9,13 @@ import { test } from "node:test";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
+
+// Settings was one file; it is now a container plus one module per section.
+// Placement checks read the whole subsystem, not just the container.
+const settingsSource = () =>
+  ["src/settings.ts", ...readdirSync(new URL("../src/settings/", import.meta.url)).filter((f) => f.endsWith(".ts")).sort().map((f) => `src/settings/${f}`)]
+    .map(read)
+    .join("\n");
 
 const result = await build({
   entryPoints: {
@@ -51,7 +58,7 @@ const [tradeTable, copy] = await Promise.all([loadBundle("tradeTable"), loadBund
 // ---------------------------------------------------------------- imports UI
 
 test("import-specific settings live on the Imports page, not in normal account settings", () => {
-  const settings = read("src/settings.ts");
+  const settings = settingsSource();
   assert.match(settings, /id:\s*"imports"/, "the Imports settings section exists");
   assert.match(settings, /renderImports\s*\(/, "the Imports page renders");
   assert.match(settings, /renderDefaultRisk/, "Risk by symbol is on the Imports page");
@@ -62,23 +69,28 @@ test("import-specific settings live on the Imports page, not in normal account s
 
   // Risk by symbol must not sit in Advanced any more: the Advanced renderer
   // starts at Maintenance and never mentions the import assumption.
-  const advanced = settings.slice(settings.indexOf("renderAdvanced(containerEl"));
-  const advancedBody = advanced.slice(0, advanced.indexOf("\n  private pickBackupFile"));
+  const advancedSource = read("src/settings/advanced.ts");
+  const advancedBody = advancedSource.slice(advancedSource.indexOf("export const advancedSection"));
   assert.doesNotMatch(advancedBody, /Risk by symbol/, "Risk by symbol is out of Advanced");
-  assert.match(advancedBody, /Maintenance/, "Advanced still owns maintenance");
+  assert.match(advancedBody, /Repair/, "Advanced still owns the repair tools");
 });
 
-test("account matching stays available on the Imports page", () => {
-  const settings = read("src/settings.ts");
-  assert.match(settings, /renderImportClassification/, "classification rules are reachable");
-  assert.match(settings, /renderAccountMapping/, "name binding is reachable");
-  assert.match(settings, /getAccountRules/, "the live rules are read");
+test("account names are matched automatically, and settings carries no repair tool for it", () => {
+  // The owner could not tell what "Broker account names" was for, which is the
+  // honest verdict on a back-office tool: an import binds the name it finds to the
+  // account of the same name as it reads the file. The screen is gone; the
+  // automatic binding stays, and this pins both halves.
+  const settings = settingsSource();
+  assert.doesNotMatch(settings, /renderAccountMapping/, "no name-binding screen in settings");
+  assert.doesNotMatch(settings, /renderImportClassification/, "no classification screen in settings");
+  const main = read("src/main.ts");
+  assert.match(main, /accountMappings\[/, "an import still records which account a name means");
 });
 
-test("the Imports page folds both tools and opens one at a time", () => {
-  const settings = read("src/settings.ts");
-  const page = settings.slice(settings.indexOf("renderImports(containerEl"));
-  const body = page.slice(0, page.indexOf("private toolRow("));
+test("the Imports page has one tool, folded, and opening it closes the other", () => {
+  const settings = settingsSource();
+  const page = settings.slice(settings.indexOf("export function renderImports("));
+  const body = page.slice(0, page.indexOf("function toolRow("));
 
   assert.match(body, /const show = \(index: number\)/, "there is one shared open/close switch");
   assert.match(
@@ -87,7 +99,7 @@ test("the Imports page folds both tools and opens one at a time", () => {
     "opening a tool closes whichever tool was open"
   );
   assert.match(body, /risk\.btn\.addEventListener/, "the risk tool opens from its own row");
-  assert.match(body, /match\.btn\.addEventListener/, "the matching tool opens from its own row");
+  assert.doesNotMatch(body, /match\.btn\.addEventListener/, "there is no second tool any more");
   assert.doesNotMatch(
     body,
     /const open = \w+\.panel\.hasClass/,
@@ -98,34 +110,18 @@ test("the Imports page folds both tools and opens one at a time", () => {
   // without opening anything.
   assert.match(body, /of \$\{CORE_SYMBOLS\.length\} set/, "the risk row says how many contracts are set");
   assert.match(body, /"Not set"/, "an empty risk editor says so");
-  assert.match(body, /"Automatic"/, "matching says when nothing needs binding");
-  assert.match(body, /names"} bound/, "matching says how many names are bound");
+  assert.doesNotMatch(body, /"Automatic"/, "the matching row and its state are gone");
 });
 
-test("an automatically decided name reads as a fact, not an unfinished field", () => {
-  const settings = read("src/settings.ts");
-  const page = settings.slice(settings.indexOf("private async renderAccountMapping"));
-  const body = page.slice(0, page.indexOf("private renderImportClassification"));
-
-  assert.match(body, /text: "Bound by you"/, "explicit bindings are their own list");
-  assert.match(body, /text: "Decided by the rules"/, "automatic names are labelled as facts");
-  // Exactly two pickers exist in this renderer: the one on a bound row and the
-  // one an explicit "Bind…" opens. A picker per resolved name is what made the
-  // closed journal look like a list of unanswered questions.
-  const pickers = body.match(/mountDropdown\(/g) || [];
-  assert.equal(pickers.length, 2, "no account picker is mounted on every automatic row");
-  assert.match(body, /text: "Bind…"/, "the override is a plain text action");
-  assert.match(body, /nothing to bind a name to/, "no accounts means an honest hint, not an empty picker");
-});
 
 test("the risk editor states a result only when there is one", () => {
-  const settings = read("src/settings.ts");
-  const page = settings.slice(settings.indexOf("private renderDefaultRisk"));
-  const body = page.slice(0, page.indexOf("// ------------------------------------------------------------- Review"));
+  const settings = settingsSource();
+  const page = settings.slice(settings.indexOf("function renderDefaultRisk"));
+  const body = page.slice(0, page.indexOf("// ------------------------------------------------------------- Advanced"));
 
   assert.doesNotMatch(body, /"no rule"/, "an empty contract carries no standing 'no rule' line");
   assert.match(body, /hint\.toggleClass\("is-hidden"/, "the result line is hidden until there is a rule");
-  assert.match(body, /this\.plugin\.settings\.currency/, "the money is the configured currency");
+  assert.match(body, /ctx\.plugin\.settings\.currency/, "the money is the configured currency");
   assert.doesNotMatch(body, /\$\$\{/, "no hardcoded currency sign in the result line");
   assert.match(body, /CORE_SYMBOLS\.filter/, "the tool's state counts the contracts that carry a rule");
   // One grid for the page: the legend and every row share the columns, and the
@@ -140,8 +136,8 @@ test("the CSS the Imports editors replaced is gone, and no consumer was orphaned
   for (const dead of [".tj-set-riskblock", ".tj-set-risklegend", ".tj-map-row", ".tj-map-acc", ".tj-rule-row", ".tj-rule-input", ".tj-rule-editor", ".tj-acct-chip"]) {
     assert.ok(!css.includes(dead), `${dead} is dead CSS`);
   }
-  const src = read("src/settings.ts");
-  for (const live of ["tj-set-riskgrid", "tj-set-riskfam", "tj-set-maprow", "tj-set-state", "tj-set-linkbtn", "tj-set-microhead", "tj-set-kwrow"]) {
+  const src = settingsSource();
+  for (const live of ["tj-set-riskgrid", "tj-set-riskfam", "tj-set-state"]) {
     assert.match(css, new RegExp(`\\.${live}[\\s:{.]`), `${live} is styled`);
     if (live !== "tj-set-state") assert.ok(src.includes(live), `${live} is rendered`);
   }
