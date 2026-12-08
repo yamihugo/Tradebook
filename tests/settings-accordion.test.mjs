@@ -464,7 +464,7 @@ test("header text uses the host tokens and clears WCAG AA in light and dark", ()
 
 test("a settings header cannot be squeezed by the host's fixed button height", () => {
   // Obsidian styles every <button> with a control height (~30 px). The accordion
-  // header carries a 34 px icon plus a name and a summary, so on vault-dev it
+  // header carries a 34 px icon plus a name and a summary, so in a real vault it
   // rendered as a 24 px sliver with the icon cut in half. Measured against the
   // host rule in Chromium: 30 px before, 62 px after.
   const rules = readFileSync(new URL("../styles.css", import.meta.url), "utf8");

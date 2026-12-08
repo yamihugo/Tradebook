@@ -102,7 +102,7 @@ async function seed(adapter, takenAt, notes = [{ path: "Tradebook/old.md", conte
     takenAt,
     pluginVersion: "1.1.4",
     device: "a1b2",
-    vault: "Hugo",
+    vault: "Example Vault",
     root: "Tradebook",
   });
   return writeSnapshot(adapter, FOLDER, snapshot);
@@ -125,7 +125,7 @@ function makeDeps(folder, notes, over = {}) {
     manifestVersion: "1.1.4",
     device: "a1b2",
     now: () => new Date(NOW),
-    options: { vault: "Hugo" },
+    options: { vault: "Example Vault" },
     ...over,
   };
 }

@@ -6283,7 +6283,7 @@ body.theme-light .tj-settings { --tj-fg-3: var(--text-muted); }
   /* The host styles every <button> with a fixed control height (~30px), which is
      right for a button and wrong for a header that carries a name, a summary and
      an icon. Without these two lines the six cards render as 24px slivers with
-     their icons cut off — seen in Obsidian 1.15.1, vault-dev, 2026-12-05. */
+     their icons cut off — seen in Obsidian 1.15.1 on 2026-12-05. */
   height: auto !important;
   min-height: 62px;
   flex: none;
