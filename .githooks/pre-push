@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Refuse to push a version tag that the release preflight has not blessed.
+#
+# Why: 1.1.3 was tagged, pushed, and only then checked — four times. The tag is
+# the irreversible step (the workflow reads it and drafts a release), so the
+# checks belong in front of it. Enable once per checkout:
+#
+#   git config core.hooksPath .githooks
+#
+set -uo pipefail
+
+while read -r local_ref _local_sha remote_ref _remote_sha; do
+  case "$remote_ref" in
+    refs/tags/*) ;;
+    *) continue ;;
+  esac
+  tag="${remote_ref#refs/tags/}"
+  case "$tag" in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) continue ;;  # not a version tag: nothing to check
+  esac
+  echo "pre-push: version tag $tag — running the release preflight first"
+  if ! node scripts/preflight-release.mjs --stage pre-push --tag "$tag"; then
+    echo "pre-push: refused to push $tag. Fix the findings above, then push again." >&2
+    exit 1
+  fi
+done
