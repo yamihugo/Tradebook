@@ -5,22 +5,29 @@ name: Release Obsidian plugin
 # The tag MUST match the version in manifest.json.
 # BRAT reads only these release assets: manifest.json, main.js, styles.css.
 # The release is created as a DRAFT: review it, add notes, then Publish release.
+#
+# The suite runs in four shards. A single job took about an hour on a GitHub
+# runner (the same suite is ten minutes on one CPU locally), which made every
+# red run a mystery and every green one a wait. Four jobs of a quarter each,
+# run in parallel; the release job only starts when all four are green.
 
 on:
   push:
     tags:
       - "*"
 
-# contents: create/upload the release · id-token + attestations: build provenance
-# attestation (recommended for submission to the Obsidian community directory).
 permissions:
   contents: write
   id-token: write
   attestations: write
 
 jobs:
-  release:
+  test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,26 +48,45 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # A tag should never publish a bundle whose own suite is red. The four
-      # Chromium-only cases skip themselves when no browser is present, so this
-      # step fails only on a real regression.
-      - name: Test
+      - name: Test shard ${{ matrix.shard }}
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
-          npm test 2>&1 | tee "$RUNNER_TEMP/test-output.log"
-        # A hung test must fail the release, not hold it for six hours.
-        timeout-minutes: 40
+          files=$(ls tests/*.test.mjs | sort | awk -v n="$SHARD" '(NR-1)%4==n')
+          count=$(printf '%s\n' "$files" | wc -l)
+          echo "shard $SHARD: $count files"
+          node --test $files 2>&1 | tee "$RUNNER_TEMP/test-output.log"
+
       # The job log needs a sign-in to read. This summary does not, and it is the
       # first thing anyone looks at when a tag run goes red.
       - name: Test result
         if: always()
         run: |
           {
-            echo "### Test tail"
+            echo "### Shard ${{ matrix.shard }}"
             echo '```'
             grep -E "not ok|^# (tests|pass|fail|skipped)|Error:" "$RUNNER_TEMP/test-output.log" | tail -40 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Lint
         run: npx eslint src --max-warnings=10

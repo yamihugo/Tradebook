@@ -355,7 +355,7 @@ export function isEditingTarget(target: unknown): boolean {
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
   {
     version: "1.1.3",
-    date: "2026-12-07",
+    date: "2026-12-08",
     intro:
       "This is 1.1.3. Mostly fixes from your messages, and a new look for Settings. Nothing has moved, so there is nothing to relearn.",
     headline: "Three things worth a look, and a list of the rest.",
