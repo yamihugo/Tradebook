@@ -12,15 +12,6 @@ import { confirmAction } from "../lib/confirm";
 import { setTradeMistakeTags, updateTradeExecutions, updateTradeArrayFields, updateTradeFields, updateTradeScreenshots, setTradeStrategy } from "../storage";
 import { normalizeTags, reviewOptions, reviewTagGroups } from "../lib/tags";
 
-/**
- * Whether this trade carries a complete cost record.
- *
- * Commission without fees is the ordinary shape of an imported broker fill: the
- * export carries the commission and not the exchange, clearing and NFA lines.
- * The numbers are still computed from what is recorded \u2014 but they are a
- * floor, and the page has to say so rather than let a partial cost look final.
- */
-
 function isScreenshotEntry(entry: { file?: unknown } | null | undefined): boolean {
   return typeof entry?.file === "string" && entry.file.trim().length > 0;
 }
@@ -611,7 +602,7 @@ export class TradeDetailView extends ItemView {
       sub: !hasHeroNet
         ? "P&L is unavailable from the recorded actuals; no estimate was substituted."
         : !hasRecordedCosts(t)
-          ? `Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}, less whatever costs this trade recorded — commission alone is common when an import carries no fee lines, so this figure is a floor, not a final result.`
+          ? `Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}. No costs are recorded for this trade, so the net shows the best case.`
           : `After recorded commission and fees. Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}; recorded costs ${fmtMoneyAbs(heroCosts)}. Payouts and deposits are not trading results.`,
     });
     if (!hasHeroNet) {
@@ -622,7 +613,7 @@ export class TradeDetailView extends ItemView {
     } else if (!hasRecordedCosts(t)) {
       heroMetrics.createDiv({
         cls: "tj-td-hero-warn",
-        text: "Costs on this trade are incomplete — commission is recorded, fees are not. Net is a floor.",
+        text: "No costs are recorded for this trade, so the net shows the best case.",
       });
     }
     const pointsMetric = heroMetric(
@@ -864,7 +855,11 @@ export class TradeDetailView extends ItemView {
     const fees = mapped
       ? feeForTrade(t, this.plugin.feeAdjustmentsFor(mapped.id))
       : { real: realFees, allocated: 0, total: realFees };
-    const feesSpan = editableRow(execExtra, "Fees", `$${realFees.toFixed(2)}`, async (raw) => {
+    // A parser default is not a recorded zero: with nothing on the note the row
+    // reads "—", not "$0.00". One recorded figure (commission or fees) is enough
+    // to show the number the trade actually carries.
+    const costsRecorded = hasRecordedCosts(t);
+    const feesSpan = editableRow(execExtra, "Fees", costsRecorded ? `$${realFees.toFixed(2)}` : "—", async (raw) => {
       const val = parseFloat(raw.replace(/[$]/g, ""));
       if (Number.isFinite(val)) {
         // The edited number is the platform's total. Keep the recorded
@@ -885,7 +880,7 @@ export class TradeDetailView extends ItemView {
           ? `$${fees.real.toFixed(2)} the platform reported, plus $${fees.allocated.toFixed(2)} this trade's share of the account's balance correction. Editing sets the platform total; the recorded commission is kept.`
           : undefined,
     });
-    if (fees.allocated !== 0) {
+    if (costsRecorded && fees.allocated !== 0) {
       feesSpan.setText(`$${fees.total.toFixed(2)} · $${fees.allocated.toFixed(2)} corrected`);
     }
 

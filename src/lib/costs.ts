@@ -1,21 +1,49 @@
 import { Trade } from "../types";
 
 /**
- * Whether a trade's cost is fully recorded. Commission without fees is the
- * ordinary shape of an imported broker fill: the export carries the commission
- * and not the exchange, clearing and NFA lines. The figures are still computed
- * from what is recorded — but they are a floor, and every surface has to say so
- * rather than let a partial cost look final.
+ * Whether a trade's cost is recorded at all.
  *
- * One copy, because the trade detail page and the trade modal were asking the
- * question differently (`|| 0` in one of them, which turns "not recorded" into a
- * claim of zero).
+ * Costs are one thing to the trader: commission and fees are the same bill
+ * written on one line. A note that states either figure has a recorded cost, and
+ * a broker export that carries commission without the exchange, clearing and NFA
+ * lines is still ordinary — the file stated what it charged. Asking for both
+ * fields turned one commission-only fill into "complete" on the trade page and
+ * "missing fees" on Home, the account page and the calendar in the same session.
+ *
+ * So: any recorded figure is a recorded cost. The warning belongs only on a trade
+ * with nothing at all recorded, and it calls the net a best case — never a floor,
+ * because a best case can only improve once a cost is written.
+ *
+ * `commission: 0` and `fees: 0` are also what a note with no cost lines parses
+ * to, so the numbers alone cannot answer this for a parsed note. The reader
+ * records whether each field was present at all; that is the evidence, and when
+ * it is there it wins. A Replay trade is the exception the writer already makes:
+ * that source states its commission per trade, including a proven zero.
  */
 export function hasRecordedCosts(t: Trade): boolean {
-  // `commission: 0` and `fees: 0` are also what a note with no cost lines parses
-  // to, so the numbers alone cannot answer this. The reader records whether each
-  // field was present at all; that is the evidence, and when it is there it wins.
   const coverage = (t as Trade & { costCoverage?: { commission?: boolean; fees?: boolean } }).costCoverage;
-  if (coverage) return coverage.commission === true || coverage.fees === true;
-  return Number.isFinite(t.commission) && Number.isFinite(t.fees);
+  if (coverage) {
+    return (coverage.commission === true && Number.isFinite(t.commission))
+      || (coverage.fees === true && Number.isFinite(t.fees));
+  }
+  if (t.dataSource === "replay") return Number.isFinite(t.commission) && Number.isFinite(t.fees);
+  return (Number.isFinite(t.commission) && t.commission !== 0)
+    || (Number.isFinite(t.fees) && t.fees !== 0);
+}
+
+/**
+ * The one sentence a summary surface shows when some legs carry no cost at all.
+ * Generated from the real count, so "1 trade leg" and "2 trade legs" are both
+ * right and no surface can print a count it did not measure.
+ */
+export function noCostRecordedNote(legs: number): string {
+  const n = Math.max(0, Math.trunc(legs));
+  return `No cost recorded on ${n} trade leg${n === 1 ? "" : "s"}.`;
+}
+
+/** How many of these legs have no cost figure at all — the count the notes use. */
+export function unCostedLegCount(trades: Trade[]): number {
+  let count = 0;
+  for (const t of trades) if (!hasRecordedCosts(t)) count++;
+  return count;
 }

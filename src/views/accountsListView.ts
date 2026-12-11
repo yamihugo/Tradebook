@@ -11,7 +11,8 @@ import { renderLineChart } from "../lib/lineChart";
 import { computeAccountMetrics, drawdownUsage, AccountMetrics } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
-import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
+import { fmtProfitFactor } from "../lib/money";
+import { noCostRecordedNote, unCostedLegCount } from "../lib/costs";
 import { activatable, bindPopover } from "../lib/a11y";
 import { netOutcomes } from "../lib/process";
 import { analyticsTrades } from "../lib/scope";
@@ -520,12 +521,9 @@ export class AccountsListView extends ItemView {
     const portfolio = this.portfolioAccounts(all);
     const w = this.chartWindow();
     const chartLegs = portfolio.flatMap((account) => this.tradesFor(account)).filter((trade) => !w.from || this.dayKeyOf(trade) >= w.from);
-    const incompleteLegs = chartLegs.filter((trade) => {
-      const coverage = tradeCostCoverage(trade);
-      return !coverage.commission || !coverage.fees;
-    }).length;
+    const incompleteLegs = unCostedLegCount(chartLegs);
     const costNote = incompleteLegs
-      ? ` Cost fields are incomplete on ${incompleteLegs} trade leg${incompleteLegs === 1 ? "" : "s"}.`
+      ? ` ${noCostRecordedNote(incompleteLegs)} Net shows the best case.`
       : " Net trading results include recorded costs.";
     const card = main.createDiv({ cls: "tj-acct-chartcard" });
 
@@ -1032,13 +1030,10 @@ export class AccountsListView extends ItemView {
     const meta = sh.createSpan({ cls: "tj-acct-h1-m", text: this.sectionMeta(sec, stats) });
     if (!onlyDemos) {
       const legs = this.portfolioAccounts(sec.accounts).flatMap((account) => this.tradesFor(account));
-      const incomplete = legs.filter((trade) => {
-        const coverage = tradeCostCoverage(trade);
-        return !coverage.commission || !coverage.fees;
-      }).length;
+      const incomplete = unCostedLegCount(legs);
       attachTip(meta, {
         title: "Account balance and Net trading result",
-        sub: `Net trading results plus payouts, deposits and signed adjustments — not live broker equity.${!legs.length ? " No trade legs recorded." : incomplete ? ` Cost fields missing on ${incomplete} leg${incomplete === 1 ? "" : "s"}; not confirmed zero.` : " Costs recorded."}`,
+        sub: `Net trading results plus payouts, deposits and signed adjustments — not live broker equity.${!legs.length ? " No trade legs recorded." : incomplete ? ` ${noCostRecordedNote(incomplete)} Net shows the best case.` : " Costs recorded."}`,
       });
     }
     if (sec.children) {
@@ -1140,13 +1135,10 @@ export class AccountsListView extends ItemView {
       text: `Net ${st.net ? fmtMoney(st.net) : "$0"} · ${st.net < 0 ? "" : "+"}${pctOfValue}%`,
     });
     const accountLegs = this.tradesFor(acc);
-    const incomplete = accountLegs.filter((trade) => {
-      const coverage = tradeCostCoverage(trade);
-      return !coverage.commission || !coverage.fees;
-    }).length;
+    const incomplete = unCostedLegCount(accountLegs);
     attachTip(bal, {
       title: "Net account trading result and balance",
-      sub: `Lower figure: Net trading P&L since tracking, and the same result as a share of the account's value when it started being tracked. Upper figure: recorded balance incl. cash movements — not live broker equity.${!accountLegs.length ? " No trade legs recorded." : incomplete ? ` Cost fields missing on ${incomplete} leg${incomplete === 1 ? "" : "s"}; not confirmed zero.` : " Costs recorded."}`,
+      sub: `Lower figure: Net trading P&L since tracking, and the same result as a share of the account's value when it started being tracked. Upper figure: recorded balance incl. cash movements — not live broker equity.${!accountLegs.length ? " No trade legs recorded." : incomplete ? ` ${noCostRecordedNote(incomplete)} Net shows the best case.` : " Costs recorded."}`,
     });
 
     const tags = tile.createDiv({ cls: "tj-acct-tile-tags" });

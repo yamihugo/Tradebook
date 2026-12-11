@@ -265,6 +265,9 @@ function rememberReplay(seen: Map<string, Trade[]>, trade: Trade, resolve: Accou
 }
 
 function replayExact(a: Trade, b: Trade, resolveA: AccountIdResolver, resolveB: AccountIdResolver): boolean {
+  // Stricter than `hasRecordedCosts` on purpose: two notes are the same imported
+  // fill only when each carries the same full cost record. This is duplicate
+  // detection, not a claim that a commission-only trade is incomplete.
   return importIdentities(a, resolveA)[0] === importIdentities(b, resolveB)[0]
     && [a, b].every((t) => (!t.costCoverage || (t.costCoverage.commission && t.costCoverage.fees))
       && [t.pnl, t.pnlPoints, t.commission, t.fees].every(Number.isFinite))

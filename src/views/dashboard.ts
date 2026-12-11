@@ -34,6 +34,7 @@ import { holdMinutesOf, tradeHourInZone } from "../lib/instant";
 import { accountResolver, accountScope, analyticsTrades, journalDayKey } from "../lib/scope";
 import { excludeSuperseded } from "../lib/copySupersession";
 import { summarizeFinancials, FinancialScope, FinancialSummary } from "../lib/money";
+import { noCostRecordedNote } from "../lib/costs";
 import { isTrackedTrade, trackingStartOf, historyAvailability, trackedReading, NO_TRACKED_DATA_NOTE } from "../lib/tracking";
 import { computeTrends, rankTrendMoves, isBetter } from "../lib/trends";
 import { computeScore, recentScoreWindow } from "../lib/score";
@@ -2801,9 +2802,12 @@ export abstract class WidgetGridView extends ItemView {
   }
 
   private costCoverageWarning(financials: FinancialSummary): string {
-    const { missingCommission, missingFees } = financials.costCoverage;
-    if (!financials.eligibleLegCount || (!missingCommission && !missingFees)) return "";
-    return " Some trade cost data is missing.";
+    // One cost truth: the summary's completeLegs counts legs with any recorded
+    // cost figure. Only legs with nothing recorded at all produce a warning, and
+    // the net is a best case until one is written — never a floor.
+    const unCosted = financials.eligibleLegCount - financials.costCoverage.completeLegs;
+    if (!financials.eligibleLegCount || unCosted <= 0) return "";
+    return ` ${noCostRecordedNote(unCosted)} Net shows the best case.`;
   }
 
   private incompleteCostNote(financials: FinancialSummary): string {

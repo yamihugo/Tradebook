@@ -9,6 +9,7 @@ import { formatDate } from "../lib/dates";
 import { attachTip, type TipParts } from "../lib/tip";
 import { activatable } from "../lib/a11y";
 import type { FinancialSummary } from "../lib/money";
+import { noCostRecordedNote } from "../lib/costs";
 
 const WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -115,12 +116,12 @@ export class PerformanceCalendarWidget {
 
   private buckets(): Map<string, DayBucket> {
     const summary = this.opts.summarize(this.trades);
-    const { missingCommission, missingFees } = summary.costCoverage;
+    const unCosted = summary.eligibleLegCount - summary.costCoverage.completeLegs;
     this.netCoverageNote = !summary.eligibleLegCount
       ? " No eligible closed trade legs in this account/date scope."
-      : missingCommission || missingFees
-      ? ` Cost coverage incomplete: commission missing on ${missingCommission} leg(s), fees missing on ${missingFees} leg(s). Net uses recorded amounts only; missing costs are not confirmed zero.`
-      : " Recorded commission and fee fields are present for these eligible legs.";
+      : unCosted > 0
+      ? ` ${noCostRecordedNote(unCosted)} Net uses recorded amounts only, so it is a best case.`
+      : " Costs are recorded for these eligible legs.";
     const byDay = new Map<string, DayBucket>();
     for (const [key, pnl] of summary.net.byDay) {
       const decisions = summary.decisionsByDay.get(key);

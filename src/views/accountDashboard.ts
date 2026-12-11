@@ -22,7 +22,8 @@ import { reportedHistorySummary } from "../lib/reportedHistory";
 import { accountValueSeries, computeAccountMetrics, computeRecordedAccountMovement } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
-import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
+import { fmtProfitFactor } from "../lib/money";
+import { noCostRecordedNote, unCostedLegCount } from "../lib/costs";
 import { isTrackedTrade, trackingStartOf, historyAvailability, trackedReading, trackedNote, openingPeakOf, openingCapital, hasOpeningBalance, missingOpeningBalance, accountBoundary, OPENING_BALANCE_REQUIRED_NOTE, NO_TRACKED_DATA_NOTE } from "../lib/tracking";
 import { sessionLabel, sessionRank } from "../lib/sessions";
 import { renderTradeTable, resolveOrder, DEFAULT_ACCOUNT_ORDER } from "../lib/tradeTable";
@@ -930,15 +931,14 @@ export class AccountDashboardView extends ItemView {
     // Account settings → Information, which is the one place the trader audits
     // why their metrics begin where they do. The data is untouched here.
 
-    const missingCostLegs = scoped.filter((trade) => {
-      const coverage = tradeCostCoverage(trade);
-      return !coverage.commission || !coverage.fees;
-    }).length;
+    // One cost truth: commission or fees is a recorded cost. Only a leg with
+    // nothing recorded at all is counted, and the Net it feeds is a best case.
+    const missingCostLegs = unCostedLegCount(scoped);
     const netCoverageNote = !scoped.length
       ? " No trades are recorded in this account history."
       : missingCostLegs
-      ? ` Cost fields are incomplete on ${missingCostLegs} trade leg${missingCostLegs === 1 ? "" : "s"}; Net uses recorded cost amounts only, so missing costs are not confirmed zero.`
-      : " Recorded commission and fee fields are present.";
+      ? ` ${noCostRecordedNote(missingCostLegs)} Net uses recorded cost amounts only, so it is a best case.`
+      : " Costs are recorded on these trade legs.";
     const byDay = new Map<string, { net: number; gross: number; count: number; wins: number }>();
     for (const t of scoped) {
       const key = this.dayKey(t);
