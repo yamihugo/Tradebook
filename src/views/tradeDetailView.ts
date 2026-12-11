@@ -857,7 +857,10 @@ export class TradeDetailView extends ItemView {
       : { real: realFees, allocated: 0, total: realFees };
     // A parser default is not a recorded zero: with nothing on the note the row
     // reads "—", not "$0.00". One recorded figure (commission or fees) is enough
-    // to show the number the trade actually carries.
+    // to show the number the trade actually carries. The tip follows the same
+    // rule: with nothing recorded it never states "$0.00 the platform reported",
+    // and the allocated share — which the correction really did put on this
+    // trade — stays on the row instead of disappearing behind the dash.
     const costsRecorded = hasRecordedCosts(t);
     const feesSpan = editableRow(execExtra, "Fees", costsRecorded ? `$${realFees.toFixed(2)}` : "—", async (raw) => {
       const val = parseFloat(raw.replace(/[$]/g, ""));
@@ -876,12 +879,23 @@ export class TradeDetailView extends ItemView {
     }, {
       numeric: true,
       tip:
-        fees.allocated !== 0
-          ? `$${fees.real.toFixed(2)} the platform reported, plus $${fees.allocated.toFixed(2)} this trade's share of the account's balance correction. Editing sets the platform total; the recorded commission is kept.`
-          : undefined,
+        costsRecorded
+          ? fees.allocated !== 0
+            ? `$${fees.real.toFixed(2)} the platform reported, plus $${fees.allocated.toFixed(2)} this trade's share of the account's balance correction. Editing sets the platform total; the recorded commission is kept.`
+            : undefined
+          : fees.allocated !== 0
+            ? `No cost is recorded for this trade. $${fees.allocated.toFixed(2)} is this trade's share of the account's balance correction. Editing sets the platform total.`
+            : "No cost is recorded for this trade. Editing sets the platform total.",
     });
-    if (costsRecorded && fees.allocated !== 0) {
-      feesSpan.setText(`$${fees.total.toFixed(2)} · $${fees.allocated.toFixed(2)} corrected`);
+    if (fees.allocated !== 0) {
+      // The allocation is a real figure on this trade, so the dash alone would
+      // hide it. It stays labelled as the correction's share, never as a
+      // platform number, and never folded into a zero the note does not state.
+      feesSpan.setText(
+        costsRecorded
+          ? `$${fees.total.toFixed(2)} · $${fees.allocated.toFixed(2)} corrected`
+          : `— · $${fees.allocated.toFixed(2)} corrected`
+      );
     }
 
     // ---- Order Type / Max position / Fill count (every row visible) ----

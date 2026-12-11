@@ -170,7 +170,7 @@ test("the count sentence is generated, singular and plural", () => {
 });
 
 // ---- the trade page --------------------------------------------------------
-function renderDetail(trade) {
+function renderDetail(trade, pluginOverrides = {}) {
   const host = window.document.querySelector(".host");
   host.replaceChildren();
   const plugin = {
@@ -183,6 +183,7 @@ function renderDetail(trade) {
     app: { vault: { getAbstractFileByPath: () => null } },
     getTradesFolder: () => "trades",
     getAttachmentsFolder: () => "attachments",
+    ...pluginOverrides,
   };
   const view = Object.create(detail.TradeDetailView.prototype);
   view.app = plugin.app;
@@ -234,6 +235,39 @@ test("the trade page calls the net a best case when nothing is recorded, and the
     /No costs are recorded for this trade, so the net shows the best case\./,
     "the Net tooltip carries the same sentence",
   );
+});
+
+test("an un-costed trade keeps its allocated correction and never prints $0.00", () => {
+  // A trade with nothing on the note can still carry a slice of an account's
+  // balance correction. That slice is a real figure on this trade, so the dash
+  // alone would hide it — and the tip must not turn the parser's zero into
+  // "$0.00 the platform reported".
+  const account = { id: "demo-1", name: "Demo", type: "demo" };
+  const allocatedTrade = { ...noCost, id: "no-cost-allocated" };
+  const adjustment = {
+    id: "adj-1",
+    accountId: account.id,
+    date: "2026-11-13",
+    amount: 12.34,
+    allocations: [{ key: "k:no-cost-allocated", date: "2026-11-13", amount: 12.34 }],
+  };
+  const root = renderDetail(allocatedTrade, {
+    mappedAccount: (label) => (label === account.name ? account : undefined),
+    feeAdjustmentsFor: (id) => (id === account.id ? [adjustment] : []),
+  });
+  assert.equal(feeRowValue(root), "— · $12.34 corrected", "the trade's own allocated share stays on the row");
+
+  const feesRow = [...root.querySelectorAll(".tj-td-flip-row")]
+    .find((element) => element.dataset.execLabel === "Fees");
+  assert.ok(feesRow, "the Fees row is rendered");
+  assert.doesNotMatch(feesRow.textContent ?? "", /\$0\.00/, "a parser default is never shown as a figure");
+  const feesValue = feesRow.querySelector(".tj-td-flip-val");
+  assert.ok(feesValue, "the Fees value is rendered");
+  feesValue.dispatchEvent(new window.Event("focus"));
+  const tip = window.document.body.textContent ?? "";
+  assert.match(tip, /No cost is recorded for this trade/);
+  assert.match(tip, /\$12\.34/, "the tip names the allocated share");
+  assert.doesNotMatch(tip, /\$0\.00 the platform reported/, "no false zero in the tip");
 });
 
 // ---- Home, the account page and the calendar -------------------------------
