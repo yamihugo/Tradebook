@@ -570,12 +570,20 @@ export class TradeDetailView extends ItemView {
     statusBadge.setAttr("aria-label", reviewState.label);
     statusBadge.setAttr("title", reviewStateHint(reviewState.state));
     const heroMetrics = hero.createDiv({ cls: "tj-td-hero-metrics" });
-    const heroMetric = (label: string, value: string, tone = "", note = "") => {
+    // The Net label line must be the same width whether or not the cost caveat
+    // is shown: a hidden slot holds the qualifier's place in the costed state,
+    // so the metrics block wraps at the same viewport width and the bar keeps
+    // one height and shape on every trade.
+    const heroMetric = (label: string, value: string, tone = "", note = "", reserve = "") => {
       const metric = heroMetrics.createDiv({ cls: "tj-td-hero-metric" });
       const key = metric.createSpan({ cls: "tj-td-hero-k", text: label });
-      // A qualifier belongs to the label it qualifies, never to a row of its
-      // own: the hero strip keeps the same height on every trade.
-      if (note) key.createSpan({ cls: "tj-td-hero-k-caveat", text: note });
+      // A qualifier belongs to the label it qualifies, never to a row of its own.
+      if (note) {
+        key.createSpan({ cls: "tj-td-hero-k-caveat", text: note });
+      } else if (reserve) {
+        const slot = key.createSpan({ cls: "tj-td-hero-k-caveat-slot", text: reserve });
+        slot.setAttr("aria-hidden", "true");
+      }
       metric.createSpan({ cls: "tj-td-hero-v" + (tone ? " " + tone : ""), text: value });
       return metric;
     };
@@ -600,6 +608,7 @@ export class TradeDetailView extends ItemView {
       hasHeroNet ? fmtMoney2(heroNet) : "—",
       hasHeroNet ? (heroNet >= 0 ? "pos" : "neg") : "",
       hasHeroNet && !hasRecordedCosts(t) ? "best case" : "",
+      hasHeroNet ? "best case" : "",
     );
     attachTip(netMetric, {
       title: "Net P&L",

@@ -12,13 +12,14 @@ import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import { build } from "esbuild";
 import { createRequire } from "node:module";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import { installElementHelpers, loadAnalyticsView, syntheticAnalyticsPlugin } from "./support/analytics-view-host.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
+const stylesheet = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
 // ---- one DOM for the views we render ---------------------------------------
 const dom = new JSDOM("<!doctype html><html><body><div class=\"view-content\"><div class=\"host\"></div></div></body></html>", { pretendToBeVisual: true });
@@ -215,9 +216,16 @@ function feeRowValue(root) {
 test("the trade page treats a commission-only fill as costed and shows no caveat", () => {
   const root = renderDetail(commissionOnly);
   assert.equal(root.querySelector(".tj-td-hero-warn"), null, "no warning on a costed trade");
-  assert.equal(root.querySelector(".tj-td-hero-k-caveat"), null, "no best-case caveat on a costed trade");
+  assert.equal(root.querySelector(".tj-td-hero-k-caveat"), null, "no visible best-case caveat on a costed trade");
+  // The costed Net label keeps the qualifier's width reserved but unseen, so the
+  // metrics block wraps at the same viewport width as an un-costed trade's.
+  const slot = root.querySelector(".tj-td-hero-k-caveat-slot");
+  assert.ok(slot, "the costed Net label reserves the qualifier's slot");
+  assert.equal(slot.textContent, "best case");
+  assert.equal(slot.getAttribute("aria-hidden"), "true");
+  assert.match(stylesheet, /\.tj-td-hero-k-caveat-slot \{\s*visibility: hidden;\s*\}/, "the reserved slot is hidden from paint");
   assert.equal(feeRowValue(root), "$4.00", "the recorded commission is the cost");
-  assert.doesNotMatch(root.textContent ?? "", /floor|missing fees|incomplete|best case/i);
+  assert.doesNotMatch(root.textContent ?? "", /floor|missing fees|incomplete/i);
 });
 
 // The summary bar is a fixed two-line strip. A trade with no costs once added a
@@ -233,6 +241,10 @@ test("an un-costed trade keeps the same two-line summary strip and marks Net as 
   const costedStrip = renderDetail(bothRecorded).querySelector(".tj-td-hero-metrics");
   assert.ok(costedStrip, "the costed strip renders");
   const costedShape = shape(costedStrip);
+  const costedNetLabel = [...costedStrip.querySelectorAll(".tj-td-hero-metric")]
+    .find((element) => element.querySelector(".tj-td-hero-k")?.textContent.startsWith("Net P&L"))
+    ?.querySelector(".tj-td-hero-k");
+  assert.ok(costedNetLabel, "the costed Net label renders");
 
   const root = renderDetail(noCost);
   const strip = root.querySelector(".tj-td-hero-metrics");
@@ -254,6 +266,22 @@ test("an un-costed trade keeps the same two-line summary strip and marks Net as 
   assert.equal(caveat.textContent, "best case");
   assert.equal(caveat.parentElement, label, "the caveat is inside the label, not a third row");
   assert.equal(netMetric.children.length, 2, "the metric still has only its label and value lines");
+
+  // The hero wraps as a whole when the title and the metrics cannot share a
+  // line, so the metrics block's width decides the bar's height. The costed
+  // label carries the qualifier's text in an invisible slot; both label lines
+  // therefore have the same text and the same width, and the wrap decision is
+  // independent of the cost state.
+  assert.equal(
+    label.textContent,
+    costedNetLabel.textContent,
+    "both Net label lines carry the same text, so the strip wraps at the same width",
+  );
+  const slot = costedNetLabel.querySelector(".tj-td-hero-k-caveat-slot");
+  assert.ok(slot, "the costed label reserves the caveat's slot");
+  assert.equal(slot.textContent, "best case");
+  assert.equal(slot.getAttribute("aria-hidden"), "true");
+  assert.equal(label.querySelector(".tj-td-hero-k-caveat-slot"), null, "the un-costed label shows the caveat, not a hidden slot");
 
   assert.doesNotMatch(root.textContent ?? "", /floor/i, "never a floor");
   assert.doesNotMatch(root.textContent ?? "", /commission is recorded/i);
