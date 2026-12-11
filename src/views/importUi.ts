@@ -286,7 +286,7 @@ class ImportCsvModal extends Modal {
       setIcon(off.createSpan({ cls: "tj-import-costsoff-ico" }), "info");
       off.createSpan({
         text:
-          "Fees not recorded — the trades keep their gross P&L.",
+          "The platform's cost history was not imported — each trade keeps the costs its own file states.",
       });
       return;
     }

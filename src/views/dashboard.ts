@@ -3428,44 +3428,33 @@ export abstract class WidgetGridView extends ItemView {
     };
 
     // This card reports what the trades cost and nothing else: Gross and Net
-    // belong to the charts that already carry them. The ring splits what was
-    // paid and the rows beside it print that split as numbers — both draw
-    // whatever the period did (the old waterfall only drew when Gross was
-    // positive, which left the card bare and lost the footer).
+    // belong to the charts that already carry them. The ring and the row beside
+    // it read one number — the trader paid one bill, whatever the platform
+    // called its parts — and both draw whatever the period did (the old
+    // waterfall only drew when Gross was positive, which left the card bare and
+    // lost the footer).
     const viz = wrap.createDiv({ cls: "tj-costs-viz" });
     const donut = viz.createDiv({ cls: "tj-costs-donut" });
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 72 72");
-    // The legend beside it prints both figures in words — the drawing itself
+    // The legend beside it prints the figure in words — the drawing itself
     // carries no text, so it is noise for a screen reader.
     svg.setAttribute("aria-hidden", "true");
-    // Two arcs, not a masked gradient: a CSS mask paints a hard edge and the
-    // ring reads pixelated at card scale; the renderer antialiases an arc.
-    const arcOf = (stroke: string): SVGElement => {
-      const c = document.createElementNS(NS, "circle");
-      c.setAttribute("cx", "36"); c.setAttribute("cy", "36"); c.setAttribute("r", "30");
-      c.setAttribute("fill", "none"); c.setAttribute("stroke", stroke); c.setAttribute("stroke-width", "12");
-      return c;
-    };
-    const base = arcOf("var(--tj-costs-comm)");
-    const feesArc = arcOf("var(--tj-costs-fees)");
-    const feesShare = Math.max(0, Math.min(100, (feesTotal / costsTotal) * 100));
-    feesArc.setAttribute("pathLength", "100");
-    feesArc.setAttribute("stroke-dasharray", `${feesShare.toFixed(1)} 100`);
-    feesArc.setAttribute("transform", "rotate(-90 36 36)");
-    svg.appendChild(base);
-    svg.appendChild(feesArc);
+    // One arc, not a masked gradient: a CSS mask paints a hard edge and the
+    // ring reads pixelated at card scale; the renderer antialiases an arc. One
+    // tone for the whole ring because the card reports one cost, not a split.
+    const ring = document.createElementNS(NS, "circle");
+    ring.setAttribute("cx", "36"); ring.setAttribute("cy", "36"); ring.setAttribute("r", "30");
+    ring.setAttribute("fill", "none"); ring.setAttribute("stroke", "var(--tj-tone-bad)"); ring.setAttribute("stroke-width", "12");
+    svg.appendChild(ring);
     donut.appendChild(svg);
 
     const legend = viz.createDiv({ cls: "tj-costs-rows" });
-    // The share rides on the label: the ring is only ever a picture, so the
-    // split has to exist as a number next to the word it belongs to (§6). The
-    // two persisted fields are printed here as a fact, not as a cost-coverage
-    // status — every sentence about whether costs are recorded says "costs".
-    const share = (v: number): string => ((v / costsTotal) * 100).toFixed(1);
-    row(legend, `Commission · ${share(commissionTotal)}%`, fmtMoneyAbs(commissionTotal, 2), "is-comm");
-    row(legend, `Fees · ${share(feesTotal)}%`, fmtMoneyAbs(feesTotal, 2), "is-fees");
+    // The card has one cost to report, so the legend has one row: the figure
+    // beside the ring is the same total as the headline, and the split between
+    // the two persisted fields never reaches the reader.
+    row(legend, "Costs", fmtMoneyAbs(costsTotal, 2), "is-cost");
 
     if (grossTotal > 0) {
       wrap.createDiv({ cls: "tj-costs-footer", text: `${((costsTotal / grossTotal) * 100).toFixed(1)}% of Gross P&L` });
@@ -3475,7 +3464,7 @@ export abstract class WidgetGridView extends ItemView {
     // that can give height back, and this card has a floor it must survive
     // (MIN_H = 3 rows, and it can be a sixth of the width too). Take the ring
     // down while the body clips; if even the floor will not fit, the numbers
-    // stand alone — the legend prints every figure, so no reading is lost — and
+    // stand alone — the legend prints the total, so no reading is lost — and
     // in the smallest box the headline keeps the share line and drops both.
     if (body.clientHeight > 0) {
       const clips = (): boolean => body.scrollHeight > body.clientHeight;

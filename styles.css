@@ -11345,16 +11345,15 @@ body.theme-light .tj-app .tj-pcal-cell.is-other:focus-visible { border-style: so
 .tj-payout-summary-sub { color: var(--tj-fg-3); font-size: var(--tj-fs-small); font-variant-numeric: tabular-nums; }
 .tj-payout-summary-empty { position: absolute; right: 8px; bottom: 4px; left: 8px; color: var(--tj-fg-3); font-size: var(--tj-fs-small); text-align: center; }
 
-/* Home → Costs: what the scope's trades cost in commission and fees — and
-   nothing else; Gross and Net belong to the charts that already carry them.
+/* Home → Costs: what the scope's trades cost, as one figure — and nothing
+   else; Gross and Net belong to the charts that already carry them.
    A report, never an enforcement.
-   The ring splits the two kinds of cost (part-to-whole — §6's exception) and
-   the legend prints both halves as words beside it. It draws whenever any cost
-   is recorded, so a negative Gross never leaves the card bare. The ring is the
-   only block that gives height back when the card sits at MIN_H. */
+   The ring is one arc in the cost tone and the legend prints the total beside
+   it — the trader paid one bill, whatever the platform called its parts. It
+   draws whenever any cost is recorded, so a negative Gross never leaves the
+   card bare. The ring is the only block that gives height back when the card
+   sits at MIN_H. */
 .tj-costs-wrap {
-  --tj-costs-comm: color-mix(in srgb, var(--tj-tone-bad) 42%, transparent);
-  --tj-costs-fees: var(--tj-tone-bad);
   display: flex; flex-direction: column; gap: 8px; height: 100%;
 }
 .tj-costs-main { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; }
@@ -11372,12 +11371,10 @@ body.theme-light .tj-app .tj-pcal-cell.is-other:focus-visible { border-style: so
    elsewhere, taken from the body's own inline size. */
 .tj-costs-row { display: flex; flex-direction: column; font-size: var(--tj-fs-body); }
 .tj-costs-row-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tj-fg-3); }
-.tj-costs-row-label.is-comm::before,
-.tj-costs-row-label.is-fees::before {
+.tj-costs-row-label.is-cost::before {
   content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
-  border-radius: 2px; background: var(--tj-costs-comm); vertical-align: baseline;
+  border-radius: 2px; background: var(--tj-tone-bad); vertical-align: baseline;
 }
-.tj-costs-row-label.is-fees::before { background: var(--tj-costs-fees); }
 .tj-costs-row-value { padding-left: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--tj-fg-2); }
 @container (min-width: 300px) {
   .tj-costs-row { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }

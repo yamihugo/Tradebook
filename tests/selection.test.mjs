@@ -550,11 +550,11 @@ const costsReading = (rows) =>
     .filter((n) => n.cls.startsWith("tj-costs-row-label"))
     .map((n) => `${n.cls}|${n.text}`);
 
-/** The Fees arc drawn over the Commission base — the ring's only number. */
-const ringShare = (nodes) => {
+/** The ring's arcs — one arc, because the card reports one cost. */
+const ringArcs = (nodes) => {
   const donut = nodes.find((n) => n.cls === "tj-costs-donut");
   const svg = donut?.children.find((c) => c.tag === "svg");
-  return svg?.children[1]?.attrs["stroke-dasharray"];
+  return svg?.children ?? [];
 };
 
 test("the Costs ring draws whenever a cost is recorded, even with a losing period", () => {
@@ -564,12 +564,18 @@ test("the Costs ring draws whenever a cost is recorded, even with a losing perio
   ];
   const nodes = costsWidget(rows);
   assert.ok(nodes.some((n) => n.cls === "tj-costs-donut"), "a negative Gross no longer leaves the card bare");
-  // Fees are 3 of the 13 paid: the arc's dash comes from the real split.
-  assert.equal(ringShare(nodes), "23.1 100");
-  assert.deepEqual(costsReading(rows), [
-    "tj-costs-row-label is-comm|Commission · 76.9%",
-    "tj-costs-row-label is-fees|Fees · 23.1%",
-  ]);
+  // One cost, one whole ring: the split between the persisted fields never
+  // reaches the drawing, and the legend prints the total as a single row.
+  const arcs = ringArcs(nodes);
+  assert.equal(arcs.length, 1, "one cost is one arc");
+  assert.equal(arcs[0].attrs.stroke, "var(--tj-tone-bad)", "the ring is drawn in the cost tone");
+  assert.equal(arcs[0].attrs["stroke-dasharray"], undefined, "the ring is whole, not divided");
+  assert.deepEqual(costsReading(rows), ["tj-costs-row-label is-cost|Costs"]);
+  assert.deepEqual(
+    nodes.filter((n) => n.cls === "tj-costs-row-value").map((n) => n.text),
+    ["$13.00"],
+    "the one row carries the whole cost",
+  );
 });
 
 test("the Costs card reports costs only — P&L lives in the other charts", () => {
@@ -602,9 +608,20 @@ test("the Costs card reads the same with a positive and a negative Gross", () =>
   );
 });
 
-test("the Costs ring splits by whichever of commission and fees dominates", () => {
-  assert.equal(ringShare(costsWidget([trade({ id: "a", commission: 1, fees: 3 })])), "75.0 100");
-  assert.equal(ringShare(costsWidget([trade({ id: "a", commission: 9, fees: 1 })])), "10.0 100");
+test("the Costs card reads one cost whatever fields the trades carry", () => {
+  // Commission-heavy, fees-heavy and commission-only records all read the same
+  // single cost: the persisted split is bookkeeping, not a second cost.
+  const cases = [
+    [[trade({ id: "a", commission: 1, fees: 3 })], "$4.00"],
+    [[trade({ id: "a", commission: 9, fees: 1 })], "$10.00"],
+    [[trade({ id: "a", commission: 5, fees: 0 })], "$5.00"],
+  ];
+  for (const [rows, total] of cases) {
+    const nodes = costsWidget(rows);
+    assert.deepEqual(costsReading(rows), ["tj-costs-row-label is-cost|Costs"]);
+    assert.deepEqual(nodes.filter((n) => n.cls === "tj-costs-row-value").map((n) => n.text), [total]);
+    assert.equal(ringArcs(nodes).length, 1, "the ring never draws a split");
+  }
 });
 
 /** Render the Tilt widget against a stubbed body at the smallest card size. */
