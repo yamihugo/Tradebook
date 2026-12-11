@@ -212,28 +212,58 @@ function feeRowValue(root) {
   return row?.querySelector(".tj-td-flip-val")?.textContent ?? null;
 }
 
-test("the trade page treats a commission-only fill as costed and shows no warning", () => {
+test("the trade page treats a commission-only fill as costed and shows no caveat", () => {
   const root = renderDetail(commissionOnly);
   assert.equal(root.querySelector(".tj-td-hero-warn"), null, "no warning on a costed trade");
+  assert.equal(root.querySelector(".tj-td-hero-k-caveat"), null, "no best-case caveat on a costed trade");
   assert.equal(feeRowValue(root), "$4.00", "the recorded commission is the cost");
-  assert.doesNotMatch(root.textContent ?? "", /floor|missing fees|incomplete/i);
+  assert.doesNotMatch(root.textContent ?? "", /floor|missing fees|incomplete|best case/i);
 });
 
-test("the trade page calls the net a best case when nothing is recorded, and the Fees row is a dash", () => {
+// The summary bar is a fixed two-line strip. A trade with no costs once added a
+// full-width warning row (`flex-basis: 100%`) under the numbers, so the bar grew
+// taller and the figures sat lower than on every other trade. The caveat now
+// rides the Net label line; the strip's direct children are the same metrics in
+// both cases, and the full sentence stays in the Net tooltip.
+test("an un-costed trade keeps the same two-line summary strip and marks Net as the best case", () => {
+  const shape = (node) => [...node.children].map((child) => ({
+    cls: child.className,
+    lines: [...child.children].map((part) => part.className),
+  }));
+  const costedStrip = renderDetail(bothRecorded).querySelector(".tj-td-hero-metrics");
+  assert.ok(costedStrip, "the costed strip renders");
+  const costedShape = shape(costedStrip);
+
   const root = renderDetail(noCost);
-  const warning = root.querySelector(".tj-td-hero-warn");
-  assert.ok(warning, "a trade with no cost carries a warning");
-  assert.equal(warning.textContent, "No costs are recorded for this trade, so the net shows the best case.");
+  const strip = root.querySelector(".tj-td-hero-metrics");
+  assert.ok(strip, "the un-costed strip renders");
+  assert.deepEqual(shape(strip), costedShape, "the strip has the same rows as a costed trade");
+  assert.equal(strip.children.length, 3, "Net, max points and hold time: three metrics and no extra row");
+  assert.ok(
+    [...strip.children].every((child) => child.classList.contains("tj-td-hero-metric")),
+    "nothing spans the strip as a full-width line",
+  );
+  assert.equal(root.querySelector(".tj-td-hero-warn"), null, "the cost caveat is not a row in the bar");
+
+  const netMetric = [...strip.querySelectorAll(".tj-td-hero-metric")]
+    .find((element) => element.querySelector(".tj-td-hero-k")?.textContent.startsWith("Net P&L"));
+  assert.ok(netMetric, "the Net metric renders");
+  const label = netMetric.querySelector(".tj-td-hero-k");
+  const caveat = label.querySelector(".tj-td-hero-k-caveat");
+  assert.ok(caveat, "the label line carries the caveat");
+  assert.equal(caveat.textContent, "best case");
+  assert.equal(caveat.parentElement, label, "the caveat is inside the label, not a third row");
+  assert.equal(netMetric.children.length, 2, "the metric still has only its label and value lines");
+
   assert.doesNotMatch(root.textContent ?? "", /floor/i, "never a floor");
   assert.doesNotMatch(root.textContent ?? "", /commission is recorded/i);
   assert.equal(feeRowValue(root), "—", "a parser default is not a recorded zero");
-  const netMetric = [...root.querySelectorAll(".tj-td-hero-metric")]
-    .find((element) => element.textContent.startsWith("Net P&L"));
+
   netMetric.dispatchEvent(new window.Event("focus"));
   assert.match(
     window.document.body.textContent ?? "",
     /No costs are recorded for this trade, so the net shows the best case\./,
-    "the Net tooltip carries the same sentence",
+    "the Net tooltip keeps the full sentence",
   );
 });
 

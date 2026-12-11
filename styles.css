@@ -1972,6 +1972,16 @@
   color: var(--tj-fg-3);
   line-height: 1.2;
 }
+/* A qualifier rides the label line it belongs to: same size, caution tone, no
+   chrome. It used to be a full-width row of its own, which made the summary bar
+   taller on an un-costed trade than on a costed one. */
+.tj-td-hero-k-caveat {
+  margin-left: 5px;
+  color: var(--tj-tone-mid);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
 .tj-td-hero-v {
   font-size: var(--tj-fs-big);
   font-weight: var(--tj-w-bold);

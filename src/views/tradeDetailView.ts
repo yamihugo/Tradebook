@@ -570,9 +570,12 @@ export class TradeDetailView extends ItemView {
     statusBadge.setAttr("aria-label", reviewState.label);
     statusBadge.setAttr("title", reviewStateHint(reviewState.state));
     const heroMetrics = hero.createDiv({ cls: "tj-td-hero-metrics" });
-    const heroMetric = (label: string, value: string, tone = "") => {
+    const heroMetric = (label: string, value: string, tone = "", note = "") => {
       const metric = heroMetrics.createDiv({ cls: "tj-td-hero-metric" });
-      metric.createSpan({ cls: "tj-td-hero-k", text: label });
+      const key = metric.createSpan({ cls: "tj-td-hero-k", text: label });
+      // A qualifier belongs to the label it qualifies, never to a row of its
+      // own: the hero strip keeps the same height on every trade.
+      if (note) key.createSpan({ cls: "tj-td-hero-k-caveat", text: note });
       metric.createSpan({ cls: "tj-td-hero-v" + (tone ? " " + tone : ""), text: value });
       return metric;
     };
@@ -596,6 +599,7 @@ export class TradeDetailView extends ItemView {
       "Net P&L",
       hasHeroNet ? fmtMoney2(heroNet) : "—",
       hasHeroNet ? (heroNet >= 0 ? "pos" : "neg") : "",
+      hasHeroNet && !hasRecordedCosts(t) ? "best case" : "",
     );
     attachTip(netMetric, {
       title: "Net P&L",
@@ -609,11 +613,6 @@ export class TradeDetailView extends ItemView {
       heroMetrics.createDiv({
         cls: "tj-td-hero-warn",
         text: "P&L unavailable from the recorded actuals — no estimate was substituted.",
-      });
-    } else if (!hasRecordedCosts(t)) {
-      heroMetrics.createDiv({
-        cls: "tj-td-hero-warn",
-        text: "No costs are recorded for this trade, so the net shows the best case.",
       });
     }
     const pointsMetric = heroMetric(
