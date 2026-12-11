@@ -1972,23 +1972,6 @@
   color: var(--tj-fg-3);
   line-height: 1.2;
 }
-/* A qualifier rides the label line it belongs to: same size, caution tone, no
-   chrome. It used to be a full-width row of its own, which made the summary bar
-   taller on an un-costed trade than on a costed one. */
-.tj-td-hero-k-caveat,
-.tj-td-hero-k-caveat-slot {
-  margin-left: 5px;
-  color: var(--tj-tone-mid);
-  letter-spacing: 0;
-  text-transform: none;
-  white-space: nowrap;
-}
-/* The costed Net label reserves the qualifier's width invisibly, so the strip
-   wraps at the same viewport width whatever the cost state and the bar keeps
-   one height and shape on every trade. */
-.tj-td-hero-k-caveat-slot {
-  visibility: hidden;
-}
 .tj-td-hero-v {
   font-size: var(--tj-fs-big);
   font-weight: var(--tj-w-bold);
@@ -1998,8 +1981,8 @@
 }
 .tj-td-hero-v.pos { color: var(--color-green-bright, #34d17a); }
 .tj-td-hero-v.neg { color: var(--color-red-bright, #ff5d48); }
-/* Incomplete cost record on a single trade: one quiet line under the numbers it
-   qualifies, in the caution tone rather than the error tone. */
+/* P&L unavailable from the recorded actuals: one quiet line under the numbers,
+   in the caution tone rather than the error tone. */
 .tj-td-hero-warn {
   flex-basis: 100%;
   font-size: var(--tj-fs-small);

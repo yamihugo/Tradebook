@@ -523,7 +523,7 @@ test("the Costs widget divides the period's costs by its recorded legs", () => {
   ];
   const nodes = costsWidget(rows);
   const sub = nodes.find((n) => n.cls === "tj-costs-sub");
-  assert.equal(sub?.text, "commission & fees · $3.00 / trade");
+  assert.equal(sub?.text, "costs · $3.00 / trade");
 });
 
 test("the Costs widget reads the move against the previous window, inverse to P&L", () => {

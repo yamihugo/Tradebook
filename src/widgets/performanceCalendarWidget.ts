@@ -120,7 +120,7 @@ export class PerformanceCalendarWidget {
     this.netCoverageNote = !summary.eligibleLegCount
       ? " No eligible closed trade legs in this account/date scope."
       : unCosted > 0
-      ? ` ${noCostRecordedNote(unCosted)} Net uses recorded amounts only, so it is a best case.`
+      ? ` ${noCostRecordedNote(unCosted)}`
       : " Costs are recorded for these eligible legs.";
     const byDay = new Map<string, DayBucket>();
     for (const [key, pnl] of summary.net.byDay) {

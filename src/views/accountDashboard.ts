@@ -931,13 +931,13 @@ export class AccountDashboardView extends ItemView {
     // Account settings → Information, which is the one place the trader audits
     // why their metrics begin where they do. The data is untouched here.
 
-    // One cost truth: commission or fees is a recorded cost. Only a leg with
-    // nothing recorded at all is counted, and the Net it feeds is a best case.
+    // One cost truth: any recorded cost figure is a recorded cost. Only a leg
+    // with nothing recorded at all is counted, and the count is the whole note.
     const missingCostLegs = unCostedLegCount(scoped);
     const netCoverageNote = !scoped.length
       ? " No trades are recorded in this account history."
       : missingCostLegs
-      ? ` ${noCostRecordedNote(missingCostLegs)} Net uses recorded cost amounts only, so it is a best case.`
+      ? ` ${noCostRecordedNote(missingCostLegs)}`
       : " Costs are recorded on these trade legs.";
     const byDay = new Map<string, { net: number; gross: number; count: number; wins: number }>();
     for (const t of scoped) {

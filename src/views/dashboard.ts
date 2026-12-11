@@ -2758,7 +2758,7 @@ export abstract class WidgetGridView extends ItemView {
     const titleEl = wrap.createDiv({ cls: "tj-eq-title", text: title });
     attachTip(titleEl, {
       title,
-      sub: `Trading results after fees. Payouts and adjustments do not change trade results.${this.incompleteCostNote(financials)}`,
+      sub: `Trading results after costs. Payouts and adjustments do not change trade results.${this.incompleteCostNote(financials)}`,
     });
   }
 
@@ -2803,11 +2803,11 @@ export abstract class WidgetGridView extends ItemView {
 
   private costCoverageWarning(financials: FinancialSummary): string {
     // One cost truth: the summary's completeLegs counts legs with any recorded
-    // cost figure. Only legs with nothing recorded at all produce a warning, and
-    // the net is a best case until one is written — never a floor.
+    // cost figure. Only legs with nothing recorded at all produce a note, and
+    // that note is the count alone — no qualifier on the net.
     const unCosted = financials.eligibleLegCount - financials.costCoverage.completeLegs;
     if (!financials.eligibleLegCount || unCosted <= 0) return "";
-    return ` ${noCostRecordedNote(unCosted)} Net shows the best case.`;
+    return ` ${noCostRecordedNote(unCosted)}`;
   }
 
   private incompleteCostNote(financials: FinancialSummary): string {
@@ -2993,9 +2993,9 @@ export abstract class WidgetGridView extends ItemView {
       (!financials.decisions.length || (!Number.isFinite(factor) && factor !== Infinity));
     const res = missingFactor ? { value: "—", tone: "neutral" as const } : calculated;
     const financialTips: Record<string, string> = {
-      "m.netpnl": "Portfolio result after commission and fees — every account a decision reached. Payouts and deposits are not trading results.",
+      "m.netpnl": "Portfolio result after costs — every account a decision reached. Payouts and deposits are not trading results.",
       "m.profitfactor": "Net trading profit factor for this selection.",
-      "m.grossprofitfactor": "Gross trading profit factor before fees.",
+      "m.grossprofitfactor": "Gross trading profit factor before costs.",
       "m.expectancy": "Average Net Trading P&L per trade.",
       "m.bestday": "Best daily Net Trading P&L.",
       "m.worstday": "Worst daily Net Trading P&L.",
@@ -3348,7 +3348,7 @@ export abstract class WidgetGridView extends ItemView {
   }
 
   /**
-   * Costs — what the recorded trades cost in commission and fees, plus how
+   * Costs — what the recorded trades cost in total, plus how
    * much of a profitable period those costs ate. It reports the rule and the
    * room left; it never blocks, limits or enforces anything. Gross and Net are
    * deliberately absent: they belong to the charts that already carry them.
@@ -3379,7 +3379,7 @@ export abstract class WidgetGridView extends ItemView {
     }
     const costsTotal = commissionTotal + feesTotal;
     if (costsTotal === 0) {
-      wrap.createDiv({ cls: "tj-costs-empty", text: "No commissions or fees recorded." });
+      wrap.createDiv({ cls: "tj-costs-empty", text: "No costs recorded." });
       return;
     }
 
@@ -3389,7 +3389,7 @@ export abstract class WidgetGridView extends ItemView {
     const value = main.createDiv({ cls: "tj-costs-value", text: fmtMoneyAbs(costsTotal, 2) });
     attachTip(value, {
       title: "Costs",
-      sub: "Total commission and fees paid on the recorded trades in this period.",
+      sub: "Total costs paid on the recorded trades in this period.",
     });
     // Average per recorded leg, and the move against the previous window, share
     // the label line: the card has a fixed height and the picture is what pays
@@ -3398,7 +3398,7 @@ export abstract class WidgetGridView extends ItemView {
     const subrow = main.createDiv({ cls: "tj-costs-subrow" });
     subrow.createDiv({
       cls: "tj-costs-sub",
-      text: `commission & fees · ${fmtMoneyAbs(perTrade, 2)} / trade`,
+      text: `costs · ${fmtMoneyAbs(perTrade, 2)} / trade`,
     });
 
     // Travel against the previous window of the same length. Costs falling is
@@ -3460,7 +3460,9 @@ export abstract class WidgetGridView extends ItemView {
 
     const legend = viz.createDiv({ cls: "tj-costs-rows" });
     // The share rides on the label: the ring is only ever a picture, so the
-    // split has to exist as a number next to the word it belongs to (§6).
+    // split has to exist as a number next to the word it belongs to (§6). The
+    // two persisted fields are printed here as a fact, not as a cost-coverage
+    // status — every sentence about whether costs are recorded says "costs".
     const share = (v: number): string => ((v / costsTotal) * 100).toFixed(1);
     row(legend, `Commission · ${share(commissionTotal)}%`, fmtMoneyAbs(commissionTotal, 2), "is-comm");
     row(legend, `Fees · ${share(feesTotal)}%`, fmtMoneyAbs(feesTotal, 2), "is-fees");

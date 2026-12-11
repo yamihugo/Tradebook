@@ -1,8 +1,8 @@
 // One cost truth (1.1.4 · CP2).
 //
 // Hugo's rule: fees and commission are one cost to the trader. A note that states
-// either figure has a recorded cost, and the only warning is for a trade with
-// nothing at all recorded — where the net is a best case, never a floor.
+// either figure has a recorded cost, and the only note is a count for trades with
+// nothing at all recorded. The net carries no qualifier.
 //
 // These tests exercise the real modules and the real views. They are written to
 // fail on the parent commit (fbaadc7), where the summary surfaces asked for BOTH
@@ -38,6 +38,14 @@ Object.assign(globalThis, {
   cancelAnimationFrame: (handle) => clearTimeout(handle),
 });
 installElementHelpers(window);
+// Obsidian exposes createEl globally; the click-to-edit rows create their input
+// that way, so the test host has to provide it too.
+globalThis.createEl = (tag, options = {}) => {
+  const el = window.document.createElement(tag);
+  if (options.cls) el.className = options.cls;
+  if (options.text !== undefined) el.textContent = options.text;
+  return el;
+};
 const proto = window.HTMLElement.prototype;
 const baseCreateEl = proto.createEl;
 proto.createEl = function (tag, options = {}) {
@@ -95,8 +103,10 @@ async function loadEsm(name, entry) {
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
 }
 
-const { hasRecordedCosts, noCostRecordedNote, unCostedLegCount } = await loadEsm("costs", "src/lib/costs.ts");
+const { hasRecordedCosts, hasRecordedCommission, noCostRecordedNote, unCostedLegCount } = await loadEsm("costs", "src/lib/costs.ts");
 const money = await loadEsm("money", "src/lib/money.ts");
+const feeMath = await loadEsm("fee-math", "src/lib/fees.ts");
+const storage = await loadEsm("storage", "src/storage.ts");
 const { PerformanceCalendarWidget } = await loadEsm("calendar", "src/widgets/performanceCalendarWidget.ts");
 const detail = await loadEsm("detail", "src/views/tradeDetailView.ts");
 
@@ -137,11 +147,19 @@ const summarize = (trades) => money.summarizeFinancials(trades, {
 // ---- the shared data truth -------------------------------------------------
 test("a commission-only fill is costed: any recorded figure is a recorded cost", () => {
   assert.equal(hasRecordedCosts(commissionOnly), true);
+  assert.equal(hasRecordedCosts(bothRecorded), true);
+  assert.equal(hasRecordedCommission(commissionOnly), true, "a stated commission is a stated commission");
+  assert.equal(hasRecordedCommission(bothRecorded), true);
+  assert.equal(hasRecordedCommission(noCost), false, "nothing stated, nothing to keep");
   const summary = summarize([commissionOnly]);
   assert.equal(summary.eligibleLegCount, 1);
   assert.equal(summary.costCoverage.completeLegs, 1, "one recorded figure is enough");
   assert.equal(summary.costCoverage.completeDecisions, 1);
   assert.equal(unCostedLegCount([commissionOnly]), 0);
+  // Reading stays commission + fees: either line alone, or both together.
+  assert.equal(feeMath.netPnl(commissionOnly), 46);
+  assert.equal(feeMath.netPnl(bothRecorded), 44.5);
+  assert.equal(feeMath.netPnl(noCost), 50);
 });
 
 test("an imported commission-only fill is costed before its note is re-read", () => {
@@ -171,7 +189,7 @@ test("the count sentence is generated, singular and plural", () => {
 });
 
 // ---- the trade page --------------------------------------------------------
-function renderDetail(trade, pluginOverrides = {}) {
+function renderDetail(trade, pluginOverrides = {}, onSave = null) {
   const host = window.document.querySelector(".host");
   host.replaceChildren();
   const plugin = {
@@ -204,6 +222,7 @@ function renderDetail(trade, pluginOverrides = {}) {
   view._optionalOpen = null;
   view._ownedTagPopover = null;
   view._renderedTradeId = null;
+  if (onSave) view.saveFields = onSave;
   view.render();
   return view.contentEl;
 }
@@ -213,27 +232,62 @@ function feeRowValue(root) {
   return row?.querySelector(".tj-td-flip-val")?.textContent ?? null;
 }
 
-test("the trade page treats a commission-only fill as costed and shows no caveat", () => {
-  const root = renderDetail(commissionOnly);
+/** Click the Fees row, type one total and commit it the way a blur does. */
+async function typeFeeTotal(root, total) {
+  const row = [...root.querySelectorAll(".tj-td-flip-row")].find((element) => element.dataset.execLabel === "Fees");
+  assert.ok(row, "the Fees row renders");
+  const target = row.querySelector(".tj-td-flip-val");
+  target.dispatchEvent(new window.MouseEvent("click"));
+  const input = row.querySelector("input");
+  assert.ok(input, "the Fees value opens an editor");
+  input.value = total;
+  input.dispatchEvent(new window.Event("blur"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Run one real frontmatter write and return the note text it produced. */
+async function noteAfterWrite(original, fields) {
+  let content = original;
+  const app = { vault: { process: async (_file, fn) => { content = fn(content); } } };
+  await storage.updateTradeFields(app, {}, fields);
+  return content;
+}
+
+test("the trade page treats a commission-only fill as costed and shows no cost qualifier", async () => {
+  const saved = [];
+  const costed = { ...commissionOnly, id: "commission-edit" };
+  const root = renderDetail(costed, {}, async (fields) => { saved.push(fields); });
   assert.equal(root.querySelector(".tj-td-hero-warn"), null, "no warning on a costed trade");
-  assert.equal(root.querySelector(".tj-td-hero-k-caveat"), null, "no visible best-case caveat on a costed trade");
-  // The costed Net label keeps the qualifier's width reserved but unseen, so the
-  // metrics block wraps at the same viewport width as an un-costed trade's.
-  const slot = root.querySelector(".tj-td-hero-k-caveat-slot");
-  assert.ok(slot, "the costed Net label reserves the qualifier's slot");
-  assert.equal(slot.textContent, "best case");
-  assert.equal(slot.getAttribute("aria-hidden"), "true");
-  assert.match(stylesheet, /\.tj-td-hero-k-caveat-slot \{\s*visibility: hidden;\s*\}/, "the reserved slot is hidden from paint");
+  assert.equal(root.querySelector(".tj-td-hero-k-caveat"), null, "no cost qualifier on the Net label");
+  assert.equal(root.querySelector(".tj-td-hero-k-caveat-slot"), null, "no reserved qualifier slot");
+  const netLabel = [...root.querySelectorAll(".tj-td-hero-metric")]
+    .find((element) => element.querySelector(".tj-td-hero-k")?.textContent.startsWith("Net P&L"))
+    ?.querySelector(".tj-td-hero-k");
+  assert.ok(netLabel, "the costed Net label renders");
+  assert.equal(netLabel.textContent, "Net P&L", "the Net label is the plain label on every trade");
+  assert.equal(netLabel.children.length, 0, "nothing rides the label line");
+  assert.doesNotMatch(stylesheet, /\.tj-td-hero-k-caveat/, "the qualifier's style is gone too");
   assert.equal(feeRowValue(root), "$4.00", "the recorded commission is the cost");
-  assert.doesNotMatch(root.textContent ?? "", /floor|missing fees|incomplete/i);
+  assert.doesNotMatch(root.textContent ?? "", /best case|floor|missing fees|incomplete/i);
+
+  // Editing the one row keeps the commission the note already states and puts
+  // the remainder in fees, so the total stays exactly what was typed.
+  await typeFeeTotal(root, "9.5");
+  assert.deepEqual(saved, [{ fees: "5.5", commission: "4" }], "the recorded commission stays and the remainder is fees");
+  assert.equal(feeRowValue(root), "$9.50", "the row shows the one total it now carries");
+
+  const note = "---\ntype: trade\nsymbol: ES\ncommission: \"4\"\n---\nBody.\n";
+  const written = await noteAfterWrite(note, saved[0]);
+  assert.match(written, /^commission: "4"$/m, "the stated commission is unchanged");
+  assert.match(written, /^fees: "5\.5"$/m, "fees takes the rest of the one total");
 });
 
 // The summary bar is a fixed two-line strip. A trade with no costs once added a
 // full-width warning row (`flex-basis: 100%`) under the numbers, so the bar grew
-// taller and the figures sat lower than on every other trade. The caveat now
-// rides the Net label line; the strip's direct children are the same metrics in
-// both cases, and the full sentence stays in the Net tooltip.
-test("an un-costed trade keeps the same two-line summary strip and marks Net as the best case", () => {
+// taller and the figures sat lower than on every other trade. The strip's direct
+// children are now the same metrics in both cases; the only visible traces of an
+// un-costed trade are the Fees row's dash and the plain sentence in the Net tip.
+test("an un-costed trade keeps the same two-line summary strip and says so quietly", async () => {
   const shape = (node) => [...node.children].map((child) => ({
     cls: child.className,
     lines: [...child.children].map((part) => part.className),
@@ -246,7 +300,9 @@ test("an un-costed trade keeps the same two-line summary strip and marks Net as 
     ?.querySelector(".tj-td-hero-k");
   assert.ok(costedNetLabel, "the costed Net label renders");
 
-  const root = renderDetail(noCost);
+  const saved = [];
+  const empty = { ...noCost, id: "no-cost-strip" };
+  const root = renderDetail(empty, {}, async (fields) => { saved.push(fields); });
   const strip = root.querySelector(".tj-td-hero-metrics");
   assert.ok(strip, "the un-costed strip renders");
   assert.deepEqual(shape(strip), costedShape, "the strip has the same rows as a costed trade");
@@ -255,44 +311,44 @@ test("an un-costed trade keeps the same two-line summary strip and marks Net as 
     [...strip.children].every((child) => child.classList.contains("tj-td-hero-metric")),
     "nothing spans the strip as a full-width line",
   );
-  assert.equal(root.querySelector(".tj-td-hero-warn"), null, "the cost caveat is not a row in the bar");
+  assert.equal(root.querySelector(".tj-td-hero-warn"), null, "the cost note is not a row in the bar");
 
   const netMetric = [...strip.querySelectorAll(".tj-td-hero-metric")]
     .find((element) => element.querySelector(".tj-td-hero-k")?.textContent.startsWith("Net P&L"));
   assert.ok(netMetric, "the Net metric renders");
   const label = netMetric.querySelector(".tj-td-hero-k");
-  const caveat = label.querySelector(".tj-td-hero-k-caveat");
-  assert.ok(caveat, "the label line carries the caveat");
-  assert.equal(caveat.textContent, "best case");
-  assert.equal(caveat.parentElement, label, "the caveat is inside the label, not a third row");
+  assert.equal(label.textContent, "Net P&L", "the un-costed Net label is the plain label");
+  assert.equal(label.querySelector(".tj-td-hero-k-caveat"), null, "nothing rides the label line");
+  assert.equal(label.querySelector(".tj-td-hero-k-caveat-slot"), null, "no hidden qualifier slot either");
   assert.equal(netMetric.children.length, 2, "the metric still has only its label and value lines");
+  assert.equal(label.textContent, costedNetLabel.textContent, "both Net label lines are identical");
 
-  // The hero wraps as a whole when the title and the metrics cannot share a
-  // line, so the metrics block's width decides the bar's height. The costed
-  // label carries the qualifier's text in an invisible slot; both label lines
-  // therefore have the same text and the same width, and the wrap decision is
-  // independent of the cost state.
-  assert.equal(
-    label.textContent,
-    costedNetLabel.textContent,
-    "both Net label lines carry the same text, so the strip wraps at the same width",
-  );
-  const slot = costedNetLabel.querySelector(".tj-td-hero-k-caveat-slot");
-  assert.ok(slot, "the costed label reserves the caveat's slot");
-  assert.equal(slot.textContent, "best case");
-  assert.equal(slot.getAttribute("aria-hidden"), "true");
-  assert.equal(label.querySelector(".tj-td-hero-k-caveat-slot"), null, "the un-costed label shows the caveat, not a hidden slot");
-
-  assert.doesNotMatch(root.textContent ?? "", /floor/i, "never a floor");
+  assert.doesNotMatch(root.textContent ?? "", /best case|floor/i, "no qualifier on the net");
   assert.doesNotMatch(root.textContent ?? "", /commission is recorded/i);
   assert.equal(feeRowValue(root), "—", "a parser default is not a recorded zero");
 
   netMetric.dispatchEvent(new window.Event("focus"));
   assert.match(
     window.document.body.textContent ?? "",
-    /No costs are recorded for this trade, so the net shows the best case\./,
-    "the Net tooltip keeps the full sentence",
+    /No costs are recorded for this trade\./,
+    "the Net tooltip says plainly that no costs are recorded",
   );
+  assert.doesNotMatch(window.document.body.textContent ?? "", /best case/i);
+
+  // Typing one total into the Fees row of a note that states no commission
+  // writes `fees` alone. A `commission: 0` would be a figure the trader never
+  // typed, and it would travel into every later read of the note.
+  await typeFeeTotal(root, "9.5");
+  assert.deepEqual(saved, [{ fees: "9.5" }], "the row writes exactly the total, into fees only");
+  assert.equal(Object.prototype.hasOwnProperty.call(saved[0], "commission"), false, "no commission key is written");
+  assert.deepEqual(empty.costCoverage, { commission: false, fees: true }, "the view now knows the cost is recorded");
+  assert.equal(feeRowValue(root), "$9.50", "the row shows the total immediately");
+
+  const note = "---\ntype: trade\nsymbol: ES\n---\nThe note body stays.\n";
+  const written = await noteAfterWrite(note, saved[0]);
+  assert.match(written, /^fees: "9\.5"$/m, "the note carries the typed total in fees");
+  assert.doesNotMatch(written, /^commission:/m, "the note gains no commission line");
+  assert.match(written, /The note body stays\./, "the rest of the note is untouched");
 });
 
 test("an un-costed trade keeps its allocated correction and never prints $0.00", () => {

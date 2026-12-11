@@ -10,9 +10,9 @@ import { Trade } from "../types";
  * fields turned one commission-only fill into "complete" on the trade page and
  * "missing fees" on Home, the account page and the calendar in the same session.
  *
- * So: any recorded figure is a recorded cost. The warning belongs only on a trade
- * with nothing at all recorded, and it calls the net a best case — never a floor,
- * because a best case can only improve once a cost is written.
+ * So: any recorded figure is a recorded cost. The count belongs only on a trade
+ * with nothing at all recorded, and every surface states that count plainly. The
+ * net needs no qualifier: a missing cost simply is not in the number.
  *
  * `commission: 0` and `fees: 0` are also what a note with no cost lines parses
  * to, so the numbers alone cannot answer this for a parsed note. The reader
@@ -29,6 +29,22 @@ export function hasRecordedCosts(t: Trade): boolean {
   if (t.dataSource === "replay") return Number.isFinite(t.commission) && Number.isFinite(t.fees);
   return (Number.isFinite(t.commission) && t.commission !== 0)
     || (Number.isFinite(t.fees) && t.fees !== 0);
+}
+
+/**
+ * Whether this note states a commission figure — including a stated zero.
+ *
+ * Presence is the evidence when the reader recorded it; a note with no metadata
+ * is judged by a non-zero figure, and Replay always states its commission. The
+ * Fees row uses this to decide whether an edited total is split between the two
+ * persisted fields or written whole into `fees`: a commission the note never
+ * stated must not appear as a zero the trader never typed.
+ */
+export function hasRecordedCommission(t: Trade): boolean {
+  const coverage = (t as Trade & { costCoverage?: { commission?: boolean; fees?: boolean } }).costCoverage;
+  if (coverage) return coverage.commission === true && Number.isFinite(t.commission);
+  if (t.dataSource === "replay") return Number.isFinite(t.commission);
+  return Number.isFinite(t.commission) && t.commission !== 0;
 }
 
 /**

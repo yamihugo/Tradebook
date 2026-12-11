@@ -257,7 +257,7 @@ class ImportCsvModal extends Modal {
     cb.checked = this.wantCosts;
     this.costToggle = cb;
     sw.createSpan({ cls: "tj-import-switch-track" });
-    head.createDiv({ cls: "tj-import-coststitle", text: "Record the platform's fees" });
+    head.createDiv({ cls: "tj-import-coststitle", text: "Record the platform's costs" });
     // One line: what it needs and where it comes from.
     box.createDiv({
       cls: "tj-import-costssub",
@@ -1347,11 +1347,11 @@ class ImportCsvModal extends Modal {
       });
     } else if (!costs) {
       // One cost truth: the trade file's own commission is a recorded cost. What
-      // is genuinely absent is the platform's exchange, clearing and NFA lines —
-      // say that, and leave those fields unrecorded rather than calling the whole
-      // cost missing or filling the gap with a guessed number.
+      // the file does not carry is the platform's exchange, clearing and NFA
+      // lines — say that, without calling the trade incomplete and without
+      // filling the gap with a guessed number.
       costLine.createSpan({
-        text: "Commission stated in the trade file is recorded. The platform's exchange, clearing and NFA lines are not in this import — those fields stay unrecorded, never a guessed zero.",
+        text: "Commission stated in the trade file is recorded. The platform's exchange, clearing and NFA lines are not in the file — those fields stay unrecorded, never a guessed zero.",
       });
     } else {
       const inAccount = this.round2(Math.max(0, costs.charged - costs.recorded));

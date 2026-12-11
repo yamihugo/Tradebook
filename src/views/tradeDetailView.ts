@@ -52,7 +52,7 @@ import { mountManualTimeInput, parseManualTimeInput } from "./manualTimeInput";
 import { closeCalendar } from "../lib/calendar";
 import { freeNumeric } from "../lib/numeric";
 import { strategiesOf } from "../lib/strategySelection";
-import { feeForTrade, netPnl, round2, splitFeeTotal } from "../lib/fees";
+import { feeEditForTotal, feeForTrade, netPnl, round2 } from "../lib/fees";
 import { parsePlannedNumber, reviewStatus, planDifferences, type ReviewCheckKey, type ReviewState } from "../lib/review";
 
 export const TRADE_DETAIL_VIEW_TYPE = "tradebook-trade-detail-view";
@@ -570,20 +570,13 @@ export class TradeDetailView extends ItemView {
     statusBadge.setAttr("aria-label", reviewState.label);
     statusBadge.setAttr("title", reviewStateHint(reviewState.state));
     const heroMetrics = hero.createDiv({ cls: "tj-td-hero-metrics" });
-    // The Net label line must be the same width whether or not the cost caveat
-    // is shown: a hidden slot holds the qualifier's place in the costed state,
-    // so the metrics block wraps at the same viewport width and the bar keeps
-    // one height and shape on every trade.
-    const heroMetric = (label: string, value: string, tone = "", note = "", reserve = "") => {
+    // One label line and one value line per metric, on every trade. An un-costed
+    // trade says so in the Fees row (a dash) and in the Net tooltip; the Net
+    // label itself carries no qualifier, so the summary bar is the same object
+    // whatever state the cost record is in.
+    const heroMetric = (label: string, value: string, tone = "") => {
       const metric = heroMetrics.createDiv({ cls: "tj-td-hero-metric" });
-      const key = metric.createSpan({ cls: "tj-td-hero-k", text: label });
-      // A qualifier belongs to the label it qualifies, never to a row of its own.
-      if (note) {
-        key.createSpan({ cls: "tj-td-hero-k-caveat", text: note });
-      } else if (reserve) {
-        const slot = key.createSpan({ cls: "tj-td-hero-k-caveat-slot", text: reserve });
-        slot.setAttr("aria-hidden", "true");
-      }
+      metric.createSpan({ cls: "tj-td-hero-k", text: label });
       metric.createSpan({ cls: "tj-td-hero-v" + (tone ? " " + tone : ""), text: value });
       return metric;
     };
@@ -607,16 +600,14 @@ export class TradeDetailView extends ItemView {
       "Net P&L",
       hasHeroNet ? fmtMoney2(heroNet) : "—",
       hasHeroNet ? (heroNet >= 0 ? "pos" : "neg") : "",
-      hasHeroNet && !hasRecordedCosts(t) ? "best case" : "",
-      hasHeroNet ? "best case" : "",
     );
     attachTip(netMetric, {
       title: "Net P&L",
       sub: !hasHeroNet
         ? "P&L is unavailable from the recorded actuals; no estimate was substituted."
         : !hasRecordedCosts(t)
-          ? `Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}. No costs are recorded for this trade, so the net shows the best case.`
-          : `After recorded commission and fees. Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}; recorded costs ${fmtMoneyAbs(heroCosts)}. Payouts and deposits are not trading results.`,
+          ? "No costs are recorded for this trade."
+          : `After recorded costs. Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}; recorded costs ${fmtMoneyAbs(heroCosts)}. Payouts and deposits are not trading results.`,
     });
     if (!hasHeroNet) {
       heroMetrics.createDiv({
@@ -873,14 +864,20 @@ export class TradeDetailView extends ItemView {
     const feesSpan = editableRow(execExtra, "Fees", costsRecorded ? `$${realFees.toFixed(2)}` : "—", async (raw) => {
       const val = parseFloat(raw.replace(/[$]/g, ""));
       if (Number.isFinite(val)) {
-        // The edited number is the platform's total. Keep the recorded
-        // commission and put the rest in fees, so the split survives the edit
-        // and the total stays exactly what was typed.
-        const split = splitFeeTotal(val, t.commission || 0);
+        // Fees and commission are one bill, and the row takes one number. If the
+        // note already states a commission, keep it and put the remainder in
+        // fees. If it states none, write the whole total to `fees`: writing
+        // `commission: 0` would record a zero the trader never typed. Reading
+        // stays commission + fees, so old notes and imports keep working.
+        const edit = feeEditForTotal(t, val);
         try {
-          await this.saveFields({ fees: String(split.fees), commission: String(split.commission) });
-          t.fees = split.fees;
-          t.commission = split.commission;
+          await this.saveFields(edit.fields);
+          t.fees = edit.fees;
+          if (edit.commission !== null) t.commission = edit.commission;
+          t.costCoverage = {
+            commission: edit.commission !== null,
+            fees: true,
+          };
           if (this.trade?.id === t.id) this.render();
         } catch { /* saveFields already reports the failure; keep the displayed record. */ }
       }
@@ -889,7 +886,7 @@ export class TradeDetailView extends ItemView {
       tip:
         costsRecorded
           ? fees.allocated !== 0
-            ? `$${fees.real.toFixed(2)} the platform reported, plus $${fees.allocated.toFixed(2)} this trade's share of the account's balance correction. Editing sets the platform total; the recorded commission is kept.`
+            ? `$${fees.real.toFixed(2)} the platform reported, plus $${fees.allocated.toFixed(2)} this trade's share of the account's balance correction. Editing sets the platform total; a recorded commission is kept.`
             : undefined
           : fees.allocated !== 0
             ? `No cost is recorded for this trade. $${fees.allocated.toFixed(2)} is this trade's share of the account's balance correction. Editing sets the platform total.`
@@ -3090,7 +3087,7 @@ export class TradeDetailView extends ItemView {
     const sections: Array<{ title: string; items: Array<{ key: OptKey; label: string; desc: string }> }> = [
       { title: "", items: [
         { key: "screenshot", label: "Screenshot", desc: "" },
-        { key: "stats", label: "Stats", desc: "P&L, fees, points, R and hold time" },
+        { key: "stats", label: "Stats", desc: "P&L, costs, points, R and hold time" },
         { key: "rating", label: "Self-rating", desc: "" },
         { key: "psychology", label: "Tags", desc: "Psychology and mistakes" },
       ] },

@@ -505,7 +505,7 @@ export class AddTradePanel {
     const vPts = cell("Realized pts/contract");
     const vHold = cell("Hold");
     strip.createDiv({ cls: "tj-add-strip-spacer" });
-    const vNet = cell("Net after fees");
+    const vNet = cell("Net after costs");
 
     /** Risk $ lives in the fold; the strip repaints it too, from the same numbers. */
     let vRisk: HTMLInputElement | null = null;
@@ -768,7 +768,7 @@ export class AddTradePanel {
     // split between the two is gone once this box is used.
     attachTip(fFees.querySelector(".tj-add-f-lbl") as HTMLElement, {
       title: "Fees",
-      sub: "Everything the trade cost apart from commission. Using this clears the commission field, so only one recorded cost line is left.",
+      sub: "Everything the trade cost. Typing here records the whole amount as one cost line and clears any earlier split, so only one cost figure is left.",
     });
     const feesInput = freeNumeric(
       fFees.createEl("input", {

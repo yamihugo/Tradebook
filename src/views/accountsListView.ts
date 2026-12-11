@@ -449,7 +449,7 @@ export class AccountsListView extends ItemView {
       fmtMoney(accountValueChange),
       sub("since tracking started", "all time"),
       accountValueChange >= 0 ? "tj-pos" : "tj-neg",
-      "Tracked trading results, fees, payouts and adjustments since each account's tracking start. Measured from the account's own opening balance, so an account tracked from halfway is never credited with the difference between its opening balance and its configured size.",
+      "Tracked trading results, costs, payouts and adjustments since each account's tracking start. Measured from the account's own opening balance, so an account tracked from halfway is never credited with the difference between its opening balance and its configured size.",
     );
     cell(
       "Recorded Value",
@@ -523,7 +523,7 @@ export class AccountsListView extends ItemView {
     const chartLegs = portfolio.flatMap((account) => this.tradesFor(account)).filter((trade) => !w.from || this.dayKeyOf(trade) >= w.from);
     const incompleteLegs = unCostedLegCount(chartLegs);
     const costNote = incompleteLegs
-      ? ` ${noCostRecordedNote(incompleteLegs)} Net shows the best case.`
+      ? ` ${noCostRecordedNote(incompleteLegs)}`
       : " Net trading results include recorded costs.";
     const card = main.createDiv({ cls: "tj-acct-chartcard" });
 
@@ -1033,7 +1033,7 @@ export class AccountsListView extends ItemView {
       const incomplete = unCostedLegCount(legs);
       attachTip(meta, {
         title: "Account balance and Net trading result",
-        sub: `Net trading results plus payouts, deposits and signed adjustments — not live broker equity.${!legs.length ? " No trade legs recorded." : incomplete ? ` ${noCostRecordedNote(incomplete)} Net shows the best case.` : " Costs recorded."}`,
+        sub: `Net trading results plus payouts, deposits and signed adjustments — not live broker equity.${!legs.length ? " No trade legs recorded." : incomplete ? ` ${noCostRecordedNote(incomplete)}` : " Costs recorded."}`,
       });
     }
     if (sec.children) {
@@ -1138,7 +1138,7 @@ export class AccountsListView extends ItemView {
     const incomplete = unCostedLegCount(accountLegs);
     attachTip(bal, {
       title: "Net account trading result and balance",
-      sub: `Lower figure: Net trading P&L since tracking, and the same result as a share of the account's value when it started being tracked. Upper figure: recorded balance incl. cash movements — not live broker equity.${!accountLegs.length ? " No trade legs recorded." : incomplete ? ` ${noCostRecordedNote(incomplete)} Net shows the best case.` : " Costs recorded."}`,
+      sub: `Lower figure: Net trading P&L since tracking, and the same result as a share of the account's value when it started being tracked. Upper figure: recorded balance incl. cash movements — not live broker equity.${!accountLegs.length ? " No trade legs recorded." : incomplete ? ` ${noCostRecordedNote(incomplete)}` : " Costs recorded."}`,
     });
 
     const tags = tile.createDiv({ cls: "tj-acct-tile-tags" });
