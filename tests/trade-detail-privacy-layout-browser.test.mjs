@@ -9,7 +9,8 @@ import { build } from "esbuild";
 import WebSocket from "ws";
 
 /**
- * Privacy mode must not move the Trade Detail Execution & Risk card.
+ * Privacy mode must not move the Trade Detail Execution & Risk card, and a
+ * masked R must not paint outside its own value box.
  *
  * A masked figure is narrower than the figure it replaces. When that figure
  * wrapped, the mask does not — the row shrinks, and because R and Stop share a
@@ -17,11 +18,26 @@ import WebSocket from "ws";
  * screenshot cannot show and jsdom cannot measure, so this is a browser probe:
  * render the stoppered fixture, measure the card and every flip-row with
  * privacy off and on, and demand 0 px.
+ *
+ * Four R sizes run through every width. "+2.50R" is the string that first
+ * exposed the wrap; "+12.50R" (pnl 1250) and "+100.00R" (pnl 10000) are wider
+ * than a six-character reservation, and "-12.50R" (pnl -1250) covers the
+ * narrower minus sign. They also catch a "reserve a guessed width" fix: the
+ * value must never overflow its own box or cross the " | " separator, while the
+ * pair must still wrap the same way in both states.
  */
 
 const root = path.resolve(import.meta.dirname, "..");
 const chromium = process.env.CHROMIUM_BIN || "chromium";
 const available = chromiumAvailable();
+
+const WIDTHS = [1000, 1200, 1400, 1600];
+const VARIANTS = {
+  default: { pnl: 250, rOff: "R (AVG) | R (MAX)+2.50R | +4.00R", rOn: "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022" },
+  wide: { pnl: 1250, rOff: "R (AVG) | R (MAX)+12.50R | +4.00R", rOn: "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022" },
+  huge: { pnl: 10000, rOff: "R (AVG) | R (MAX)+100.00R | +4.00R", rOn: "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022" },
+  negative: { pnl: -1250, rOff: "R (AVG) | R (MAX)-12.50R | +4.00R", rOn: "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022" },
+};
 
 test("Trade Detail Execution & Risk does not move when privacy masks a stoppered trade", { timeout: 120000, skip: available ? false : "Chromium required" }, async () => {
   const dir = process.env.PRIVACY_LAYOUT_ARTIFACTS || await mkdtemp(path.join(tmpdir(), "td-privacy-layout-"));
@@ -76,41 +92,73 @@ test("Trade Detail Execution & Risk does not move when privacy masks a stoppered
     const results = [];
     const failures = [];
     // 1200 is the reported width; the others bracket the wrap boundary. 1600 is
-    // where the real R string fits on one line, so it must stay unmoved too.
-    for (const width of [1000, 1200, 1400, 1600]) {
+    // where a short R fits on one line, so it must stay unmoved too.
+    for (const width of WIDTHS) {
       await cdp("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: false });
-      const result = await evaluate(`runPrivacyLayoutCases(${width})`);
-      results.push(result);
-      if (!result.off || !result.on) { failures.push(`${width}: Execution & Risk card not found`); continue; }
-      // The fixture must actually exercise the wrap and the mask, or this probe
-      // proves nothing: R has to hold the real +2.50R | +4.00R when off, and the
-      // bullets when on.
-      if (result.off.rText !== "R (AVG) | R (MAX)+2.50R | +4.00R") {
-        failures.push(`${width}: fixture R text is ${JSON.stringify(result.off.rText)}, expected the real +2.50R | +4.00R`);
-      }
-      if (result.on.rText !== "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022") {
-        failures.push(`${width}: masked R text is ${JSON.stringify(result.on.rText)}, expected the bullets`);
-      }
-      if (result.off.rows.length !== result.on.rows.length) {
-        failures.push(`${width}: ${result.off.rows.length} rows off vs ${result.on.rows.length} on`);
-        continue;
-      }
-      if (!result.off.rows.some((row) => row.label === "R") || !result.off.rows.some((row) => row.label === "Stop")) {
-        failures.push(`${width}: R or Stop row missing from the Execution & Risk card`);
-      }
-      const offCard = Math.round(result.off.card);
-      const onCard = Math.round(result.on.card);
-      if (offCard !== onCard) failures.push(`${width}: card ${result.off.card} -> ${result.on.card} px (${onCard - offCard} px)`);
-      for (const [index, offRow] of result.off.rows.entries()) {
-        const onRow = result.on.rows[index];
-        const offHeight = Math.round(offRow.height);
-        const onHeight = Math.round(onRow.height);
-        if (offHeight !== onHeight) failures.push(`${width}: "${offRow.label}" ${offRow.height} -> ${onRow.height} px (${onHeight - offHeight} px)`);
+      for (const [variant, expected] of Object.entries(VARIANTS)) {
+        const where = `${width}px ${variant}`;
+        const result = await evaluate(`runPrivacyLayoutCases(${width}, "", ${JSON.stringify(variant)})`);
+        results.push(result);
+        if (!result.off || !result.on) { failures.push(`${where}: Execution & Risk card not found`); continue; }
+        // The fixture must actually exercise the wrap and the mask, or this
+        // probe proves nothing.
+        if (result.off.rText !== expected.rOff) {
+          failures.push(`${where}: fixture R text is ${JSON.stringify(result.off.rText)}, expected ${JSON.stringify(expected.rOff)}`);
+        }
+        if (result.on.rText !== expected.rOn) {
+          failures.push(`${where}: masked R text is ${JSON.stringify(result.on.rText)}, expected the bullets`);
+        }
+        if (result.off.rows.length !== result.on.rows.length) {
+          failures.push(`${where}: ${result.off.rows.length} rows off vs ${result.on.rows.length} on`);
+          continue;
+        }
+        if (!result.off.rows.some((row) => row.label === "R") || !result.off.rows.some((row) => row.label === "Stop")) {
+          failures.push(`${where}: R or Stop row missing from the Execution & Risk card`);
+        }
+        const offCard = Math.round(result.off.card);
+        const onCard = Math.round(result.on.card);
+        if (offCard !== onCard) failures.push(`${where}: card ${result.off.card} -> ${result.on.card} px (${onCard - offCard} px)`);
+        if (Math.round(result.off.grid) !== Math.round(result.on.grid)) failures.push(`${where}: grid ${result.off.grid} -> ${result.on.grid} px`);
+        for (const [index, offRow] of result.off.rows.entries()) {
+          const onRow = result.on.rows[index];
+          const offHeight = Math.round(offRow.height);
+          const onHeight = Math.round(onRow.height);
+          if (offHeight !== onHeight) failures.push(`${where}: "${offRow.label}" ${offRow.height} -> ${onRow.height} px (${onHeight - offHeight} px)`);
+        }
+        // A reservation that is narrower than the value it stands in for lets
+        // the glyphs paint over the " | " separator. Both the box overflow and
+        // the painted geometry are checked, in both states.
+        if (result.off.values.length !== 2 || result.on.values.length !== 2) {
+          failures.push(`${where}: expected two R values, got ${result.off.values.length} off / ${result.on.values.length} on`);
+          continue;
+        }
+        for (const state of ["off", "on"]) {
+          const measured = result[state];
+          for (const value of measured.values) {
+            if (value.overflowsSelf) failures.push(`${where} ${state}: ${JSON.stringify(value.text)} overflows its box (${value.scrollWidth} > ${value.clientWidth} px)`);
+          }
+          if (!measured.separator) { failures.push(`${where} ${state}: R separator missing`); continue; }
+          const [first, second] = measured.values;
+          if (first.right > measured.separator.left + 0.5) failures.push(`${where} ${state}: ${JSON.stringify(first.text)} crosses the separator (${first.right} > ${measured.separator.left})`);
+          if (second.left < measured.separator.right - 0.5) failures.push(`${where} ${state}: ${JSON.stringify(second.text)} crosses the separator (${second.left} < ${measured.separator.right})`);
+          if (measured.rowBox && (measured.values.some(value => value.right > measured.rowBox.right + 0.5) || measured.values.some(value => value.left < measured.rowBox.left - 0.5))) {
+            failures.push(`${where} ${state}: an R value paints outside its row`);
+          }
+        }
+        // The box each value reserves must be the same with the mask and with
+        // the real figure: that is what keeps the pair's wrap decision fixed.
+        for (const index of [0, 1]) {
+          const offBox = result.off.values[index];
+          const onBox = result.on.values[index];
+          if (Math.abs(offBox.width - onBox.width) > 0.5) {
+            failures.push(`${where}: R value ${index} box is ${offBox.width} off vs ${onBox.width} on`);
+          }
+        }
       }
     }
     await writeFile(path.join(dir, "privacy-layout-results.json"), JSON.stringify(results, null, 2));
     console.log(JSON.stringify({ artifacts: dir, results }, null, 2));
-    assert.ok(failures.length === 0, "Execution & Risk moved when privacy was toggled:\n" + failures.join("\n"));
+    assert.ok(failures.length === 0, "Execution & Risk moved or an R value escaped its box when privacy was toggled:\n" + failures.join("\n"));
   } finally {
     socket?.close(); child.kill("SIGTERM");
     await new Promise(resolve => { if (child.exitCode !== null) resolve(); else child.once("exit", resolve); });

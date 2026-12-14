@@ -844,6 +844,15 @@ export class TradeDetailView extends ItemView {
         label: kind === "avg" ? `Average R ${text}` : `Maximum R ${text}`,
       });
       if (!fig.hidden) span.addClass(value >= 0 ? "pos" : "neg");
+      // R and Stop share one CSS-grid band and this pair is allowed to wrap, so
+      // the pair's width must not depend on whether the mask (four bullets) or
+      // the real string is showing: a narrower mask would fit on one line where
+      // "+2.50R | +4.00R" takes two, and the whole card would jump when privacy
+      // is toggled. Reserve the shown string's own character count in *both*
+      // states. `ch` is the digit advance, so the box follows the font and the
+      // theme instead of hard-coding a pixel width, and a longer R ("+12.50R")
+      // gets a wider box rather than painting over the separator.
+      span.style.width = `${text.length}ch`;
     };
     rValue(rMultiple, "avg");
     rValues.createSpan({ text: " | ", attr: { "aria-hidden": "true" } });
