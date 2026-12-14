@@ -49,10 +49,11 @@ mistaken for a missing feature.
   - **Fills**: `Fill ID`, `Account`, `Symbol`, `Side`, `Quantity`, `Price`, `Commission`, `Fees`, `Fill Time`, `Order ID`
   - **Cash History**: platform's own line items with timestamps, amounts and descriptions
 
-- **NinjaTrader Web Orders** — the Orders report from the web platform, downloaded as CSV
-  - The same columns as the Tradovate Orders export, with `Venue`, `Notional Value` and `Currency` appended; the reader ignores them
+- **NinjaTrader Web Orders and Cash History** — from the web platform's Reports widget, downloaded as CSV
+  - **Orders**: the same columns as the Tradovate Orders export, with `Venue`, `Notional Value` and `Currency` appended; the reader ignores them
+  - **Cash History**: the same four fee lines per fill, with `Trade Paired` and `Fund Transaction` rows read the way they are everywhere else
   - Filled orders, the bracket stop and target on cancelled tickets, and never-filled tickets all import the same way
-  - `Fills` and `Cash History` from the same widget are not verified yet, so a NinjaTrader import records no costs
+  - `Fills` from the same widget is not verified yet; import Orders with Cash History and the costs recorded are the ones the account was charged
 
 - **TradeSea orders export** — the checked orders export file
   - Must have the complete observed header: `Time, Symbol, Qty, Side, Order Type, Limit Price, Stop Price, Avg Price, Commission, Status`
@@ -81,9 +82,9 @@ mistaken for a missing feature.
 
 **NinjaTrader Web** (web.ninjatrader.com):
 1. Click **Customize your workspace (+)** below your initials and add the **Reports** widget
-2. Set **Report Type** to **Orders**, choose the date range, then click **GO**
+2. Set **Report Type** to **Orders**, choose the date range, then click **GO**; repeat with **Cash History** for the costs
 3. Click the download button — the file saves as a CSV
-4. In Tradebook, use **Import CSV** and select the file
+4. In Tradebook, use **Import CSV** and select the Orders file, with the Cash History in the costs slot
 
 The **Statements** page in the NinjaTrader Dashboard writes PDFs only, and a PDF cannot be read.
 
