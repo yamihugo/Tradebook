@@ -49,6 +49,11 @@ mistaken for a missing feature.
   - **Fills**: `Fill ID`, `Account`, `Symbol`, `Side`, `Quantity`, `Price`, `Commission`, `Fees`, `Fill Time`, `Order ID`
   - **Cash History**: platform's own line items with timestamps, amounts and descriptions
 
+- **NinjaTrader Web Orders** — the Orders report from the web platform, downloaded as CSV
+  - The same columns as the Tradovate Orders export, with `Venue`, `Notional Value` and `Currency` appended; the reader ignores them
+  - Filled orders, the bracket stop and target on cancelled tickets, and never-filled tickets all import the same way
+  - `Fills` and `Cash History` from the same widget are not verified yet, so a NinjaTrader import records no costs
+
 - **TradeSea orders export** — the checked orders export file
   - Must have the complete observed header: `Time, Symbol, Qty, Side, Order Type, Limit Price, Stop Price, Avg Price, Commission, Status`
   - No account column (the importer assigns "TradeSea" as the account label)
@@ -74,6 +79,14 @@ mistaken for a missing feature.
 3. Click **Export CSV** for each report type
 4. In Tradebook, use **Import CSV** and select the files (Orders + Fills together, Cash History separately if available)
 
+**NinjaTrader Web** (web.ninjatrader.com):
+1. Click **Customize your workspace (+)** below your initials and add the **Reports** widget
+2. Set **Report Type** to **Orders**, choose the date range, then click **GO**
+3. Click the download button — the file saves as a CSV
+4. In Tradebook, use **Import CSV** and select the file
+
+The **Statements** page in the NinjaTrader Dashboard writes PDFs only, and a PDF cannot be read.
+
 **TradeSea** (web):
 1. Open TradeSea → Reports → Orders Export
 2. Download the CSV
@@ -82,7 +95,7 @@ mistaken for a missing feature.
 ### Not currently supported
 
 - **Tradovate Performance Report** — it's a screen, not a ledger
-- **Rithmic / NinjaTrader exports** — format not yet verified
+- **Rithmic exports, and NinjaTrader Desktop's own Trade Performance and Executions exports** — format not yet verified; export from NinjaTrader Web instead
 - **Interactive Brokers Flex Queries / Activity Statements** — not yet implemented
 - **Topstep / Earn2Trade / Gauntlet Mini / TFT / FTMO / Apex** — export formats not yet verified
 - **Generic/arbitrary CSV** — no generic importer; each format must be verified

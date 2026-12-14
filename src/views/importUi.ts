@@ -194,7 +194,7 @@ class ImportCsvModal extends Modal {
     // moment a file is being read, not to the moment it is being chosen.
     this.headSubEl = txt.createEl("p", {
       cls: "tj-import-sub",
-      text: "Import Tradovate, TradeSea or TradingView Replay reports.",
+      text: "Import Tradovate, NinjaTrader Web, TradeSea or TradingView Replay reports.",
     });
 
     // The journey, so the reader always knows where he is and what is left. It
@@ -885,7 +885,7 @@ class ImportCsvModal extends Modal {
         });
       } else {
         err.createDiv({
-          text: "Export from Tradovate → Reports → Orders (recommended) or Fills, or from TradeSea → Export orders, and check the columns. The Performance report cannot be read — it is a screen, not a ledger.",
+          text: "Export from Tradovate → Reports → Orders (recommended) or Fills, from NinjaTrader Web → add the Reports widget → Orders → GO → download CSV, or from TradeSea → Export orders, and check the columns. A PDF statement cannot be read, and neither can the Performance report — it is a screen, not a ledger.",
           cls: "tj-error-detail",
         });
       }

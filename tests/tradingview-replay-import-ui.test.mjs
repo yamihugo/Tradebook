@@ -160,7 +160,7 @@ test("Replay preview lists unassigned trades instead of calling them duplicates"
 
 test("Replay exports use the existing Import trades file flow", () => {
   assert.equal(importSurface.title, "Import trades");
-  assert.equal(importSurface.platforms, "Import Tradovate, TradeSea or TradingView Replay reports.");
+  assert.equal(importSurface.platforms, "Import Tradovate, NinjaTrader Web, TradeSea or TradingView Replay reports.");
   assert.equal(importSurface.dropTitle, "Drop CSV or XLSX files here");
   assert.equal(importSurface.dropCopy, "or click to choose files");
   assert.equal(importSurface.filePickerCount, 1);

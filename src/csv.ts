@@ -98,6 +98,16 @@ export function parseCsv(text: string, canonicalHeaders: readonly string[] = [])
   return rows;
 }
 
+/**
+ * The column aliases every broker report is read with.
+ *
+ * A platform that writes an existing report under its own brand needs no entry
+ * here and no adapter: NinjaTrader Web's Orders export is this same report with
+ * `Venue`, `Notional Value` and `Currency` appended, so it lands on these
+ * aliases unchanged. A second parser would only become a dialect to keep in
+ * step with this one — verified against a real export, fills and cancelled
+ * bracket tickets alike.
+ */
 const EXEC_KEYS = {
   timestamp: ["Fill Time", "fill time", "FillTime", "Timestamp", "timestamp", "Date/Time", "date/time", "Create Time", "create time", "Time"],
   account: ["Account", "account", "Account/AccountId", "Account ID", "_accountId", "AccountName", "Account Name"],
