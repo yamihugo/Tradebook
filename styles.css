@@ -6162,65 +6162,18 @@ textarea.tj-anno-textinput {
 .tj-tl-activechip-x:hover { color: var(--text-normal); }
 .tj-tl-activeclear:hover { color: var(--text-normal); }
 
-/* Privacy mode — blur money, reveal on hover */
-.tj-privacy :is(
-    .tj-metric-value,
-    .tj-eq-value,
-    .tj-score-big,
-    .tj-kpi-value,
-    .tj-acc-eqval,
-    .tj-acc-mvalue,
-    .tj-acct-chart-val,
-    .tj-bd-row-val,
-    .tj-costs-value,
-    .tj-costs-row-value,
-    .tj-costs-sub,
-    .tj-costs-delta,
-    .tj-dd-value,
-    .tj-eq-card-val,
-    .tj-eq-tip-value,
-    .tj-gauge-value,
-    .tj-ha-hero-bal,
-    .tj-ha-row-bal,
-    .tj-import-balance,
-    .tj-import-net,
-    .tj-payout-summary-value,
-    .tj-pcal-val,
-    .tj-pcal-wkpnl,
-    .tj-tilt-impact-net,
-    .tj-rv-impact-net
-  ) {
-  filter: blur(7px);
-  transition: filter 140ms ease;
+/* Privacy mode — a hidden figure is a mask, never a blur.
+   The value is replaced where it is built (src/lib/privacy.ts), so there is
+   nothing here to un-blur: no filter, no reveal on hover, no second copy for a
+   screen reader or the clipboard. The class only keeps the mask's alignment and
+   colour on the same tokens as the rest of the row. */
+.tj-money {
+  font-variant-numeric: tabular-nums;
 }
-.tj-privacy :is(
-    .tj-metric-value,
-    .tj-eq-value,
-    .tj-score-big,
-    .tj-kpi-value,
-    .tj-acc-eqval,
-    .tj-acc-mvalue,
-    .tj-acct-chart-val,
-    .tj-bd-row-val,
-    .tj-costs-value,
-    .tj-costs-row-value,
-    .tj-costs-sub,
-    .tj-costs-delta,
-    .tj-dd-value,
-    .tj-eq-card-val,
-    .tj-eq-tip-value,
-    .tj-gauge-value,
-    .tj-ha-hero-bal,
-    .tj-ha-row-bal,
-    .tj-import-balance,
-    .tj-import-net,
-    .tj-payout-summary-value,
-    .tj-pcal-val,
-    .tj-pcal-wkpnl,
-    .tj-tilt-impact-net,
-    .tj-rv-impact-net
-  ):hover {
-  filter: blur(0);
+.tj-privacy .tj-money {
+  /* Neutral on purpose: a green or red mask would still say whether the trade
+     won. --text-normal is the theme's body ink, legible in both themes. */
+  color: var(--text-normal);
 }
 
 /* ==========================================================================

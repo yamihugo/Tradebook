@@ -30,6 +30,7 @@ import { legBaseKey } from "./copy";
 import { netPnl } from "./fees";
 import { holdMinutesOf, tradeDayInZone, tradeEntryTimeInZone } from "./instant";
 import { resolveFirstTradeScreenshot } from "./tradeScreenshotResolver";
+import { privacyOn, showFigure } from "./privacy";
 
 /** The Journal Timezone a row is read in. Empty means "as recorded". */
 const zoneOf = (plugin?: TradebookPlugin): string => plugin?.settings?.timeZone ?? "";
@@ -327,6 +328,7 @@ export const TRADE_COLUMNS: TradeColumn[] = [
       const multi = set.isMulti;
       const open = multi && ctx.expanded.has(t.id);
       const partial = set.openQty > 0 && set.entryQty > 0;
+      const privacy = privacyOn(plugin.settings);
       // A scaled trade makes its own quantity the door — the number, a chevron,
       // nothing more; the word would only crowd the ledger.
       const host: HTMLElement = multi
@@ -334,18 +336,37 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         : td;
       if (partial) {
         // Half the position is still on: say what is left, and let the P&L carry
-        // its own asterisk further along the row.
+        // its own asterisk further along the row. Size is a figure too, so each
+        // half goes through the same mask as money.
         const span = host.createSpan({ cls: "tj-tbl-qty-partial" });
-        span.createSpan({ text: String(set.exitQty) });
-        span.createSpan({ cls: "tj-tbl-qty-total", text: `/${set.entryQty}` });
+        showFigure(span.createSpan(), plugin.settings, String(set.exitQty), {
+          label: `${set.exitQty} closed`,
+        });
+        const total = span.createSpan({ cls: "tj-tbl-qty-total" });
+        total.createSpan({ text: "/" });
+        showFigure(total.createSpan(), plugin.settings, String(set.entryQty), {
+          label: `${set.entryQty} total`,
+        });
         if (!multi) {
-          attachTip(span, {
-            title: `${set.exitQty} of ${set.entryQty} closed`,
-            sub: "The part still open counts nowhere until it is closed.",
-          });
+          attachTip(
+            span,
+            privacy
+              ? { title: "Partially closed", sub: "The sizes are hidden while privacy mode is on." }
+              : {
+                  title: `${set.exitQty} of ${set.entryQty} closed`,
+                  sub: "The part still open counts nowhere until it is closed.",
+                }
+          );
         }
+      } else if (Number.isFinite(t.quantity) && t.quantity > 0) {
+        // The cell itself can carry the accessible name; a button that also owns
+        // a tip must not (Obsidian would draw a second tooltip over ours).
+        showFigure(host, plugin.settings, String(t.quantity), {
+          aria: !multi,
+          label: `${t.quantity} contracts`,
+        });
       } else {
-        host.setText(Number.isFinite(t.quantity) && t.quantity > 0 ? String(t.quantity) : "—");
+        host.setText("—");
       }
       if (!multi) return;
       if (open) host.addClass("is-open");
@@ -355,7 +376,11 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         title: `${set.fills.length} executions`,
         sub: [
           `${set.entries.length} in · ${set.exits.length} out`,
-          partial ? `${set.exitQty} of ${set.entryQty} closed` : "",
+          partial
+            ? privacy
+              ? "Part of the position is still open."
+              : `${set.exitQty} of ${set.entryQty} closed`
+            : "",
         ]
           .filter(Boolean)
           .join(" · "),
@@ -372,10 +397,13 @@ export const TRADE_COLUMNS: TradeColumn[] = [
     align: "right",
     sortValue: (t) => (Number.isFinite(t.pnlPoints) ? t.pnlPoints : null),
     firstDir: "desc",
-    render: (td, t) => {
+    render: (td, t, plugin) => {
       const pts = t.pnlPoints;
       if (!Number.isFinite(pts)) { td.setText("—"); return; }
-      td.setText(`${pts >= 0 ? "+" : ""}${pts.toFixed(2)} pts/contract`);
+      showFigure(td, plugin.settings, `${pts >= 0 ? "+" : ""}${pts.toFixed(2)} pts/contract`, {
+        aria: true,
+        label: `${pts >= 0 ? "+" : ""}${pts.toFixed(2)} points per contract`,
+      });
     },
   },
   {
@@ -384,13 +412,20 @@ export const TRADE_COLUMNS: TradeColumn[] = [
     align: "left",
     sortValue: (t) => (Number.isFinite(t.entryPrice) ? t.entryPrice : null),
     firstDir: "asc",
-    render: (td, t) => {
+    render: (td, t, plugin) => {
       // Kept tight on purpose: two prices side by side read as one movement, and
       // spreading them across the column made them look like two numbers.
       const pair = td.createSpan({ cls: "tj-tbl-pair" });
-      pair.createSpan({ text: fmtPrice(t.entryPrice) });
+      const price = (host: HTMLElement, value: number | undefined): void => {
+        const text = fmtPrice(value);
+        // A dash is "not recorded", not a hidden figure: masking it would turn a
+        // missing price into a deliberate secret.
+        if (text === "\u2014") { host.setText(text); return; }
+        showFigure(host, plugin.settings, text, { label: `Price ${text}` });
+      };
+      price(pair.createSpan(), t.entryPrice);
       pair.createSpan({ cls: "tj-tbl-arrow", text: "→" });
-      pair.createSpan({ text: fmtPrice(t.exitPrice) });
+      price(pair.createSpan(), t.exitPrice);
     },
   },
   {
@@ -410,23 +445,21 @@ export const TRADE_COLUMNS: TradeColumn[] = [
     align: "right",
     sortValue: (t) => tradeR(t) ?? tradeRShown(t)?.value ?? null,
     firstDir: "desc",
-    render: (td, t) => {
+    render: (td, t, plugin) => {
       const r = tradeR(t);
-      if (r !== null) {
-        td.addClass(r >= 0 ? "tj-pos" : "tj-neg");
-        td.setText(`${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
-        return;
-      }
-      // The stop came from the risk rule: the ratio is real, its denominator is a
-      // rule rather than a decision on this trade. Show it, marked — the averages
-      // still count only recorded stops.
-      const shown = tradeRShown(t);
-      if (!shown) {
+      const shown = r === null ? tradeRShown(t) : null;
+      const value = r ?? shown?.value;
+      if (value === null || value === undefined) {
         td.setText("—");
         return;
       }
-      td.addClass(shown.value >= 0 ? "tj-pos" : "tj-neg");
-      td.setText(`${shown.value >= 0 ? "+" : ""}${shown.value.toFixed(2)}R`);
+      const fig = showFigure(td, plugin.settings, `${value >= 0 ? "+" : ""}${value.toFixed(2)}R`, {
+        aria: true,
+        label: `R multiple ${value >= 0 ? "+" : ""}${value.toFixed(2)}R`,
+      });
+      // A tone is a sign, and a sign is part of the value: the mask must not be
+      // green or red while privacy is on.
+      if (!fig.hidden) td.addClass(value >= 0 ? "tj-pos" : "tj-neg");
     },
   },
   {
@@ -435,7 +468,7 @@ export const TRADE_COLUMNS: TradeColumn[] = [
     align: "right",
     sortValue: (t) => (Number.isFinite(t.pnl) ? t.pnl : null),
     firstDir: "desc",
-    render: (td, t, _plugin, ctx) => {
+    render: (td, t, plugin, ctx) => {
       // Money is the trade's own gross, once. A trade mirrored into a copier is
       // still one decision on this ledger; the copier's account carries its own
       // leg. The day total adds up because every decision appears exactly once.
@@ -448,16 +481,20 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         td.setText("—");
         return;
       }
-      td.addClass(toneClass(money));
-      // Flat money keeps the column's shape — cents, like every other row —
-      // and no colour, so it still reads as neither a win nor a loss.
-      td.setText(money === 0 ? fmtMoney2(0) : fmtMoney(money));
+      const text = money === 0 ? fmtMoney2(0) : fmtMoney(money);
+      const fig = showFigure(td, plugin.settings, text, { aria: true, label: `Gross P&L ${text}` });
+      // Flat money keeps the column's shape — cents, like every other row — and
+      // no colour, so it still reads as neither a win nor a loss. While privacy
+      // is on there is no colour at all: the sign is part of the figure.
+      if (!fig.hidden) td.addClass(toneClass(money));
       const set = fillSet(t);
       if (set.openQty > 0) {
         const star = td.createSpan({ cls: "tj-tbl-pnl-partial", text: "*" });
         attachTip(star, {
           title: "Realised so far",
-          sub: `${set.openQty} of ${set.entryQty} contracts are still open — they count when they close.`,
+          sub: privacyOn(plugin.settings)
+            ? "Part of the position is still open — it counts when it closes."
+            : `${set.openQty} of ${set.entryQty} contracts are still open — they count when they close.`,
         });
       }
     },
@@ -469,7 +506,7 @@ export const TRADE_COLUMNS: TradeColumn[] = [
     align: "right",
     sortValue: (t) => (Number.isFinite(t.pnl) ? netPnl(t) : null),
     firstDir: "desc",
-    render: (td, t, _plugin, ctx) => {
+    render: (td, t, plugin, ctx) => {
       // Net of costs, for the row's one trade — the base note's own result.
       // A copy's net belongs to the copy's account, not on this row.
       const money = ctx.row ? netPnl(ctx.row.rep) : netPnl(t);
@@ -478,8 +515,9 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         td.setText("—");
         return;
       }
-      td.addClass(toneClass(money));
-      td.setText(money === 0 ? fmtMoney2(0) : fmtMoney(money));
+      const text = money === 0 ? fmtMoney2(0) : fmtMoney(money);
+      const fig = showFigure(td, plugin.settings, text, { aria: true, label: `Net ${text}` });
+      if (!fig.hidden) td.addClass(toneClass(money));
     },
   },
   {
@@ -835,11 +873,14 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
           cell.createSpan({ cls: "tj-tbl-fill-side", text: f.side });
           break;
         case "qty":
-          cell.setText(String(f.qty));
+          showFigure(cell, plugin.settings, String(f.qty), { aria: true, label: `${f.qty} contracts` });
           break;
-        case "entryexit":
-          cell.setText(fmtPrice(f.price));
+        case "entryexit": {
+          const text = fmtPrice(f.price);
+          if (text === "\u2014") cell.setText(text);
+          else showFigure(cell, plugin.settings, text, { aria: true, label: `Price ${text}` });
           break;
+        }
         case "hold":
           cell.setText(set.entries.includes(f) ? "—" : holdFmt(set.firstEntryTime, f.time, t.timeUnresolved));
           break;
@@ -849,8 +890,11 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
             break;
           }
           const r = (f.pnl as number) / (riskPerContract * f.qty);
-          cell.addClass(toneClass(f.pnl));
-          cell.setText(`${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
+          const fig = showFigure(cell, plugin.settings, `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`, {
+            aria: true,
+            label: `R multiple ${r >= 0 ? "+" : ""}${r.toFixed(2)}R`,
+          });
+          if (!fig.hidden) cell.addClass(toneClass(f.pnl));
           break;
         }
         case "pnl":
@@ -859,8 +903,11 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
             break;
           }
           cell.addClass("tj-tbl-pnl");
-          cell.addClass(toneClass(f.pnl));
-          cell.setText(f.pnl === 0 ? fmtMoney2(0) : fmtMoney(f.pnl as number));
+          {
+            const text = f.pnl === 0 ? fmtMoney2(0) : fmtMoney(f.pnl as number);
+            const fig = showFigure(cell, plugin.settings, text, { aria: true, label: `P&L ${text}` });
+            if (!fig.hidden) cell.addClass(toneClass(f.pnl));
+          }
           break;
         case "setup": {
           // A break-even close reads as "BE"; the rest are TP1, TP2 … in order.
@@ -888,8 +935,14 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
       l.createSpan({ cls: "tj-tbl-copykind", text: kind });
       l.createSpan({ cls: "tj-tbl-copyname", text: name });
       if (Number.isFinite(ratio)) {
-        const chip = l.createSpan({ cls: "tj-tbl-copyratio", text: `×${ratio}` });
-        attachTip(chip, { title: `Ratio \u00d7${ratio}`, sub: "Contracts copied per leader contract." });
+        const chip = l.createSpan({ cls: "tj-tbl-copyratio" });
+        showFigure(chip, plugin.settings, `×${ratio}`, { label: `Ratio ×${ratio}` });
+        attachTip(
+          chip,
+          privacyOn(plugin.settings)
+            ? { title: "Copy ratio", sub: "The ratio is hidden while privacy mode is on." }
+            : { title: `Ratio \u00d7${ratio}`, sub: "Contracts copied per leader contract." }
+        );
       }
     };
     line("Original", plugin.displayAccount(tradeRow.rep.account) || tradeRow.rep.account || "—");
@@ -1079,13 +1132,22 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
           text: `${group.rows.length} trade${group.rows.length === 1 ? "" : "s"}`,
         });
         const net = dayNet(group.rows);
-        const netSpan = mid.createSpan({
-          cls: "tj-tbl-daynet " + (Number.isFinite(net) ? (net > 0 ? "tj-pos" : net < 0 ? "tj-neg" : "") : ""),
-          text: Number.isFinite(net) ? fmtMoney(net) : "—",
-        });
+        const netSpan = mid.createSpan({ cls: "tj-tbl-daynet" });
+        if (Number.isFinite(net)) {
+          const fig = showFigure(netSpan, plugin.settings, fmtMoney(net), {
+            aria: true,
+            label: "Day Net P&L",
+            hiddenLabel: "Day Net P&L — hidden",
+          });
+          // The day figure is a result: its tone is part of the number, so the
+          // mask keeps no colour at all.
+          if (!fig.hidden) netSpan.addClass(net > 0 ? "tj-pos" : net < 0 ? "tj-neg" : "");
+        } else {
+          netSpan.setText("—");
+          netSpan.setAttr("aria-label", "Day Net P&L");
+        }
         // Say which basis the day figure is, so it reads as the same number
         // Home's calendar shows and never as the row's Gross column.
-        netSpan.setAttr("aria-label", "Day Net P&L");
         attachTip(netSpan, {
           title: "Day Net P&L",
           sub: "Net of recorded costs, one decision basis.",
@@ -1141,7 +1203,10 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
           const cell = row.createEl("td", { cls: "tj-tbl-rail" });
           const pnlKnown = Number.isFinite(t.pnl);
           const dot = cell.createEl("i", { cls: pnlKnown && t.pnl < 0 ? "loss" : "" });
-          const facts = [tradeEntryTimeInZone(t, zoneOf(plugin)).trim() || "no time", pnlKnown ? fmtMoney(t.pnl) : "P&L unavailable"];
+          const facts = [
+            tradeEntryTimeInZone(t, zoneOf(plugin)).trim() || "no time",
+            pnlKnown ? (privacyOn(plugin.settings) ? "P&L hidden" : fmtMoney(t.pnl)) : "P&L unavailable",
+          ];
           if (i === 0) facts.push("First of the session");
           if (i === group.rows.length - 1) facts.push("Last of the session");
           attachTip(dot, { title: facts[0], sub: facts.slice(1).join(" · ") });

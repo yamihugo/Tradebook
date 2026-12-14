@@ -11,6 +11,7 @@ import { legBaseKey } from "../lib/copy";
 import { confirmAction } from "../lib/confirm";
 import { setTradeMistakeTags, updateTradeExecutions, updateTradeArrayFields, updateTradeFields, updateTradeScreenshots, setTradeStrategy } from "../storage";
 import { normalizeTags, reviewOptions, reviewTagGroups } from "../lib/tags";
+import { privacyOn, showFigure } from "../lib/privacy";
 
 function isScreenshotEntry(entry: { file?: unknown } | null | undefined): boolean {
   return typeof entry?.file === "string" && entry.file.trim().length > 0;
@@ -574,10 +575,22 @@ export class TradeDetailView extends ItemView {
     // trade says so in the Fees row (a dash) and in the Net tooltip; the Net
     // label itself carries no qualifier, so the summary bar is the same object
     // whatever state the cost record is in.
-    const heroMetric = (label: string, value: string, tone = "") => {
+    const heroMetric = (label: string, value: string, tone = "", isFigure = false) => {
       const metric = heroMetrics.createDiv({ cls: "tj-td-hero-metric" });
       metric.createSpan({ cls: "tj-td-hero-k", text: label });
-      metric.createSpan({ cls: "tj-td-hero-v" + (tone ? " " + tone : ""), text: value });
+      const valueEl = metric.createSpan({ cls: "tj-td-hero-v" });
+      if (isFigure) {
+        // The mask is the whole value: no digits, no title, and no tone, because
+        // green or red would still say whether the trade won.
+        const fig = showFigure(valueEl, this.plugin.settings, value, {
+          label: `${label}: ${value}`,
+          hiddenLabel: `${label} — hidden while privacy mode is on`,
+        });
+        if (!fig.hidden && tone) valueEl.addClass(tone);
+      } else {
+        valueEl.setText(value);
+        if (tone) valueEl.addClass(tone);
+      }
       return metric;
     };
     // Deliberate, and pinned by tests/trade-review-metrics.test.mjs: the hero shows
@@ -600,14 +613,17 @@ export class TradeDetailView extends ItemView {
       "Net P&L",
       hasHeroNet ? fmtMoney2(heroNet) : "—",
       hasHeroNet ? (heroNet >= 0 ? "pos" : "neg") : "",
+      hasHeroNet,
     );
     attachTip(netMetric, {
       title: "Net P&L",
-      sub: !hasHeroNet
-        ? "P&L is unavailable from the recorded actuals; no estimate was substituted."
-        : !hasRecordedCosts(t)
-          ? "No costs are recorded for this trade."
-          : `After recorded costs. Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}; recorded costs ${fmtMoneyAbs(heroCosts)}. Payouts and deposits are not trading results.`,
+      sub: privacyOn(this.plugin.settings)
+        ? "Hidden while privacy mode is on."
+        : !hasHeroNet
+          ? "P&L is unavailable from the recorded actuals; no estimate was substituted."
+          : !hasRecordedCosts(t)
+            ? "No costs are recorded for this trade."
+            : `After recorded costs. Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}; recorded costs ${fmtMoneyAbs(heroCosts)}. Payouts and deposits are not trading results.`,
     });
     if (!hasHeroNet) {
       heroMetrics.createDiv({
@@ -619,6 +635,7 @@ export class TradeDetailView extends ItemView {
       "Max points",
       heroPtsStr,
       Number.isFinite(heroPts) ? (heroPts >= 0 ? "pos" : "neg") : "",
+      Number.isFinite(heroPts),
     );
     pointsMetric.addClass("tj-td-hero-points");
     heroMetric("Hold Time", holdFmtOf(t));
@@ -678,12 +695,30 @@ export class TradeDetailView extends ItemView {
       label: string,
       currentValue: string,
       onSave: (newVal: string) => Promise<void>,
-      opts?: { numeric?: boolean; tip?: string }
+      opts?: { numeric?: boolean; tip?: string; figure?: boolean }
     ) => {
       const r = host.createDiv({ cls: "tj-td-flip-row" });
       r.dataset.execLabel = label;
       r.createSpan({ cls: "tj-td-flip-key", text: label });
-      const valSpan = r.createSpan({ cls: "tj-td-flip-val", text: currentValue });
+      const valSpan = r.createSpan({ cls: "tj-td-flip-val" });
+      // A masked figure is not an editor: clicking it must not put the value in
+      // an input, and its tip must not repeat the number.
+      let masked = false;
+      if (opts?.figure) {
+        masked = showFigure(valSpan, this.plugin.settings, currentValue, {
+          label: `${label}: ${currentValue}`,
+          hiddenLabel: `${label} — hidden while privacy mode is on`,
+        }).hidden;
+      } else {
+        valSpan.setText(currentValue);
+      }
+      if (masked) {
+        attachTip(valSpan, {
+          title: "Hidden while privacy mode is on",
+          sub: `Turn privacy mode off to change ${label.toLowerCase()}.`,
+        });
+        return valSpan;
+      }
       valSpan.setCssStyles({ cursor: "pointer" });
       attachTip(
         valSpan,
@@ -722,11 +757,18 @@ export class TradeDetailView extends ItemView {
     };
 
     // Static (computed) row — not editable
-    const row = (host: HTMLElement, label: string, value: string, tone = "") => {
+    const row = (host: HTMLElement, label: string, value: string, tone = "", isFigure = false) => {
       const r = host.createDiv({ cls: "tj-td-flip-row" });
       r.dataset.execLabel = label;
       r.createSpan({ cls: "tj-td-flip-key", text: label });
-      r.createSpan({ cls: "tj-td-flip-val" + (tone ? " " + tone : ""), text: value });
+      const val = r.createSpan({ cls: "tj-td-flip-val" });
+      if (isFigure) {
+        const fig = showFigure(val, this.plugin.settings, value, { label: `${label}: ${value}` });
+        if (!fig.hidden && tone) val.addClass(tone);
+      } else {
+        val.setText(value);
+        if (tone) val.addClass(tone);
+      }
       return r;
     };
 
@@ -748,44 +790,71 @@ export class TradeDetailView extends ItemView {
     eeRow.dataset.execLabel = "Entry → Exit";
     eeRow.createSpan({ cls: "tj-td-flip-key", text: "Entry → Exit" });
     const eeVal = eeRow.createSpan({ cls: "tj-td-flip-val tj-td-top-prices" });
-    const entryButton = eeVal.createEl("button", { cls: "tj-td-ee-part tj-td-top-price", text: t.entryPrice ? fmtPrice(t.entryPrice) : "—", attr: { type: "button", "aria-label": "Edit entry price" } });
+    // A price is a figure like any other, and while privacy is on the control
+    // is not a door: clicking it must not open an editor holding the value.
+    const priceButton = (value: number | undefined, control: string) => {
+      const button = eeVal.createEl("button", { cls: "tj-td-ee-part tj-td-top-price", attr: { type: "button" } });
+      const text = value ? fmtPrice(value) : "—";
+      if (text === "—") {
+        button.setText(text);
+        button.setAttr("aria-label", control);
+        return { button, hidden: false };
+      }
+      const fig = showFigure(button, this.plugin.settings, text, {
+        label: control,
+        hiddenLabel: `${control} — hidden while privacy mode is on`,
+      });
+      button.setAttr("aria-label", fig.label);
+      return { button, hidden: fig.hidden };
+    };
+    const entry = priceButton(t.entryPrice, "Edit entry price");
+    const entryButton = entry.button;
     eeVal.createSpan({ cls: "tj-td-ee-arrow", text: " → " });
     const entrySideForEdit = t.direction === "long" ? "buy" : "sell";
     const exitExists = fillSet(t).fills.some((fill) => fill.side !== entrySideForEdit);
-    const exitButton = eeVal.createEl("button", { cls: "tj-td-ee-part tj-td-top-price", text: t.exitPrice ? fmtPrice(t.exitPrice) : "—", attr: { type: "button", "aria-label": "Edit exit price" } });
+    const exit = priceButton(t.exitPrice, "Edit exit price");
+    const exitButton = exit.button;
     const topEditable = !t.isCopiedTrade && t.dataSource !== "reconstructed" && !t.supersededBy;
-    entryButton.disabled = !topEditable || fillSet(t).entries.length === 0;
-    exitButton.disabled = !topEditable || !exitExists;
-    entryButton.addEventListener("click", () => this.mountTopPriceEditor(entryButton, t, entrySideForEdit));
-    exitButton.addEventListener("click", () => this.mountTopPriceEditor(exitButton, t, entrySideForEdit === "buy" ? "sell" : "buy"));
+    entryButton.disabled = entry.hidden || !topEditable || fillSet(t).entries.length === 0;
+    exitButton.disabled = exit.hidden || !topEditable || !exitExists;
+    if (!entry.hidden) entryButton.addEventListener("click", () => this.mountTopPriceEditor(entryButton, t, entrySideForEdit));
+    if (!exit.hidden) {
+      exitButton.addEventListener("click", () => this.mountTopPriceEditor(exitButton, t, entrySideForEdit === "buy" ? "sell" : "buy"));
+    }
 
     // ---- Gross result and R (gross P&L over the recorded risk basis) ----
     const rMultiple = Number.isFinite(t.pnl) && riskBasis !== null && riskBasis > 0 ? t.pnl / riskBasis : null;
-    const rTone = rMultiple !== null ? (rMultiple >= 0 ? "pos" : "neg") : "";
-    row(execRisk, "Gross P&L", Number.isFinite(t.pnl) ? fmtMoney2(t.pnl) : "—", Number.isFinite(t.pnl) ? (t.pnl >= 0 ? "pos" : "neg") : "");
+    row(execRisk, "Gross P&L", Number.isFinite(t.pnl) ? fmtMoney2(t.pnl) : "—", Number.isFinite(t.pnl) ? (t.pnl >= 0 ? "pos" : "neg") : "", Number.isFinite(t.pnl));
     const maxR = maxExitR(t, riskBasis);
     const rRow = execRisk.createDiv({ cls: "tj-td-flip-row tj-td-r-pair" });
     rRow.dataset.execLabel = "R";
     rRow.createSpan({ cls: "tj-td-flip-key", text: "R (AVG) | R (MAX)" });
     const rValues = rRow.createSpan({ cls: "tj-td-flip-val tj-td-r-values" });
-    rValues.createSpan({
-      cls: "tj-td-flip-val" + (rTone ? " " + rTone : "") + (rMultiple !== null ? " is-hero" : ""),
-      attr: { "data-r-kind": "avg" },
-      text: rMultiple !== null ? `${rMultiple >= 0 ? "+" : ""}${rMultiple.toFixed(2)}R` : "—",
-    });
+    const rValue = (value: number | null, kind: "avg" | "max"): void => {
+      const span = rValues.createSpan({
+        cls: "tj-td-flip-val" + (value !== null ? " is-hero" : ""),
+        attr: { "data-r-kind": kind },
+      });
+      if (value === null) {
+        span.setText("—");
+        return;
+      }
+      const text = `${value >= 0 ? "+" : ""}${value.toFixed(2)}R`;
+      const fig = showFigure(span, this.plugin.settings, text, {
+        label: kind === "avg" ? `Average R ${text}` : `Maximum R ${text}`,
+      });
+      if (!fig.hidden) span.addClass(value >= 0 ? "pos" : "neg");
+    };
+    rValue(rMultiple, "avg");
     rValues.createSpan({ text: " | ", attr: { "aria-hidden": "true" } });
-    rValues.createSpan({
-      cls: "tj-td-flip-val" + (maxR !== null ? maxR >= 0 ? " pos is-hero" : " neg is-hero" : ""),
-      attr: { "data-r-kind": "max" },
-      text: maxR !== null ? `${maxR >= 0 ? "+" : ""}${maxR.toFixed(2)}R` : "—",
-    });
+    rValue(maxR, "max");
     attachTip(rRow, { title: "R (AVG) | R (MAX)", sub: "AVG: realized gross result / initial risk. MAX: furthest executed exit / initial risk distance." });
 
     execRisk.createDiv({ cls: "tj-td-exec-subseparator" });
 
     // ---- Contracts (derived) ----
     const contractsVal = String(t.quantity ?? 1);
-    row(execFacts, "Contracts", contractsVal);
+    row(execFacts, "Contracts", contractsVal, "", true);
 
     // The initial stop defines the original risk denominator. A later recorded
     // stop is shown separately and never rewrites that history.
@@ -800,7 +869,7 @@ export class TradeDetailView extends ItemView {
         await this.saveFields({ stop_loss: String(price), stop_source: "manual" });
         this.render();
       }
-    }, { numeric: true });
+    }, { numeric: true, figure: Boolean(t.stopLoss) });
     editableRow(execRisk, "Risk", riskDollar !== null && riskDollar > 0 ? `$${riskDollar.toFixed(2)}` : "—", async (raw) => {
       const dollars = parseFloat(raw.replace(/[$,]/g, ""));
       const spec = knownFuturesSpec(t.symbol || "");
@@ -814,7 +883,7 @@ export class TradeDetailView extends ItemView {
       this.trade!.stopSource = "manual";
       await this.saveFields({ stop_loss: String(stop), stop_source: "manual" });
       this.render();
-    }, { numeric: true });
+    }, { numeric: true, figure: riskDollar !== null && riskDollar > 0 });
 
     const sessKey = sessionOf(t, zone);
     const sessRow = execExtra.createDiv({ cls: "tj-td-flip-row tj-td-flip-row-strat" });
@@ -861,7 +930,18 @@ export class TradeDetailView extends ItemView {
     // and the allocated share — which the correction really did put on this
     // trade — stays on the row instead of disappearing behind the dash.
     const costsRecorded = hasRecordedCosts(t);
-    const feesSpan = editableRow(execExtra, "Fees", costsRecorded ? `$${realFees.toFixed(2)}` : "—", async (raw) => {
+    // The allocation is a real figure on this trade, so the dash alone would
+    // hide it. It stays labelled as the correction's share, never as a platform
+    // number, and never folded into a zero the note does not state. Privacy mode
+    // masks the whole row, share included.
+    const feesText = fees.allocated !== 0
+      ? costsRecorded
+        ? `$${fees.total.toFixed(2)} · $${fees.allocated.toFixed(2)} corrected`
+        : `— · $${fees.allocated.toFixed(2)} corrected`
+      : costsRecorded
+        ? `$${realFees.toFixed(2)}`
+        : "—";
+    editableRow(execExtra, "Fees", feesText, async (raw) => {
       const val = parseFloat(raw.replace(/[$]/g, ""));
       if (Number.isFinite(val)) {
         // Fees and commission are one bill, and the row takes one number. If the
@@ -883,8 +963,10 @@ export class TradeDetailView extends ItemView {
       }
     }, {
       numeric: true,
-      tip:
-        costsRecorded
+      figure: feesText !== "—",
+      tip: privacyOn(this.plugin.settings)
+        ? "Hidden while privacy mode is on."
+        : costsRecorded
           ? fees.allocated !== 0
             ? `$${fees.real.toFixed(2)} the platform reported, plus $${fees.allocated.toFixed(2)} this trade's share of the account's balance correction. Editing sets the platform total; a recorded commission is kept.`
             : undefined
@@ -892,16 +974,6 @@ export class TradeDetailView extends ItemView {
             ? `No cost is recorded for this trade. $${fees.allocated.toFixed(2)} is this trade's share of the account's balance correction. Editing sets the platform total.`
             : "No cost is recorded for this trade. Editing sets the platform total.",
     });
-    if (fees.allocated !== 0) {
-      // The allocation is a real figure on this trade, so the dash alone would
-      // hide it. It stays labelled as the correction's share, never as a
-      // platform number, and never folded into a zero the note does not state.
-      feesSpan.setText(
-        costsRecorded
-          ? `$${fees.total.toFixed(2)} · $${fees.allocated.toFixed(2)} corrected`
-          : `— · $${fees.allocated.toFixed(2)} corrected`
-      );
-    }
 
     // ---- Order Type / Max position / Fill count (every row visible) ----
     const otRow = execExtra.createDiv({ cls: "tj-td-flip-row tj-td-flip-row-strat tj-td-order-type-row tj-td-source-detail" });
