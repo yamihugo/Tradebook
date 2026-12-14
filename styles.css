@@ -14095,6 +14095,20 @@ input.tj-print-group-name-input:focus { outline: none; border-color: var(--inter
   margin-inline-start: auto;
   white-space: nowrap;
 }
+/* R is always the same shape — sign, two decimals, "R" — so give each value the
+   width of six characters in *both* states. The four-bullet mask is much
+   narrower than "+2.50R", and this pair is allowed to wrap: sized to its text,
+   the masked pair fits on one line where the real one takes two, the shared
+   CSS-grid band makes the Stop row shrink with it, and the whole Execution &
+   Risk card jumps a line when privacy is toggled. Reserving the same width on
+   both sides keeps the wrap decision — and therefore the card height — fixed.
+   `ch` is the digit advance, so the reservation follows the font and the
+   theme's font size instead of a pixel value. */
+.tj-td-r-values .tj-td-flip-val {
+  display: inline-block;
+  width: 6ch;
+  text-align: right;
+}
 .tj-td-exec-grid .tj-td-exec-wide {
   grid-column: 1 / -1;
   order: 1;
