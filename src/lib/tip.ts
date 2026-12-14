@@ -5,6 +5,7 @@
  * by a widget's overflow), and a global guard removes it the moment the pointer
  * leaves an anchor — so a tip can never get "stuck" on screen.
  */
+import { maskMoneyIn } from "./privacy";
 
 let active: HTMLElement | null = null;
 let activeAnchor: Element | null = null;
@@ -107,11 +108,22 @@ export interface TipParts {
   sub?: string;
 }
 
+/**
+ * A tip is mounted on <body>, outside the view root, so it cannot inherit the
+ * privacy class. The view that owns the anchor is the truth: if any open view
+ * is in privacy mode, only dollars are replaced — points, R, counts and dates
+ * in the same card stay readable.
+ */
+function privateTipText(text: string | undefined): string | undefined {
+  if (!text) return text;
+  return document.querySelector(".tj-privacy") ? maskMoneyIn(text) : text;
+}
+
 /** Refresh only the currently displayed card belonging to this anchor. */
 export function refreshTipDescription(anchor: Element, description: string): void {
   if (activeAnchor !== anchor) return;
   const sub = active?.querySelector(".tj-tip-sub");
-  if (sub) sub.textContent = description;
+  if (sub) sub.textContent = privateTipText(description) ?? "";
 }
 
 export function showTip(parts: TipParts, extraCls = ""): void {
@@ -122,9 +134,9 @@ export function showTip(parts: TipParts, extraCls = ""): void {
   active = tip;
   tip.addEventListener("mouseenter", cancelDismiss);
   tip.addEventListener("mouseleave", leaveTip);
-  if (parts.title) tip.createDiv({ cls: "tj-tip-title", text: parts.title });
-  if (parts.value) tip.createDiv({ cls: `tj-tip-value ${parts.tone ?? ""}`.trim(), text: parts.value });
-  if (parts.sub) tip.createDiv({ cls: "tj-tip-sub", text: parts.sub });
+  if (parts.title) tip.createDiv({ cls: "tj-tip-title", text: privateTipText(parts.title) });
+  if (parts.value) tip.createDiv({ cls: `tj-tip-value ${parts.tone ?? ""}`.trim(), text: privateTipText(parts.value) });
+  if (parts.sub) tip.createDiv({ cls: "tj-tip-sub", text: privateTipText(parts.sub) });
 }
 
 export function moveTip(e: MouseEvent): void {

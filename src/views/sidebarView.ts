@@ -2,6 +2,7 @@ import { ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
 import type TradebookPlugin from "../main";
 import { PropAccount, Trade } from "../types";
 import { fmtMoney2, fmtMoneyCompact, fmtPrice, isFiniteNumber } from "../tz";
+import { moneyText, privacyOn } from "../lib/privacy";
 import { dateSearchTokens, formatDate } from "../lib/dates";
 import { dateInZone } from "../lib/periods";
 import { legBaseKey } from "../lib/copy";
@@ -304,7 +305,7 @@ export class TradebookSidebarView extends ItemView {
           icon: "wallet",
           group: "PINNED",
           optional: true,
-          count: fmtMoneyCompact(acc.size),
+          count: moneyText(settings, fmtMoneyCompact(acc.size)),
           run: () => void this.plugin.openAccountDashboard(undefined, acc.id),
         });
       } else if (id === "lens:today") {
@@ -779,7 +780,7 @@ export class TradebookSidebarView extends ItemView {
         ["Review", t.review || ""],
         ["Thesis", t.thesis || ""],
         ["Tags", (t.tags ?? []).join(" ")],
-        ["P&L", `${t.pnl} ${Math.abs(t.pnl)} ${money} ${money.replace(/[^0-9.]/g, "")}`],
+        ["P&L", privacyOn(this.plugin.settings) ? "" : `${t.pnl} ${Math.abs(t.pnl)} ${money} ${money.replace(/[^0-9.]/g, "")}`],
         ["Realized points/contract", Number.isFinite(t.pnlPoints) ? `${t.pnlPoints}` : "—"],
         ["Qty", `${t.quantity}`],
         ["Entry", fmtPrice(t.entryPrice)],
@@ -823,7 +824,7 @@ export class TradebookSidebarView extends ItemView {
         icon: "file-text",
         label: `${formatDate(t.date, fmtDate)}  ${t.symbol}${t.direction ? " " + t.direction.toUpperCase() : ""}${accounts.length > 1 ? "  ⇄" : ""}`,
         sub,
-        value: fmtMoney2(total),
+        value: moneyText(this.plugin.settings, fmtMoney2(total)),
         valueTone: total >= 0 ? "pos" : "neg",
         action: () => void this.plugin.openTradeDetail({ id: t.id }),
         reviewed: review.complete,
@@ -860,7 +861,7 @@ export class TradebookSidebarView extends ItemView {
         icon: "flask-conical",
         label: name,
         sub: `${g.count} trades`,
-        value: fmtMoney2(g.net),
+        value: moneyText(this.plugin.settings, fmtMoney2(g.net)),
         valueTone: g.net >= 0 ? "pos" : "neg",
         action: () => this.plugin.openSetups(),
       }));

@@ -269,7 +269,7 @@ export interface TradebookSettings {
     pinned?: string[];
     order?: string[];
   };
-  /** Blur monetary values for screenshots/streams. */
+  /** Hide dollar amounts for screenshots/streams; points, R and sizes stay visible. */
   privacyMode?: boolean;
   /** Copy trading: count copy legs into "all accounts" analytics.
    *  false (default) = money sums all legs but counts/win-rate dedupe by trade. */

@@ -44,3 +44,17 @@ test("the mask is a fixed string, not a dash or a blur", () => {
   assert.notEqual(privacy.MASK, "\u2014");
   assert.doesNotMatch(privacy.MASK, /\d/);
 });
+
+test("privacy on: only money is masked — a dash and a non-money figure stay", () => {
+  // A dash is "nothing recorded", not a hidden number.
+  const dash = privacy.figure({ privacyMode: true }, "\u2014");
+  assert.equal(dash.text, "\u2014");
+  assert.equal(dash.hidden, false);
+  // The journal's analysis detail is not money.
+  const points = privacy.figure({ privacyMode: true }, "12.50 pts");
+  assert.equal(points.text, "12.50 pts");
+  const rMultiple = privacy.figure({ privacyMode: true }, "+4.00R");
+  assert.equal(rMultiple.text, "+4.00R");
+  const contracts = privacy.figure({ privacyMode: true }, "4 contracts");
+  assert.equal(contracts.text, "4 contracts");
+});

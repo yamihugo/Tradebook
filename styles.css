@@ -6170,6 +6170,22 @@ textarea.tj-anno-textinput {
 .tj-money {
   font-variant-numeric: tabular-nums;
 }
+/* A money string is wider than the four-bullet mask. The real figure is gone
+   while the mask is painted, so `showFigure` and `showMoneyText` measure its
+   width from the font and set it as `--tj-money-px` in BOTH states: off the box
+   is exactly the number (the inline value is already that wide), on it is the
+   number's footprint. An element whose own box clips (a risk stat in a narrow
+   grid column, a fact cell that already ellipsizes) gets `0px`, so it keeps the
+   width its container gives it in both states instead of painting over the next
+   column. `--tj-money-ch` is only the fallback for hosts that cannot measure
+   (jsdom), and it is deliberately font-relative so it follows the theme. */
+.tj-money:is(span, b, strong, em, i) {
+  display: inline-block;
+  min-width: var(--tj-money-px, calc(var(--tj-money-ch, 8) * 1ch + 1ch));
+}
+.tj-money:is(div) {
+  min-width: var(--tj-money-px, calc(var(--tj-money-ch, 8) * 1ch + 1ch));
+}
 .tj-privacy .tj-money {
   /* Neutral on purpose: a green or red mask would still say whether the trade
      won. --text-normal is the theme's body ink, legible in both themes. */
@@ -14094,20 +14110,6 @@ input.tj-print-group-name-input:focus { outline: none; border-color: var(--inter
 .tj-td-r-values {
   margin-inline-start: auto;
   white-space: nowrap;
-}
-/* R is always the same shape — sign, two decimals, "R" — and the pair is
-   allowed to wrap, so each value reserves its own character count in *both*
-   privacy states (set inline in tradeDetailView, in `ch`). The four-bullet mask
-   is much narrower than "+2.50R"; sized to its text, the masked pair would fit
-   on one line where the real one takes two, the shared CSS-grid band makes the
-   Stop row shrink with it, and the whole Execution & Risk card would jump a
-   line when privacy is toggled. The inline width keeps the wrap decision — and
-   therefore the card height — fixed, and grows for a longer value instead of
-   painting over the separator. `ch` is the digit advance, so it follows the
-   font and the theme's font size instead of a pixel value. */
-.tj-td-r-values .tj-td-flip-val {
-  display: inline-block;
-  text-align: right;
 }
 .tj-td-exec-grid .tj-td-exec-wide {
   grid-column: 1 / -1;

@@ -8,6 +8,7 @@ import { formatDate, mountDateField } from "../lib/dates";
 import { activatable, bindPopover } from "../lib/a11y";
 import { attachTip } from "../lib/tip";
 import { fmtMoneyAbs } from "../tz";
+import { moneyText, showMoneyText } from "../lib/privacy";
 import { DEFAULT_COLORS, DEFAULT_LABELS, TYPE_COLOR_CHOICES, typeOrder } from "../lib/accountTypes";
 
 /** A small palette so two groups never look alike. */
@@ -394,7 +395,8 @@ class AccountsManageModal extends Modal {
       txt.createDiv({ cls: "tj-mg-leadcard-nm", text: f.name });
       // Size is context, not a headline: it stays secondary in every state, so
       // the name is what the eye reads first.
-      txt.createDiv({ cls: "tj-mg-leadcard-sub", text: fmtMoneyAbs(this.sizeOf(f)) });
+      const leadSize = txt.createDiv({ cls: "tj-mg-leadcard-sub" });
+      showMoneyText(leadSize, this.plugin.settings, fmtMoneyAbs(this.sizeOf(f)));
       attachTip(el, {
         title: on ? `${f.name} leads this group` : `Make ${f.name} the leader`,
         sub: on ? "Everything below copies it." : "The other accounts in this group copy it.",
@@ -416,10 +418,8 @@ class AccountsManageModal extends Modal {
         const row = taken.createDiv({ cls: "tj-mg-copier" });
         const body = row.createDiv({ cls: "tj-mg-copier-body" });
         body.createDiv({ cls: "tj-mg-copier-nm", text: t.name });
-        body.createDiv({
-          cls: "tj-mg-copier-sub",
-          text: `${fmtMoneyAbs(this.sizeOf(t))} · ${t.copyRole === "base" ? "leads a group" : "copier"}`,
-        });
+        const copierSub = body.createDiv({ cls: "tj-mg-copier-sub" });
+        showMoneyText(copierSub, this.plugin.settings, `${fmtMoneyAbs(this.sizeOf(t))} \u00b7 ${t.copyRole === "base" ? "leads a group" : "copier"}`);
         row
           .createEl("button", { cls: "tj-mg-act", text: "Take out", attr: { type: "button" } })
           .addEventListener("click", (ev) => void (async () => {
@@ -463,7 +463,8 @@ class AccountsManageModal extends Modal {
         row.createSpan({ cls: "tj-mg-pick" + (on ? " on" : ""), text: on ? "✓" : "" });
         const body = row.createDiv({ cls: "tj-mg-coprow-body" });
         body.createDiv({ cls: "tj-mg-coprow-nm", text: o.name });
-        body.createDiv({ cls: "tj-mg-coprow-sub", text: `${fmtMoneyAbs(this.sizeOf(o))} · copies ${leader.name}` });
+        const copySub = body.createDiv({ cls: "tj-mg-coprow-sub" });
+        showMoneyText(copySub, this.plugin.settings, `${fmtMoneyAbs(this.sizeOf(o))} \u00b7 copies ${leader.name}`);
 
         if (on) {
           const cfg = row.createDiv({ cls: "tj-mg-coprow-cfg" });
@@ -656,7 +657,8 @@ class AccountsManageModal extends Modal {
     const lrow = card.createDiv({ cls: "tj-mg-lrow" });
     lrow.createSpan({ cls: "tj-mg-badge", text: "LEADER" });
     lrow.createSpan({ cls: "tj-mg-lname", text: leader.name });
-    lrow.createSpan({ cls: "tj-mg-lsize", text: fmtMoneyAbs(this.sizeOf(leader)) });
+    const leaderSize = lrow.createSpan({ cls: "tj-mg-lsize" });
+    showMoneyText(leaderSize, this.plugin.settings, fmtMoneyAbs(this.sizeOf(leader)));
 
     // --- change the leader: kept right under the leader row, where the eye is
     if (members.length) {
@@ -672,7 +674,7 @@ class AccountsManageModal extends Modal {
           return {
             id: a.id,
             label: a.name,
-            note: taken ? `already copies ${from?.name ?? "another account"}` : `${fmtMoneyAbs(this.sizeOf(a))} · free`,
+            note: taken ? `already copies ${from?.name ?? "another account"}` : moneyText(this.plugin.settings, `${fmtMoneyAbs(this.sizeOf(a))} · free`),
             disabled: taken,
           };
         })
@@ -736,7 +738,7 @@ class AccountsManageModal extends Modal {
       const addTarget = free.find((f) => f.id === this.addPickedId);
       mountDropdown(
         add,
-        free.map((f) => ({ id: f.id, label: f.name, note: `${fmtMoneyAbs(this.sizeOf(f))} · not in a group` })),
+        free.map((f) => ({ id: f.id, label: f.name, note: moneyText(this.plugin.settings, `${fmtMoneyAbs(this.sizeOf(f))} · not in a group`) })),
         this.addPickedId,
         (id) => {
           this.addPickedId = id;

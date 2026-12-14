@@ -5,6 +5,7 @@ import { resolveAccountView } from "../lib/accountRules";
 import { firmLabel } from "../lib/firmLogos";
 import { clamp, openPluginSettings as openSettings, renderAppShell } from "../ui";
 import { attachTip } from "../lib/tip";
+import { moneyText, showFigure, showMoneyText, settleMoneyWidths } from "../lib/privacy";
 import { fmtMoney, isFiniteNumber, todayKey } from "../tz";
 import { tradeDayInZone } from "../lib/instant";
 import { renderLineChart } from "../lib/lineChart";
@@ -342,6 +343,11 @@ export class AccountsListView extends ItemView {
     // ---------------- archived ----------------
     // Optional: some journals keep past evals out of the way entirely.
     if (this.plugin.settings.accountsShowArchived !== false) this.renderArchived(main);
+
+    // The cards are filled before they are inserted into this root. Now that
+    // every figure is in the document, give the masks the figures' widths so a
+    // caller reading geometry right after render() sees final boxes.
+    settleMoneyWidths();
   }
 
   private isDemo(acc: PropAccount): boolean {
@@ -427,7 +433,10 @@ export class AccountsListView extends ItemView {
         setIcon(i, "info");
         attachTip(i, { title: label, sub: info });
       }
-      m.createDiv({ cls: `tj-acct-strip-v ${tone}`.trim(), text: value });
+      const v = m.createDiv({ cls: `tj-acct-strip-v ${tone}`.trim() });
+      // A strip cell is money or a count; only the money is masked.
+      if (/\p{Sc}/u.test(value)) showFigure(v, this.plugin.settings, value, { label });
+      else v.setText(value);
       if (sub) m.createDiv({ cls: "tj-acct-strip-sub", text: sub });
     };
 
@@ -636,7 +645,8 @@ export class AccountsListView extends ItemView {
 
     // The value lives up in the header (next to the window chip), so the plot is
     // left entirely to the curve.
-    val.createSpan({ cls: last >= 0 ? "tj-pos" : "tj-neg", text: fmtMoney(last) });
+    const headVal = val.createSpan({ cls: last >= 0 ? "tj-pos" : "tj-neg" });
+    showFigure(headVal, this.plugin.settings, fmtMoney(last), { label: "Account movement" });
     val.setCssStyles({ display: "" });
 
     const chart = card.createDiv({ cls: "tj-acct-chart" });
@@ -965,9 +975,12 @@ export class AccountsListView extends ItemView {
     const net = counted.reduce((s, a) => s + (stats.get(a.id)?.net ?? 0), 0);
     if (sec.heroId) {
       const copiers = Math.max(0, accs.length - 1);
-      return `Leader + ${copiers} copier${copiers === 1 ? "" : "s"} · Balance ${fmtMoney(total)} · Net ${fmtMoney(net)}`;
+      return moneyText(
+        this.plugin.settings,
+        `Leader + ${copiers} copier${copiers === 1 ? "" : "s"} · Balance ${fmtMoney(total)} · Net ${fmtMoney(net)}`,
+      );
     }
-    return `Balance ${fmtMoney(total)} · Net ${fmtMoney(net)}`;
+    return moneyText(this.plugin.settings, `Balance ${fmtMoney(total)} · Net ${fmtMoney(net)}`);
   }
 
   /**
@@ -1124,16 +1137,20 @@ export class AccountsListView extends ItemView {
     txt.createDiv({ cls: "tj-acct-hd-1", text: t1 });
     if (t2) txt.createDiv({ cls: "tj-acct-hd-2", text: t2 });
     const bal = head.createDiv({ cls: "tj-acct-bal" });
-    bal.createDiv({ cls: "tj-acct-bal-v", text: fmtMoney(st.value) });
+    const balV = bal.createDiv({ cls: "tj-acct-bal-v" });
+    showFigure(balV, this.plugin.settings, fmtMoney(st.value), { label: "Recorded account value" });
     // The percentage is measured against the account's own value anchor — the
     // value it was trading from — so a tracked-in-halfway account is not judged
     // against a configured size it never started at. With no boundary the anchor
     // IS the size, and this is the old figure.
     const pctOfValue = ((st.net / (st.anchor || 1)) * 100).toFixed(1);
-    bal.createDiv({
+    const balG = bal.createDiv({
       cls: "tj-acct-bal-g " + (st.net < 0 ? "tj-neg" : "tj-pos"),
-      text: `Net ${st.net ? fmtMoney(st.net) : "$0"} · ${st.net < 0 ? "" : "+"}${pctOfValue}%`,
     });
+    // Only the dollars are hidden; the signed percentage stays readable as the
+    // analysis detail it is. The mask keeps the dollar token's own width, so the
+    // line does not re-wrap when the mode is toggled.
+    showMoneyText(balG, this.plugin.settings, `Net ${st.net ? fmtMoney(st.net) : "$0"} · ${st.net < 0 ? "" : "+"}${pctOfValue}%`);
     const accountLegs = this.tradesFor(acc);
     const incomplete = unCostedLegCount(accountLegs);
     attachTip(bal, {
@@ -1196,7 +1213,8 @@ export class AccountsListView extends ItemView {
       const prog = tile.createDiv({ cls: "tj-acct-prog" + (i === 0 ? " is-first" : "") });
       const lbl = prog.createDiv({ cls: "tj-acct-prog-lbl" });
       lbl.createSpan({ text: slot.label });
-      const val = lbl.createEl("b", { text: slot.value });
+      const val = lbl.createEl("b");
+      showMoneyText(val, this.plugin.settings, slot.value);
       if (slot.tone) val.addClass(slot.tone);
       const bar = prog.createDiv({ cls: "tj-acct-prog-bar" });
       // The bar explains itself on hover: the metric name, then the numbers.
@@ -1211,7 +1229,8 @@ export class AccountsListView extends ItemView {
     for (const [label, value] of this.miniFor(acc, st)) {
       const c = mini.createDiv();
       c.createDiv({ cls: "tj-acct-mini-k", text: label });
-      c.createDiv({ cls: "tj-acct-mini-v", text: value });
+      const mv = c.createDiv({ cls: "tj-acct-mini-v" });
+      showMoneyText(mv, this.plugin.settings, value);
     }
 
     // The whole tile opens the account, from a click or from Enter/Space.
@@ -1227,7 +1246,7 @@ export class AccountsListView extends ItemView {
     // A plain name (custom or single word): describe the account underneath from the
     // firm and the type — never the legacy program label — and drop anything the title
     // already says, so the card never repeats its own name on a second line.
-    const segs = [firmLabel(acc.firmId), typeLabel(acc.type), `$${Math.round(acc.size / 1000)}K`].filter(Boolean) as string[];
+    const segs = [firmLabel(acc.firmId), typeLabel(acc.type), moneyText(this.plugin.settings, `$${Math.round(acc.size / 1000)}K`)].filter(Boolean) as string[];
     const words = new Set(first.toLowerCase().split(/[\s·]+/).filter(Boolean));
     // A segment only repeats the title when *every* word of it is already there —
     // so a two-word brand ("AMP Futures") drops out just like a single word does.

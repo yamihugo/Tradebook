@@ -328,7 +328,6 @@ export const TRADE_COLUMNS: TradeColumn[] = [
       const multi = set.isMulti;
       const open = multi && ctx.expanded.has(t.id);
       const partial = set.openQty > 0 && set.entryQty > 0;
-      const privacy = privacyOn(plugin.settings);
       // A scaled trade makes its own quantity the door — the number, a chevron,
       // nothing more; the word would only crowd the ledger.
       const host: HTMLElement = multi
@@ -336,35 +335,24 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         : td;
       if (partial) {
         // Half the position is still on: say what is left, and let the P&L carry
-        // its own asterisk further along the row. Size is a figure too, so each
-        // half goes through the same mask as money.
+        // its own asterisk further along the row. Size is a journal detail, not
+        // money, so privacy mode leaves it readable.
         const span = host.createSpan({ cls: "tj-tbl-qty-partial" });
-        showFigure(span.createSpan(), plugin.settings, String(set.exitQty), {
-          label: `${set.exitQty} closed`,
-        });
+        span.createSpan({ text: String(set.exitQty) });
         const total = span.createSpan({ cls: "tj-tbl-qty-total" });
         total.createSpan({ text: "/" });
-        showFigure(total.createSpan(), plugin.settings, String(set.entryQty), {
-          label: `${set.entryQty} total`,
-        });
+        total.createSpan({ text: String(set.entryQty) });
         if (!multi) {
-          attachTip(
-            span,
-            privacy
-              ? { title: "Partially closed", sub: "The sizes are hidden while privacy mode is on." }
-              : {
-                  title: `${set.exitQty} of ${set.entryQty} closed`,
-                  sub: "The part still open counts nowhere until it is closed.",
-                }
-          );
+          attachTip(span, {
+            title: `${set.exitQty} of ${set.entryQty} closed`,
+            sub: "The part still open counts nowhere until it is closed.",
+          });
         }
       } else if (Number.isFinite(t.quantity) && t.quantity > 0) {
         // The cell itself can carry the accessible name; a button that also owns
         // a tip must not (Obsidian would draw a second tooltip over ours).
-        showFigure(host, plugin.settings, String(t.quantity), {
-          aria: !multi,
-          label: `${t.quantity} contracts`,
-        });
+        host.setText(String(t.quantity));
+        if (!multi) host.setAttr("aria-label", `${t.quantity} contracts`);
       } else {
         host.setText("—");
       }
@@ -376,11 +364,7 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         title: `${set.fills.length} executions`,
         sub: [
           `${set.entries.length} in · ${set.exits.length} out`,
-          partial
-            ? privacy
-              ? "Part of the position is still open."
-              : `${set.exitQty} of ${set.entryQty} closed`
-            : "",
+          partial ? `${set.exitQty} of ${set.entryQty} closed` : "",
         ]
           .filter(Boolean)
           .join(" · "),
@@ -400,10 +384,9 @@ export const TRADE_COLUMNS: TradeColumn[] = [
     render: (td, t, plugin) => {
       const pts = t.pnlPoints;
       if (!Number.isFinite(pts)) { td.setText("—"); return; }
-      showFigure(td, plugin.settings, `${pts >= 0 ? "+" : ""}${pts.toFixed(2)} pts/contract`, {
-        aria: true,
-        label: `${pts >= 0 ? "+" : ""}${pts.toFixed(2)} points per contract`,
-      });
+      // Points are analysis, not money: privacy mode never touches them.
+      td.setText(`${pts >= 0 ? "+" : ""}${pts.toFixed(2)} pts/contract`);
+      td.setAttr("aria-label", `${pts >= 0 ? "+" : ""}${pts.toFixed(2)} points per contract`);
     },
   },
   {
@@ -418,10 +401,9 @@ export const TRADE_COLUMNS: TradeColumn[] = [
       const pair = td.createSpan({ cls: "tj-tbl-pair" });
       const price = (host: HTMLElement, value: number | undefined): void => {
         const text = fmtPrice(value);
-        // A dash is "not recorded", not a hidden figure: masking it would turn a
-        // missing price into a deliberate secret.
-        if (text === "\u2014") { host.setText(text); return; }
-        showFigure(host, plugin.settings, text, { label: `Price ${text}` });
+        // A dash is "not recorded", not a hidden figure. A price is journal
+        // detail, not money, so it stays readable in both privacy states.
+        host.setText(text);
       };
       price(pair.createSpan(), t.entryPrice);
       pair.createSpan({ cls: "tj-tbl-arrow", text: "→" });
@@ -453,13 +435,11 @@ export const TRADE_COLUMNS: TradeColumn[] = [
         td.setText("—");
         return;
       }
-      const fig = showFigure(td, plugin.settings, `${value >= 0 ? "+" : ""}${value.toFixed(2)}R`, {
-        aria: true,
-        label: `R multiple ${value >= 0 ? "+" : ""}${value.toFixed(2)}R`,
-      });
-      // A tone is a sign, and a sign is part of the value: the mask must not be
-      // green or red while privacy is on.
-      if (!fig.hidden) td.addClass(value >= 0 ? "tj-pos" : "tj-neg");
+      // R is a ratio, not money: it stays readable while privacy is on, and its
+      // colour continues to say which side of zero it is on.
+      td.setText(`${value >= 0 ? "+" : ""}${value.toFixed(2)}R`);
+      td.setAttr("aria-label", `R multiple ${value >= 0 ? "+" : ""}${value.toFixed(2)}R`);
+      td.addClass(value >= 0 ? "tj-pos" : "tj-neg");
     },
   },
   {
@@ -873,12 +853,13 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
           cell.createSpan({ cls: "tj-tbl-fill-side", text: f.side });
           break;
         case "qty":
-          showFigure(cell, plugin.settings, String(f.qty), { aria: true, label: `${f.qty} contracts` });
+          cell.setText(String(f.qty));
+          cell.setAttr("aria-label", `${f.qty} contracts`);
           break;
         case "entryexit": {
           const text = fmtPrice(f.price);
-          if (text === "\u2014") cell.setText(text);
-          else showFigure(cell, plugin.settings, text, { aria: true, label: `Price ${text}` });
+          cell.setText(text);
+          cell.setAttr("aria-label", `Price ${text}`);
           break;
         }
         case "hold":
@@ -890,11 +871,9 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
             break;
           }
           const r = (f.pnl as number) / (riskPerContract * f.qty);
-          const fig = showFigure(cell, plugin.settings, `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`, {
-            aria: true,
-            label: `R multiple ${r >= 0 ? "+" : ""}${r.toFixed(2)}R`,
-          });
-          if (!fig.hidden) cell.addClass(toneClass(f.pnl));
+          cell.setText(`${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
+          cell.setAttr("aria-label", `R multiple ${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
+          cell.addClass(toneClass(f.pnl));
           break;
         }
         case "pnl":
@@ -936,13 +915,12 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
       l.createSpan({ cls: "tj-tbl-copyname", text: name });
       if (Number.isFinite(ratio)) {
         const chip = l.createSpan({ cls: "tj-tbl-copyratio" });
-        showFigure(chip, plugin.settings, `×${ratio}`, { label: `Ratio ×${ratio}` });
-        attachTip(
-          chip,
-          privacyOn(plugin.settings)
-            ? { title: "Copy ratio", sub: "The ratio is hidden while privacy mode is on." }
-            : { title: `Ratio \u00d7${ratio}`, sub: "Contracts copied per leader contract." }
-        );
+        // The copy ratio is a size relationship, not money: it stays readable.
+        chip.setText(`×${ratio}`);
+        attachTip(chip, {
+          title: `Ratio \u00d7${ratio}`,
+          sub: "Contracts copied per leader contract.",
+        });
       }
     };
     line("Original", plugin.displayAccount(tradeRow.rep.account) || tradeRow.rep.account || "—");

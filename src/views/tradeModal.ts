@@ -3,6 +3,7 @@ import type TradebookPlugin from "../main";
 import { Trade } from "../types";
 import { updateTradeFields } from "../storage";
 import { fmtMoney2, fmtPrice } from "../tz";
+import { showFigure } from "../lib/privacy";
 import { attachTip } from "../lib/tip";
 import { hasPrint } from "../lib/review";
 import { hasRecordedCosts } from "../lib/costs";
@@ -98,10 +99,14 @@ export function openTradeModal(plugin: TradebookPlugin, trade: Trade): void {
 
   // Stat chips (compact dashboard row)
   const stats = right.createDiv({ cls: "tj-kpis tj-trade-modal-stats" });
-  const statKpi = (label: string, value: string, tone = "neutral") => {
+  const statKpi = (label: string, value: string, tone = "neutral", isMoney = false) => {
     const c = stats.createDiv({ cls: "tj-kpi " + tone + " tj-trade-modal-kpi" });
     c.createDiv({ cls: "tj-kpi-label", text: label });
-    c.createDiv({ cls: "tj-kpi-value", text: value });
+    const v = c.createDiv({ cls: "tj-kpi-value" });
+    if (isMoney) {
+      const fig = showFigure(v, plugin.settings, value, { label });
+      if (!fig.hidden) v.addClass(tone);
+    } else { v.textContent = value; (v as unknown as { text?: string }).text = value; }
   };
   // The chip said "P&L" over a gross figure while Trade Detail's headline — and
   // the row that opened this modal — show Net: one trade, two different numbers.
@@ -111,6 +116,7 @@ export function openTradeModal(plugin: TradebookPlugin, trade: Trade): void {
     costsKnown ? "Net P&L" : "Gross P&L",
     Number.isFinite(headline) ? fmtMoney2(headline) : "—",
     Number.isFinite(headline) ? (headline >= 0 ? "pos" : "neg") : "neutral",
+    true,
   );
   const points = Number.isFinite(trade.pnlPoints) ? `${trade.pnlPoints.toFixed(2)} pts/contract` : "—";
   statKpi("Realized pts/contract", points, Number.isFinite(trade.pnlPoints) ? (trade.pnlPoints >= 0 ? "pos" : "neg") : "neutral");
@@ -120,7 +126,7 @@ export function openTradeModal(plugin: TradebookPlugin, trade: Trade): void {
   statKpi("Entry", `${fmtPrice(trade.entryPrice)} ${trade.entryTime || ""}`);
   statKpi("Exit", `${fmtPrice(trade.exitPrice)} ${trade.exitTime || ""}`);
   // `(commission || 0) + (fees || 0)` turned "not recorded" into a claim of $0.00.
-  statKpi("Costs", costsKnown ? `$${((trade.commission || 0) + (trade.fees || 0)).toFixed(2)}` : "—");
+  statKpi("Costs", costsKnown ? `$${((trade.commission || 0) + (trade.fees || 0)).toFixed(2)}` : "—", "neutral", true);
   if (!costsKnown) {
     stats.createDiv({
       cls: "tj-hint",

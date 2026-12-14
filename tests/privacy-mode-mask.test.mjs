@@ -20,16 +20,12 @@ const { JSDOM } = await import("jsdom");
 const MASK = "\u2022\u2022\u2022\u2022";
 const MASK_CLASS = "tj-money";
 
-// What a figure looks like on these two surfaces. A bare number counts (Qty,
-// Contracts, a price), as does money, points, R and a copy ratio. Dates, clock
-// times and "3 trades" do not: they are not a result or a size.
-const looksLikeFigure = (text) =>
-  /(?:^|[^\d])[+-]?[\p{Sc}][\d,]+(?:\.\d+)?/u.test(text) ||
-  /^[+-]\d[\d,]*(?:\.\d+)?(?:\s*(?:pts?|R))?$/.test(text) ||
-  /^[+-]?\d+(?:\.\d+)?\s*pts?$/.test(text) ||
-  /^[+-]?\d+(?:\.\d+)?R$/.test(text) ||
-  /^\d[\d,]*(?:\.\d+)?$/.test(text) ||
-  /^\u00d7\d+(?:\.\d+)?$/.test(text);
+// Privacy is dollars, and only dollars. A text node is in scope when it carries
+// a currency symbol; points, R, prices, sizes, ratios, percentages, counts and
+// durations are the analysis detail a journal exists to show.
+const looksLikeMoney = (text) => /\p{Sc}\s?\d/u.test(text);
+// The same test the runtime walk uses on a whole element.
+const textHasMoney = (el) => looksLikeMoney(el?.textContent || "");
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -41,9 +37,12 @@ const uiBundle = await build({
   stdin: {
     contents: `import {TradeDetailView} from './src/views/tradeDetailView';
       import {renderTradeTable} from './src/lib/tradeTable';
+      import {PerformanceCalendarWidget} from './src/widgets/performanceCalendarWidget';
+      import {attachTip} from './src/lib/tip';
+      import {renderLineChart} from './src/lib/lineChart';
       import {tradeToMarkdown,parseTradeFromMarkdown} from './src/storage';
       import {TFile} from 'obsidian';
-      window.privacyAPI={TradeDetailView,renderTradeTable,tradeToMarkdown,parseTradeFromMarkdown,TFile};`,
+      window.privacyAPI={TradeDetailView,renderTradeTable,PerformanceCalendarWidget,attachTip,renderLineChart,tradeToMarkdown,parseTradeFromMarkdown,TFile};`,
     resolveDir: new URL("../", import.meta.url).pathname,
     loader: "ts",
   },
@@ -77,6 +76,10 @@ const hostDOM = `Object.assign(HTMLElement.prototype, {
   setText(t){this.textContent=t;},setAttr(k,v){this.setAttribute(k,v);},setAttrs(o){for(const[k,v]of Object.entries(o))this.setAttribute(k,v);},
   addClass(...n){this.classList.add(...n);},removeClass(...n){this.classList.remove(...n);},toggleClass(n,b){this.classList.toggle(n,b);},
   setCssStyles(s){Object.assign(this.style,s);},setCssProps(s){for(const[k,v]of Object.entries(s))this.style.setProperty(k,v);}
+});
+Object.assign(SVGElement.prototype, {
+  setCssStyles(s){Object.assign(this.style,s);},
+  setCssProps(s){for(const[k,v]of Object.entries(s))this.style.setProperty(k,v);}
 });
 window.createEl = function(tag, o = {}) {
   const e = document.createElement(tag);
@@ -223,84 +226,91 @@ async function mountTradeDetail(privacyMode) {
   return { root, view, content: () => content };
 }
 
-/**
- * The two Trade Detail surfaces this slice covers. The Executions table is a
- * separate card and is not claimed here — this walk proves the covered surfaces,
- * not the whole page. A later slice extends the same walk to the rest.
- */
-function coveredDetailSurfaces(root) {
+function surfaces(root) {
   const hero = root.querySelector(".tj-td-hero-metrics");
   const exec = [...root.querySelectorAll(".tj-td-panel")].find(
     (panel) => panel.querySelector(".tj-td-panel-title")?.textContent === "Execution & Risk"
   );
+  const executions = [...root.querySelectorAll(".tj-td-panel")].find(
+    (panel) => panel.querySelector(".tj-td-panel-title")?.textContent === "Executions"
+  );
   return [
     ["Trade Detail hero metrics", hero],
     ["Trade Detail Execution & Risk", exec],
+    ["Trade Detail Executions", executions],
   ].filter(([, el]) => !!el);
 }
 
-function violationsIn(label, root) {
+/** Every currency text node must be the mask, and no attribute may keep one. */
+function moneyViolations(label, root) {
   const found = [];
-  const show = win.NodeFilter.SHOW_TEXT;
-  const walker = root.ownerDocument.createTreeWalker(root, show);
+  const walker = root.ownerDocument.createTreeWalker(root, win.NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = (node.nodeValue || "").replace(/\s+/g, " ").trim();
-    if (!text || !looksLikeFigure(text)) continue;
+    if (!text || !looksLikeMoney(text)) continue;
     const holder = node.parentElement?.closest(`.${MASK_CLASS}`);
     if (!holder) {
-      found.push(`${label}: "${text}" is plain text in <${node.parentElement?.tagName.toLowerCase()}>`);
+      found.push(`${label}: "${text}" is plain money in <${node.parentElement?.tagName.toLowerCase()}>`);
       continue;
     }
-    // Carrying the class is not enough: with privacy on the reader must see the
-    // mask itself. A real value in a money-classed element is still a leak.
     if (holder.textContent.replace(/\s+/g, " ").trim() !== MASK) {
-      found.push(`${label}: "${text}" is inside .${MASK_CLASS} but the element shows "${holder.textContent.trim()}"`);
+      found.push(`${label}: money text "${text}" sits in .${MASK_CLASS} showing "${holder.textContent.trim()}"`);
     }
   }
-  // A value in a title or an accessible name is read out by the engine even
-  // when the text is masked.
   for (const el of root.querySelectorAll("*")) {
-    for (const attr of ["title", "aria-label"]) {
+    for (const attr of ["title", "aria-label", "aria-description"]) {
       const value = el.getAttribute(attr);
-      if (!value || !looksLikeFigure(value)) continue;
-      if (!el.closest(`.${MASK_CLASS}`)) {
-        found.push(`${label}: ${attr}="${value}" on <${el.tagName.toLowerCase()}> is not masked`);
+      if (value && looksLikeMoney(value)) {
+        found.push(`${label}: ${attr}="${value}" on <${el.tagName.toLowerCase()}> still carries a dollar value`);
       }
+    }
+    for (const attr of el.getAttributeNames()) {
+      if (!attr.startsWith("data-")) continue;
+      const value = el.getAttribute(attr) || "";
+      if (looksLikeMoney(value)) found.push(`${label}: ${attr}="${value}" still carries a dollar value`);
     }
   }
   return found;
 }
 
-const assertMasked = (label, root) => {
-  const found = violationsIn(label, root);
-  assert.deepEqual(found, [], `privacy is on, so every figure on ${label} must be a mask:\n${found.join("\n")}`);
+const assertMoneyMasked = (label, root) => {
+  const found = moneyViolations(label, root);
+  assert.deepEqual(found, [], `privacy is on, so every dollar on ${label} must be a mask:\n${found.join("\n")}`);
+};
+
+/** The other half of the rule: the journal's analysis detail stays readable. */
+const assertReadable = (label, root, samples) => {
+  const text = (root.textContent || "").replace(/\s+/g, " ");
+  const missing = samples.filter((sample) => !text.includes(sample));
+  assert.deepEqual(missing, [], `privacy is on, so these non-money figures on ${label} must stay readable: ${missing.join(", ")}`);
 };
 
 const fire = (el, type) => el.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true }));
 
-test("privacy on: every figure in the Trade Log is the mask, and only the mask", () => {
+test("privacy on: the Trade Log masks money and leaves points, R, size and prices readable", () => {
   const table = renderTradeLog(true);
-  assertMasked("the Trade Log ledger", table);
-  // The day total and each money column are covered, not just the row P&L.
+  assertMoneyMasked("the Trade Log ledger", table);
   for (const cls of [".tj-tbl-pnl", ".tj-tbl-daynet"]) {
     const cell = table.querySelector(cls);
     assert.ok(cell, `${cls} is on screen`);
     assert.equal(cell.textContent.trim(), MASK, `${cls} shows the mask`);
   }
+  assertReadable("the Trade Log ledger", table, ["+12.50 pts/contract", "+2.50R", "112.5"]);
 });
 
-test("privacy on: every figure in the Trade Detail hero and Execution & Risk card is the mask", async () => {
+test("privacy on: Trade Detail masks money and leaves points, R, contracts, prices and hold time readable", async () => {
   const { root, view } = await mountTradeDetail(true);
   try {
-    const surfaces = coveredDetailSurfaces(root);
-    assert.equal(surfaces.length, 2, "both covered surfaces rendered");
-    for (const [label, el] of surfaces) assertMasked(label, el);
+    const found = surfaces(root);
+    assert.equal(found.length, 3, "hero, Execution & Risk and Executions rendered");
+    for (const [label, el] of found) assertMoneyMasked(label, el);
+    assertReadable("Trade Detail", root, ["Max points", "+20.00 pts", "+2.50R", "+4.00R", "95", "112.5"]);
   } finally {
     await view.onClose();
   }
 });
 
-test("privacy on: hovering, focusing or clicking a masked figure changes nothing", async () => {
+test("privacy on: a masked dollar is not an editor, while a readable price and stop still are", async () => {
   const table = renderTradeLog(true);
   const cell = table.querySelector(".tj-tbl-pnl");
   const before = cell.textContent;
@@ -315,31 +325,115 @@ test("privacy on: hovering, focusing or clicking a masked figure changes nothing
     assert.equal(hero.textContent, heroBefore, "the hero number does not reveal on interaction");
     assert.equal(root.querySelector(".tj-td-hero-metrics input"), null, "no editor opened");
 
-    // A masked editable row must not turn into an input holding the value.
-    for (const label of ["Fees", "Stop", "Risk"]) {
+    for (const label of ["Fees", "Risk"]) {
       const row = [...root.querySelectorAll("[data-exec-label]")].find((el) => el.dataset.execLabel === label);
-      assert.ok(row, `${label} row rendered`);
       const value = row.querySelector(".tj-td-flip-val");
       fire(value, "click");
       assert.equal(row.querySelector("input"), null, `${label} stays masked, no editor`);
       assert.equal(value.textContent.trim(), MASK, `${label} still shows the mask`);
     }
+    // Stop is a price, not money: privacy must not turn it into a dead row.
+    const stop = [...root.querySelectorAll("[data-exec-label]")].find((el) => el.dataset.execLabel === "Stop");
+    fire(stop.querySelector(".tj-td-flip-val"), "click");
+    assert.ok(stop.querySelector("input"), "the stop still opens its editor");
   } finally {
     await view.onClose();
   }
 });
 
-test("privacy off: the same surfaces show the real figures", async () => {
+test("privacy off: every dollar is real and no mask is on screen", async () => {
   const table = renderTradeLog(false);
   const pnl = table.querySelector(".tj-tbl-pnl");
-  assert.match(pnl.textContent.trim(), /^\+\$/, "the ledger shows money when privacy is off");
-  assert.ok(!pnl.textContent.includes(MASK), "no mask when privacy is off");
+  assert.match(pnl.textContent.trim(), /^[+-]\$/, "the ledger shows money when privacy is off");
+  assert.ok(!table.textContent.includes(MASK), "no mask when privacy is off");
 
   const { root, view } = await mountTradeDetail(false);
   try {
     assert.match(root.querySelector(".tj-td-hero-v").textContent, /\$/, "the hero shows money when privacy is off");
-    assert.equal(root.querySelectorAll(`.${MASK_CLASS}`).length > 0, true, "figures still carry the money class");
+    assert.ok(!root.textContent.includes(MASK), "no mask on Trade Detail");
+    assert.ok(root.querySelectorAll(`.${MASK_CLASS}`).length > 0, "money still carries the money class");
   } finally {
     await view.onClose();
   }
+});
+
+test("privacy on: a hover card masks its dollars and keeps its points, R and counts", () => {
+  const root = win.document.body.createDiv({ cls: "tj-privacy" });
+  const anchor = root.createDiv();
+  api.attachTip(anchor, {
+    title: "Net P&L",
+    value: "+$250.00",
+    sub: "Gross +$300.00 · 12.50 pts · 4.00R · 4 contracts",
+  });
+  fire(anchor, "mouseenter");
+  const tip = win.document.querySelector(".tj-tip");
+  assert.ok(tip, "the tip is on screen");
+  assert.match(tip.querySelector(".tj-tip-value").textContent, new RegExp(MASK), "the money value is masked");
+  assert.ok(!looksLikeMoney(tip.textContent), `no dollar survives in the card: ${tip.textContent}`);
+  assert.match(tip.textContent, /12\.50 pts/, "points stay readable");
+  assert.match(tip.textContent, /4\.00R/, "R stays readable");
+  assert.match(tip.textContent, /4 contracts/, "the size stays readable");
+  root.remove();
+});
+
+test("privacy on: a line chart masks every axis dollar and keeps the dates", () => {
+  const root = win.document.body.createDiv({ cls: "tj-app tj-privacy" });
+  const chart = root.createDiv();
+  chart.style.width = "520px";
+  chart.style.height = "200px";
+  api.renderLineChart(chart, {
+    values: [1000, -500, 2000, 1750],
+    dates: ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"],
+    baseline: 0,
+  });
+  const yLabels = [...chart.querySelectorAll(".tj-eq-ylabel")];
+  assert.ok(yLabels.length > 0, "the chart drew a money axis");
+  for (const label of yLabels) {
+    assert.equal(label.textContent, MASK, `the axis label is the mask, not ${label.textContent}`);
+  }
+  const xLabels = [...chart.querySelectorAll(".tj-eq-xlabel")].map((el) => el.textContent);
+  assert.ok(xLabels.length > 0, "the chart kept its date labels");
+  assert.ok(xLabels.every((text) => !looksLikeMoney(text)), `dates stay readable: ${xLabels.join(" | ")}`);
+  assert.match(xLabels.join(" "), /\bNov\b|\b\d{1,2}\b/, "the date text is still a date");
+  root.remove();
+});
+
+test("privacy on: the month calendar masks day and week dollars and keeps days, weeks and counts", () => {
+  const host = win.document.body.createDiv({ cls: "tj-app tj-privacy" });
+  const byDay = new Map([["2026-11-02", 250], ["2026-11-03", -80]]);
+  const decisionsByDay = new Map([
+    ["2026-11-02", { count: 2, wins: 2, losses: 0 }],
+    ["2026-11-03", { count: 1, wins: 0, losses: 1 }],
+  ]);
+  const summarize = () => ({
+    eligibleLegCount: 3,
+    costCoverage: { completeLegs: 3 },
+    net: { byDay },
+    decisionsByDay,
+  });
+  const cal = new api.PerformanceCalendarWidget(host, [], {
+    summarize,
+    onDayClick: () => {},
+    initialMonth: "2026-11-01",
+    todayKey: "2026-11-02",
+    weekStart: "monday",
+    privacy: true,
+  });
+  const dayValues = [...host.querySelectorAll(".tj-pcal-val")];
+  assert.ok(dayValues.length >= 2, "day values rendered");
+  for (const el of dayValues) assert.equal(el.textContent.trim(), MASK, "a day dollar is the mask");
+  for (const el of host.querySelectorAll(".tj-pcal-wkpnl")) assert.equal(el.textContent.trim(), MASK, "a week dollar is the mask");
+  assert.ok(!looksLikeMoney(host.textContent), "no dollar survives in the calendar");
+  assert.ok(host.querySelector(".tj-pcal-wknum")?.textContent?.match(/\d+/), "week numbers stay readable");
+  assert.ok(host.querySelector(".tj-pcal-num")?.textContent?.match(/\d+/), "day numbers stay readable");
+
+  const cell = host.querySelector(".tj-pcal-cell.is-pos");
+  fire(cell, "mouseenter");
+  const tip = win.document.querySelector(".tj-tip");
+  assert.ok(tip, "the day card opens");
+  assert.equal(tip.querySelector(".tj-tip-value")?.textContent.trim(), MASK, "the day card's dollar is masked");
+  assert.match(tip.textContent, /2 trades/, "the trade count stays readable");
+  assert.match(tip.textContent, /win rate/, "the win rate stays readable");
+  host.remove();
+  cal.el.remove();
 });

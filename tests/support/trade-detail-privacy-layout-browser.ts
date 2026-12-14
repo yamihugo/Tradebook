@@ -176,10 +176,30 @@ async function runPrivacyLayoutCases(width: number, theme: "" | "mono" | "serif"
         };
       });
     const separator = children.find((el) => el.hasAttribute("aria-hidden"));
+    const moneyRows = ["Gross P&L", "Fees", "Risk"].map((label) => {
+      const row = card.querySelector<HTMLElement>(`[data-exec-label="${label}"]`);
+      const val = row?.querySelector<HTMLElement>(".tj-td-flip-val");
+      return {
+        label,
+        text: val?.textContent ?? "",
+        height: row ? Math.round(row.getBoundingClientRect().height * 100) / 100 : null,
+        width: val ? Math.round(val.getBoundingClientRect().width * 100) / 100 : null,
+      };
+    });
+    const hero = root.querySelector<HTMLElement>(".tj-td-hero-metrics");
+    const heroNet = [...(hero?.querySelectorAll<HTMLElement>(".tj-td-hero-v") ?? [])][0];
     return {
       card: Math.round(card.getBoundingClientRect().height * 100) / 100,
       grid: Math.round((card.querySelector<HTMLElement>(".tj-td-exec-grid")?.getBoundingClientRect().height ?? 0) * 100) / 100,
       rows,
+      moneyRows,
+      hero: hero
+        ? {
+            height: Math.round(hero.getBoundingClientRect().height * 100) / 100,
+            netText: heroNet?.textContent ?? "",
+            netWidth: heroNet ? Math.round(heroNet.getBoundingClientRect().width * 100) / 100 : null,
+          }
+        : null,
       rText: rRow?.textContent ?? "",
       rValuesWidth: rValues ? Math.round(rValues.getBoundingClientRect().width * 100) / 100 : null,
       rKey: rKey

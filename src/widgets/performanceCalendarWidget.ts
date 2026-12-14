@@ -5,6 +5,7 @@
 
 import { Trade } from "../types";
 import { fmtMoney, fmtMoneyTier } from "../tz";
+import { moneyText, showFigure } from "../lib/privacy";
 import { formatDate } from "../lib/dates";
 import { attachTip, type TipParts } from "../lib/tip";
 import { activatable } from "../lib/a11y";
@@ -53,6 +54,8 @@ export interface PerfCalOpts {
   showWeekends?: boolean;
   /** Which day the week starts on. Default: Monday. */
   weekStart?: "monday" | "sunday";
+  /** Privacy mode: hide the day and week dollar amounts. */
+  privacy?: boolean;
 }
 
 interface DayBucket {
@@ -234,7 +237,10 @@ export class PerformanceCalendarWidget {
           // A neighbouring month's day keeps this month's strength; the cell's
           // own transparency and its quiet day number say it belongs next door.
           cell.style.setProperty("--tj-pcal-strength", strength.toFixed(2));
-          cell.createDiv({ cls: "tj-pcal-val", attr: { "aria-hidden": "true" }, text: fmtMoneyTier(b.pnl) });
+          const dayVal = cell.createDiv({ cls: "tj-pcal-val", attr: { "aria-hidden": "true" } });
+          showFigure(dayVal, { privacyMode: this.opts.privacy }, fmtMoneyTier(b.pnl), {
+            label: "Day Net P&L",
+          });
         }
 
         // Every day of this month opens its trades, and so does a neighbouring
@@ -256,7 +262,10 @@ export class PerformanceCalendarWidget {
       });
       if (weekHasData) {
         const tone = weekPnl > 0 ? "tj-pos" : weekPnl < 0 ? "tj-neg" : "";
-        wk.createDiv({ cls: "tj-pcal-wkpnl " + tone, text: fmtMoneyTier(weekPnl) });
+        const wkVal = wk.createDiv({ cls: "tj-pcal-wkpnl " + tone });
+        showFigure(wkVal, { privacyMode: this.opts.privacy }, fmtMoneyTier(weekPnl), {
+          label: "Week Net P&L",
+        });
         wk.addClass(weekPnl > 0 ? "is-pos" : weekPnl < 0 ? "is-neg" : "is-flat");
       }
     }
@@ -295,7 +304,8 @@ export class PerformanceCalendarWidget {
     if (!b) return `${when}. No trades.`;
     const decided = b.wins + b.losses;
     const rate = decided ? `, ${Math.round((b.wins / decided) * 100)}% win` : "";
-    return `${when}. Net ${fmtMoney(b.pnl, 2)}. ${b.count} trade${b.count === 1 ? "" : "s"}${rate}.`;
+    const netText = moneyText({ privacyMode: this.opts.privacy }, fmtMoney(b.pnl, 2));
+    return `${when}. Net ${netText}. ${b.count} trade${b.count === 1 ? "" : "s"}${rate}.`;
   }
 
   private dayTip(label: string, b?: DayBucket): TipParts {
@@ -304,7 +314,7 @@ export class PerformanceCalendarWidget {
     const rate = decided ? `${Math.round((b.wins / decided) * 100)}%` : "—";
     return {
       title: label,
-      value: fmtMoney(b.pnl, 2),
+      value: moneyText({ privacyMode: this.opts.privacy }, fmtMoney(b.pnl, 2)),
       tone: b.pnl >= 0 ? "pos" : "neg",
       sub: `${b.count} trade${b.count === 1 ? "" : "s"} · ${rate} Net win rate · Net P&L`,
     };

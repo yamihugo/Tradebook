@@ -9,22 +9,17 @@ import { build } from "esbuild";
 import WebSocket from "ws";
 
 /**
- * Privacy mode must not move the Trade Detail Execution & Risk card, and a
- * masked R must not paint outside its own value box.
+ * Privacy mode must not move any money figure on Trade Detail, and the R pair —
+ * which privacy does not touch — must stay readable in both states.
  *
- * A masked figure is narrower than the figure it replaces. When that figure
- * wrapped, the mask does not — the row shrinks, and because R and Stop share a
- * CSS-grid band everything below the R row jumps. That is a layout change a
- * screenshot cannot show and jsdom cannot measure, so this is a browser probe:
- * render the stoppered fixture, measure the card and every flip-row with
- * privacy off and on, and demand 0 px.
+ * A masked dollar is narrower than the figure it replaces. When that figure
+ * wrapped, the mask does not — the row shrinks, and because rows share a
+ * CSS-grid band everything below can jump. jsdom cannot measure layout, so this
+ * is a browser probe: render the stoppered fixture, measure the card, the hero,
+ * every flip-row and every money row with privacy off and on, and demand 0 px.
  *
- * Four R sizes run through every width. "+2.50R" is the string that first
- * exposed the wrap; "+12.50R" (pnl 1250) and "+100.00R" (pnl 10000) are wider
- * than a six-character reservation, and "-12.50R" (pnl -1250) covers the
- * narrower minus sign. They also catch a "reserve a guessed width" fix: the
- * value must never overflow its own box or cross the " | " separator, while the
- * pair must still wrap the same way in both states.
+ * The R pair is the control: it used to be masked here and is now readable in
+ * both states, so its text and box must be identical off and on.
  */
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -33,13 +28,13 @@ const available = chromiumAvailable();
 
 const WIDTHS = [1000, 1200, 1400, 1600];
 const VARIANTS = {
-  default: { pnl: 250, rOff: "R (AVG) | R (MAX)+2.50R | +4.00R", rOn: "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022" },
-  wide: { pnl: 1250, rOff: "R (AVG) | R (MAX)+12.50R | +4.00R", rOn: "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022" },
-  huge: { pnl: 10000, rOff: "R (AVG) | R (MAX)+100.00R | +4.00R", rOn: "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022" },
-  negative: { pnl: -1250, rOff: "R (AVG) | R (MAX)-12.50R | +4.00R", rOn: "R (AVG) | R (MAX)\u2022\u2022\u2022\u2022 | \u2022\u2022\u2022\u2022" },
+  default: { pnl: 250, r: "R (AVG) | R (MAX)+2.50R | +4.00R" },
+  wide: { pnl: 1250, r: "R (AVG) | R (MAX)+12.50R | +4.00R" },
+  huge: { pnl: 10000, r: "R (AVG) | R (MAX)+100.00R | +4.00R" },
+  negative: { pnl: -1250, r: "R (AVG) | R (MAX)-12.50R | +4.00R" },
 };
 
-test("Trade Detail Execution & Risk does not move when privacy masks a stoppered trade", { timeout: 120000, skip: available ? false : "Chromium required" }, async () => {
+test("Trade Detail does not move when privacy masks its dollars", { timeout: 120000, skip: available ? false : "Chromium required" }, async () => {
   const dir = process.env.PRIVACY_LAYOUT_ARTIFACTS || await mkdtemp(path.join(tmpdir(), "td-privacy-layout-"));
   await mkdir(dir, { recursive: true });
   const profile = await mkdtemp(path.join(tmpdir(), "td-privacy-profile-"));
@@ -100,13 +95,30 @@ test("Trade Detail Execution & Risk does not move when privacy masks a stoppered
         const result = await evaluate(`runPrivacyLayoutCases(${width}, "", ${JSON.stringify(variant)})`);
         results.push(result);
         if (!result.off || !result.on) { failures.push(`${where}: Execution & Risk card not found`); continue; }
-        // The fixture must actually exercise the wrap and the mask, or this
-        // probe proves nothing.
-        if (result.off.rText !== expected.rOff) {
-          failures.push(`${where}: fixture R text is ${JSON.stringify(result.off.rText)}, expected ${JSON.stringify(expected.rOff)}`);
+        // The R pair is not money: it must read the same in both states.
+        if (result.off.rText !== expected.r) {
+          failures.push(`${where}: fixture R text is ${JSON.stringify(result.off.rText)}, expected ${JSON.stringify(expected.r)}`);
         }
-        if (result.on.rText !== expected.rOn) {
-          failures.push(`${where}: masked R text is ${JSON.stringify(result.on.rText)}, expected the bullets`);
+        if (result.on.rText !== expected.r) {
+          failures.push(`${where}: R was masked or changed with privacy on: ${JSON.stringify(result.on.rText)}`);
+        }
+        // Money rows are masked when privacy is on, with no dollar left behind.
+        for (const row of result.on.moneyRows) {
+          if (row.text !== "\u2022\u2022\u2022\u2022") failures.push(`${where}: ${row.label} with privacy on is ${JSON.stringify(row.text)}, not the mask`);
+        }
+        for (const row of result.off.moneyRows) {
+          if (!row.text.includes("$")) failures.push(`${where}: ${row.label} with privacy off is ${JSON.stringify(row.text)}, not money`);
+        }
+        for (const [index, offRow] of result.off.moneyRows.entries()) {
+          const onRow = result.on.moneyRows[index];
+          if (offRow.width !== null && onRow.width !== null && Math.abs(offRow.width - onRow.width) > 0.5) {
+            failures.push(`${where}: ${offRow.label} value box is ${offRow.width} off vs ${onRow.width} on`);
+          }
+        }
+        if (result.on.hero && !result.on.hero.netText.includes("\u2022\u2022\u2022\u2022")) failures.push(`${where}: hero Net with privacy on is ${JSON.stringify(result.on.hero.netText)}`);
+        if (result.off.hero && !result.off.hero.netText.includes("$")) failures.push(`${where}: hero Net with privacy off is ${JSON.stringify(result.off.hero.netText)}`);
+        if (result.off.hero && result.on.hero && Math.round(result.off.hero.height) !== Math.round(result.on.hero.height)) {
+          failures.push(`${where}: hero ${result.off.hero.height} -> ${result.on.hero.height} px`);
         }
         if (result.off.rows.length !== result.on.rows.length) {
           failures.push(`${where}: ${result.off.rows.length} rows off vs ${result.on.rows.length} on`);
@@ -156,6 +168,27 @@ test("Trade Detail Execution & Risk does not move when privacy masks a stoppered
         }
       }
     }
+    // Both app fonts, at the reported width: the reservation is in `ch`, so it
+    // must follow the face rather than a pixel width.
+    for (const theme of ["mono", "serif"]) {
+      await cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 1000, deviceScaleFactor: 1, mobile: false });
+      const result = await evaluate(`runPrivacyLayoutCases(1200, ${JSON.stringify(theme)}, "default")`);
+      results.push(result);
+      const where = `1200px ${theme}`;
+      if (!result.off || !result.on) { failures.push(`${where}: Trade Detail not found`); continue; }
+      if (Math.round(result.off.card) !== Math.round(result.on.card)) failures.push(`${where}: card ${result.off.card} -> ${result.on.card} px`);
+      for (const [index, offRow] of result.off.rows.entries()) {
+        const onRow = result.on.rows[index];
+        if (Math.round(offRow.height) !== Math.round(onRow.height)) failures.push(`${where}: "${offRow.label}" ${offRow.height} -> ${onRow.height} px`);
+      }
+      if (result.off.rText !== result.on.rText) failures.push(`${where}: R changed with privacy on`);
+      for (const row of result.on.moneyRows) if (row.text !== "\u2022\u2022\u2022\u2022") failures.push(`${where}: ${row.label} not masked`);
+      for (const [index, offRow] of result.off.moneyRows.entries()) {
+        const onRow = result.on.moneyRows[index];
+        if (offRow.width !== null && onRow.width !== null && Math.abs(offRow.width - onRow.width) > 0.5) failures.push(`${where}: ${offRow.label} box ${offRow.width} off vs ${onRow.width} on`);
+      }
+    }
+
     await writeFile(path.join(dir, "privacy-layout-results.json"), JSON.stringify(results, null, 2));
     console.log(JSON.stringify({ artifacts: dir, results }, null, 2));
     assert.ok(failures.length === 0, "Execution & Risk moved or an R value escaped its box when privacy was toggled:\n" + failures.join("\n"));

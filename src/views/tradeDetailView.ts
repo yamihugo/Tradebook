@@ -11,7 +11,7 @@ import { legBaseKey } from "../lib/copy";
 import { confirmAction } from "../lib/confirm";
 import { setTradeMistakeTags, updateTradeExecutions, updateTradeArrayFields, updateTradeFields, updateTradeScreenshots, setTradeStrategy } from "../storage";
 import { normalizeTags, reviewOptions, reviewTagGroups } from "../lib/tags";
-import { privacyOn, showFigure } from "../lib/privacy";
+import { moneyText, privacyOn, showFigure } from "../lib/privacy";
 
 function isScreenshotEntry(entry: { file?: unknown } | null | undefined): boolean {
   return typeof entry?.file === "string" && entry.file.trim().length > 0;
@@ -502,7 +502,7 @@ export class TradeDetailView extends ItemView {
         : " Its generated copies will be removed too.";
       const ok = await confirmAction(this.app, {
         title: `Delete ${t.symbol} (${t.date})?`,
-        body: `Net ${fmtMoney(t.pnl)}.${extra}`,
+        body: moneyText(this.plugin.settings, `Net ${fmtMoney(t.pnl)}.${extra}`),
         confirmLabel: "Delete",
         cancelLabel: "Keep it",
         destructive: true,
@@ -575,11 +575,11 @@ export class TradeDetailView extends ItemView {
     // trade says so in the Fees row (a dash) and in the Net tooltip; the Net
     // label itself carries no qualifier, so the summary bar is the same object
     // whatever state the cost record is in.
-    const heroMetric = (label: string, value: string, tone = "", isFigure = false) => {
+    const heroMetric = (label: string, value: string, tone = "", isMoney = false) => {
       const metric = heroMetrics.createDiv({ cls: "tj-td-hero-metric" });
       metric.createSpan({ cls: "tj-td-hero-k", text: label });
       const valueEl = metric.createSpan({ cls: "tj-td-hero-v" });
-      if (isFigure) {
+      if (isMoney) {
         // The mask is the whole value: no digits, no title, and no tone, because
         // green or red would still say whether the trade won.
         const fig = showFigure(valueEl, this.plugin.settings, value, {
@@ -635,7 +635,6 @@ export class TradeDetailView extends ItemView {
       "Max points",
       heroPtsStr,
       Number.isFinite(heroPts) ? (heroPts >= 0 ? "pos" : "neg") : "",
-      Number.isFinite(heroPts),
     );
     pointsMetric.addClass("tj-td-hero-points");
     heroMetric("Hold Time", holdFmtOf(t));
@@ -790,22 +789,14 @@ export class TradeDetailView extends ItemView {
     eeRow.dataset.execLabel = "Entry → Exit";
     eeRow.createSpan({ cls: "tj-td-flip-key", text: "Entry → Exit" });
     const eeVal = eeRow.createSpan({ cls: "tj-td-flip-val tj-td-top-prices" });
-    // A price is a figure like any other, and while privacy is on the control
-    // is not a door: clicking it must not open an editor holding the value.
+    // A price is journal detail, not money: privacy mode leaves it readable, and
+    // the control stays the door to its editor.
     const priceButton = (value: number | undefined, control: string) => {
       const button = eeVal.createEl("button", { cls: "tj-td-ee-part tj-td-top-price", attr: { type: "button" } });
       const text = value ? fmtPrice(value) : "—";
-      if (text === "—") {
-        button.setText(text);
-        button.setAttr("aria-label", control);
-        return { button, hidden: false };
-      }
-      const fig = showFigure(button, this.plugin.settings, text, {
-        label: control,
-        hiddenLabel: `${control} — hidden while privacy mode is on`,
-      });
-      button.setAttr("aria-label", fig.label);
-      return { button, hidden: fig.hidden };
+      button.setText(text);
+      button.setAttr("aria-label", control);
+      return { button, hidden: false };
     };
     const entry = priceButton(t.entryPrice, "Edit entry price");
     const entryButton = entry.button;
@@ -840,19 +831,11 @@ export class TradeDetailView extends ItemView {
         return;
       }
       const text = `${value >= 0 ? "+" : ""}${value.toFixed(2)}R`;
-      const fig = showFigure(span, this.plugin.settings, text, {
-        label: kind === "avg" ? `Average R ${text}` : `Maximum R ${text}`,
-      });
-      if (!fig.hidden) span.addClass(value >= 0 ? "pos" : "neg");
-      // R and Stop share one CSS-grid band and this pair is allowed to wrap, so
-      // the pair's width must not depend on whether the mask (four bullets) or
-      // the real string is showing: a narrower mask would fit on one line where
-      // "+2.50R | +4.00R" takes two, and the whole card would jump when privacy
-      // is toggled. Reserve the shown string's own character count in *both*
-      // states. `ch` is the digit advance, so the box follows the font and the
-      // theme instead of hard-coding a pixel width, and a longer R ("+12.50R")
-      // gets a wider box rather than painting over the separator.
-      span.style.width = `${text.length}ch`;
+      // R is a ratio, not money: privacy mode leaves it readable and keeps its
+      // sign colour. No width reservation is needed now that the mask cannot
+      // replace it — the pair lays out exactly as it did before privacy work.
+      span.setText(text);
+      span.addClass(value >= 0 ? "pos" : "neg");
     };
     rValue(rMultiple, "avg");
     rValues.createSpan({ text: " | ", attr: { "aria-hidden": "true" } });
@@ -863,7 +846,7 @@ export class TradeDetailView extends ItemView {
 
     // ---- Contracts (derived) ----
     const contractsVal = String(t.quantity ?? 1);
-    row(execFacts, "Contracts", contractsVal, "", true);
+    row(execFacts, "Contracts", contractsVal);
 
     // The initial stop defines the original risk denominator. A later recorded
     // stop is shown separately and never rewrites that history.
@@ -878,7 +861,7 @@ export class TradeDetailView extends ItemView {
         await this.saveFields({ stop_loss: String(price), stop_source: "manual" });
         this.render();
       }
-    }, { numeric: true, figure: Boolean(t.stopLoss) });
+    }, { numeric: true });
     editableRow(execRisk, "Risk", riskDollar !== null && riskDollar > 0 ? `$${riskDollar.toFixed(2)}` : "—", async (raw) => {
       const dollars = parseFloat(raw.replace(/[$,]/g, ""));
       const spec = knownFuturesSpec(t.symbol || "");
@@ -1955,10 +1938,9 @@ export class TradeDetailView extends ItemView {
       const set = fillSet(r);
       row.createSpan({ cls: "tj-td-acctable-num", text: String(r.quantity ?? set.entryQty ?? "—") });
       row.createSpan({ cls: "tj-td-acctable-num", text: fmtPrice(set.avgEntry || r.entryPrice) });
-      row.createSpan({
-        cls: "tj-td-acctable-num " + toneClass(r.pnl),
-        text: r.pnl === 0 ? fmtMoney2(0) : fmtMoney(r.pnl),
-      });
+      const legPnl = row.createSpan({ cls: "tj-td-acctable-num " + toneClass(r.pnl) });
+      const legPnlText = r.pnl === 0 ? fmtMoney2(0) : fmtMoney(r.pnl);
+      showFigure(legPnl, this.plugin.settings, legPnlText, { label: `Account P&L ${legPnlText}` });
     }
     pop.createDiv({ cls: "tj-td-execs-note" })
       .setText("One decision, separate account results.");
@@ -2029,8 +2011,16 @@ export class TradeDetailView extends ItemView {
       row.createEl("td", { cls: "r", text: Number.isFinite(points) ? `${points >= 0 ? "+" : ""}${points.toFixed(2)}` : "—" });
       const pnlCell = row.createEl("td", { cls: "r tj-tbl-pnl" });
       if (!Number.isFinite(f.pnl)) pnlCell.setText("—");
-      else { pnlCell.addClass(toneClass(f.pnl)); pnlCell.setText(f.pnl === 0 ? fmtMoney2(0) : fmtMoney2(f.pnl as number)); }
-      row.createEl("td", { cls: "r", text: f.fees ? `$${f.fees.toFixed(2)}` : "—" });
+      else {
+        pnlCell.addClass(toneClass(f.pnl));
+        const text = f.pnl === 0 ? fmtMoney2(0) : fmtMoney2(f.pnl as number);
+        showFigure(pnlCell, this.plugin.settings, text, { aria: true, label: `P&L ${text}` });
+      }
+      const feeCell = row.createEl("td", { cls: "r" });
+      if (f.fees) {
+        const feeText = `$${f.fees.toFixed(2)}`;
+        showFigure(feeCell, this.plugin.settings, feeText, { aria: true, label: `Fees ${feeText}` });
+      } else feeCell.setText("—");
       const tag = row.createEl("td", { cls: "tj-td-execs-tag" });
       tag.createSpan({
         cls: "tj-tbl-fill-tag" + (be || (isExit && f.pnl === 0) ? " is-flat" : ""),
@@ -2050,11 +2040,14 @@ export class TradeDetailView extends ItemView {
     const totalPnlCell = totals.createEl("td", { cls: "r tj-tbl-pnl" });
     if (Number.isFinite(t.pnl)) {
       totalPnlCell.addClass(toneClass(t.pnl));
-      totalPnlCell.setText(t.pnl === 0 ? fmtMoney2(0) : fmtMoney2(t.pnl));
+      const text = t.pnl === 0 ? fmtMoney2(0) : fmtMoney2(t.pnl);
+      showFigure(totalPnlCell, this.plugin.settings, text, { aria: true, label: `Total P&L ${text}` });
     } else {
       totalPnlCell.setText("—");
     }
-    totals.createEl("td", { cls: "r", text: `$${((t.commission || 0) + (t.fees || 0)).toFixed(2)}` });
+    const totalFeeCell = totals.createEl("td", { cls: "r" });
+    const totalFeeText = `$${((t.commission || 0) + (t.fees || 0)).toFixed(2)}`;
+    showFigure(totalFeeCell, this.plugin.settings, totalFeeText, { aria: true, label: `Total fees ${totalFeeText}` });
     totals.createEl("td", { cls: "tj-td-execs-tag" });
 
     if (set.explicit && Math.abs(fillCosts - ((t.commission || 0) + (t.fees || 0))) > 0.005) {
@@ -2194,9 +2187,14 @@ export class TradeDetailView extends ItemView {
         pnlCell.className = "r tj-tbl-pnl";
         if (Number.isFinite(fill.pnl)) {
           pnlCell.addClass(toneClass(fill.pnl));
-          pnlCell.setText(fill.pnl === 0 ? fmtMoney2(0) : fmtMoney2(fill.pnl as number));
+          const text = fill.pnl === 0 ? fmtMoney2(0) : fmtMoney2(fill.pnl as number);
+          showFigure(pnlCell, this.plugin.settings, text, { aria: true, label: `P&L ${text}` });
         } else pnlCell.setText("—");
-        row.cells[6].setText(fill.fees ? `$${fill.fees.toFixed(2)}` : "—");
+        const feeCell = row.cells[6];
+        if (fill.fees) {
+          const feeText = `$${fill.fees.toFixed(2)}`;
+          showFigure(feeCell, this.plugin.settings, feeText, { aria: true, label: `Fees ${feeText}` });
+        } else { feeCell.className = "r"; feeCell.setText("—"); }
         const label = row.cells[7].querySelector<HTMLElement>(".tj-tbl-fill-tag");
         if (label) {
           label.setText(fillLabel(fill, fillIndex(fill, previewSet), previewSet, pointValue));
@@ -2213,9 +2211,11 @@ export class TradeDetailView extends ItemView {
       totalPnl.className = "r tj-tbl-pnl";
       if (Number.isFinite(preview.pnl)) {
         totalPnl.addClass(toneClass(preview.pnl));
-        totalPnl.setText(preview.pnl === 0 ? fmtMoney2(0) : fmtMoney2(preview.pnl));
+        const text = preview.pnl === 0 ? fmtMoney2(0) : fmtMoney2(preview.pnl);
+        showFigure(totalPnl, this.plugin.settings, text, { aria: true, label: `Total P&L ${text}` });
       } else totalPnl.setText("—");
-      totals.cells[6].setText(`$${((preview.commission || 0) + (preview.fees || 0)).toFixed(2)}`);
+      const previewFeeText = `$${((preview.commission || 0) + (preview.fees || 0)).toFixed(2)}`;
+      showFigure(totals.cells[6], this.plugin.settings, previewFeeText, { aria: true, label: `Total fees ${previewFeeText}` });
       countNode.setText(`${previewSet.entries.length} in · ${previewSet.exits.length} out · draft`);
     };
 
@@ -3092,6 +3092,7 @@ export class TradeDetailView extends ItemView {
     // Options state
     const printEntries = this.resolveScreenshotEntries(t);
     const opts: ExportOptions = { orientation: "vertical", theme: "dark", screenshot: true, stats: true, rating: true, notes: false, repeatChange: false, exitReason: false, psychology: true, hidePnl: false, primaryPrint: 0 };
+    if (privacyOn(this.plugin.settings)) opts.hidePnl = true;
 
     // Overlay
     const overlay = document.body.createDiv({ cls: "tj-overlay" });
@@ -3178,7 +3179,7 @@ export class TradeDetailView extends ItemView {
         { key: "exitReason", label: "Why did I close?", desc: "" },
       ] },
       { title: "Privacy", items: [
-        { key: "hidePnl", label: "Hide money", desc: "Does not change screenshots." },
+        { key: "hidePnl", label: "Hide money", desc: privacyOn(this.plugin.settings) ? "Privacy mode keeps money hidden in the card." : "Does not change screenshots." },
       ] },
     ];
 
@@ -3227,6 +3228,9 @@ export class TradeDetailView extends ItemView {
         txt.createDiv({ cls: "tj-export-option-label", text: item.label });
         if (item.desc) txt.createDiv({ cls: "tj-export-option-desc", text: item.desc });
         row.addEventListener("click", () => {
+          // Privacy mode owns this switch while it is on: the card is the
+          // screenshot the mode exists to protect.
+          if (item.key === "hidePnl" && privacyOn(this.plugin.settings)) return;
           opts[item.key] = !opts[item.key];
           row.classList.toggle("on", opts[item.key]);
           row.setAttribute("aria-checked", String(opts[item.key]));
@@ -3358,7 +3362,7 @@ export class TradeDetailView extends ItemView {
     const t = this.trade;
     if (!t) return null;
     const entries = this.resolveScreenshotEntries(t);
-    return renderTradeCard(t, opts, this.plugin.settings.timeZone, (index) => {
+    return renderTradeCard(t, { ...opts, hidePnl: opts.hidePnl || privacyOn(this.plugin.settings) }, this.plugin.settings.timeZone, (index) => {
       const entry = entries[index];
       return entry ? this.resolveImage(entry.entry.file) : null;
     });
