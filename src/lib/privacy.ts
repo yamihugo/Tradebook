@@ -120,20 +120,43 @@ export function maskMoneyIn(shown: string): string {
  * Width of a money string in the font the element is using right now.
  *
  * A masked dollar must not move the box it sits in. The real figure is gone by
- * the time the mask is painted, so its width is measured from the font instead
- * of from the DOM: the canvas does the shaping, and a value-free "0000000000"
- * probe inside the element supplies the real tabular digit advance (canvas has
- * no `font-variant-numeric`, and a proportional digit face would otherwise be
- * measured too wide or too narrow). Nothing but zeros ever enters the DOM.
+ * the time the mask is painted, so its width is measured from a stand-in that
+ * carries the same advances and no value: every digit becomes a zero. `.tj-money`
+ * sets `font-variant-numeric: tabular-nums`, so all digits share one advance and
+ * the zeros are exactly as wide as the digits they replace; the sign, currency
+ * symbol, commas and period are kept because their advances are part of the
+ * width. The stand-in is laid out by the page itself, in the element's font, so
+ * the number is the width the real figure paints at — not an estimate.
  *
- * Returns null when the environment cannot measure (jsdom, no 2D context, an
- * element that is not attached yet); the caller then falls back to the
+ * A detached element has no computed font; those fall back to the canvas, which
+ * shapes the real string and corrects its digits to the tabular advance. jsdom
+ * and any host without a 2D context return null, and the caller keeps the
  * font-relative reservation in `.tj-money`.
  */
 export function measureMoneyWidth(el: HTMLElement, text: string): number | null {
   const doc = el.ownerDocument;
   const view = doc?.defaultView;
   if (!doc || !view) return null;
+  if (el.isConnected) {
+    const probe = doc.createElement("span");
+    probe.textContent = text.replace(/\d/g, "0");
+    probe.setAttribute("aria-hidden", "true");
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;pointer-events:none;";
+    el.appendChild(probe);
+    let width = 0;
+    try {
+      const range = doc.createRange();
+      range.selectNodeContents(probe);
+      // jsdom has no layout and no Range rects; there the width stays 0 and the
+      // canvas fallback decides, exactly as it does for a detached element.
+      width = range.getBoundingClientRect().width;
+    } catch {
+      width = 0;
+    } finally {
+      probe.remove();
+    }
+    if (width > 0) return width;
+  }
   let ctx = measureCtx;
   if (ctx === undefined) {
     try {
@@ -198,11 +221,15 @@ function isClipped(el: HTMLElement): boolean {
 /** Reserve the width of the string the reader will not see.
  *
  *  `--tj-money-ch` is the font-relative falloff for hosts that cannot measure;
- *  `--tj-money-px` is the measured width, exact to a tenth of a pixel plus a
- *  tenth of a pixel of slack so a font that rounds up can never paint past the
- *  mask's box. A clipped element gets `0px`: its width is the cell's, exactly as
- *  it is with privacy off.
+ *  `--tj-money-px` is the measured width, rounded up to a hundredth of a pixel
+ *  so it can never be a hair narrower than the figure it stands in for. A
+ *  clipped element gets `0px`: its width is the cell's, exactly as it is with
+ *  privacy off.
  */
+function reserveWidth(width: number): string {
+  return `${Math.ceil(width * 100) / 100}px`;
+}
+
 function reserveMoney(el: HTMLElement, shown: string, clipped = isClipped(el)): void {
   if (!el.style || typeof el.style.setProperty !== "function") return;
   el.style.setProperty("--tj-money-ch", String(Math.max(4, shown.length)));
@@ -212,7 +239,7 @@ function reserveMoney(el: HTMLElement, shown: string, clipped = isClipped(el)): 
   }
   if (el.isConnected) {
     const width = measureMoneyWidth(el, shown);
-    if (width !== null) el.style.setProperty("--tj-money-px", `${Math.ceil(width * 10) / 10 + 0.1}px`);
+    if (width !== null) el.style.setProperty("--tj-money-px", reserveWidth(width));
     return;
   }
   pendingWidth.set(el, shown);
@@ -240,7 +267,7 @@ function drainPending(keepDetached: boolean): void {
       continue;
     }
     const width = measureMoneyWidth(el, shown);
-    if (width !== null) el.style.setProperty("--tj-money-px", `${Math.ceil(width * 10) / 10 + 0.1}px`);
+    if (width !== null) el.style.setProperty("--tj-money-px", reserveWidth(width));
   }
 }
 
@@ -338,6 +365,33 @@ export function showMoneyText(
 }
 
 /**
+ * The element that holds the figure's text, and therefore its reserved width.
+ *
+ * Every host is the element itself except a table cell. A cell cannot carry a
+ * reservation: in an auto-layout table a column's width comes from what its
+ * cells contain, and CSS does not let `min-width` on a `<td>` feed back into
+ * that — a `--tj-money-px` set there is inert. The mask is also shorter than the
+ * figure it replaces, so every column in such a table reflowed when privacy was
+ * toggled. A cell therefore keeps its padding, alignment, tone and accessible
+ * name, and the figure gets its own inline-block inside it in BOTH states: the
+ * reservation is then part of the cell's intrinsic width, and the column keeps
+ * the width the real figure gave it.
+ *
+ * One figure per cell, as before: the cell's content is replaced, and a caller
+ * that adds a marker afterwards (the ledger's partly-open asterisk) appends it
+ * beside this box.
+ */
+function figureHost(el: HTMLElement): HTMLElement {
+  if (el.tagName !== "TD" && el.tagName !== "TH") return el;
+  const doc = el.ownerDocument;
+  if (!doc) return el;
+  while (el.firstChild) el.removeChild(el.firstChild);
+  const host = doc.createElement("span");
+  el.appendChild(host);
+  return host;
+}
+
+/**
  * Put a figure on an element: text, mask class, and — only when asked — the
  * accessible label.
  *
@@ -353,20 +407,28 @@ export function showFigure(
   options: FigureOptions & { aria?: boolean } = {}
 ): Figure {
   const fig = figure(settings, shown, options);
+  const host = figureHost(el);
   // Native DOM calls, not Obsidian's sugar: the same helper runs in the app,
   // in the jsdom view tests and in every synthetic host, and all three must
   // make the same decision about what the reader can see.
-  el.textContent = fig.text;
+  host.textContent = fig.text;
   // Obsidian's `createEl({text})` also leaves a `text` field on the element in
   // several synthetic hosts; keep it in step so a view test reads what the
   // reader sees.
-  (el as unknown as { text?: string }).text = fig.text;
-  el.classList.add(fig.cls);
+  (host as unknown as { text?: string }).text = fig.text;
+  host.classList.add(fig.cls);
+  if (host !== el) (el as unknown as { text?: string }).text = fig.text;
   // From the real string, in both states: the mask must never make a money
   // value narrower than the figure it replaces. The width is measured from the
   // font (see `measureMoneyWidth`), so the reserved box is the real figure's
-  // own width; `.tj-money` in styles.css caps it at the cell it lands in.
-  reserveMoney(el, shown);
+  // own width.
+  //
+  // A cell's own `overflow: hidden` is not a reason to reserve nothing: the
+  // cell is clipped by design, but its content still decides the column's
+  // width, so the reservation must reach the table algorithm. Every other host
+  // that clips (a risk stat in a grid cell, a fact cell that already ellipsises)
+  // keeps the width its container gives it, exactly as it does with privacy off.
+  reserveMoney(host, shown, host === el && isClipped(el));
   if (options.aria) el.setAttribute("aria-label", fig.label);
   return fig;
 }

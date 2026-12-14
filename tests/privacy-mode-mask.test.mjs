@@ -357,6 +357,61 @@ test("privacy off: every dollar is real and no mask is on screen", async () => {
   }
 });
 
+test("privacy on: a masked dollar in a table sits in its own box, so a column can reserve its width", async () => {
+  // An auto-layout table sizes a column from its cells' contents, and `min-width`
+  // on a <td> does not feed back into that. The figure therefore lives in an
+  // inline-block inside the cell, in both states; without it the mask would
+  // reflow every column when privacy is toggled.
+  const table = renderTradeLog(true);
+  const ledgerCells = [...table.querySelectorAll(".tj-tbl-pnl")].filter((td) => td.textContent?.trim() === MASK);
+  assert.ok(ledgerCells.length > 0, "the ledger masked a gross figure");
+  for (const td of ledgerCells) {
+    const box = td.querySelector(":scope > .tj-money");
+    assert.ok(box, "the ledger figure has its own box inside the cell");
+    assert.equal(box.textContent.trim(), MASK, "the box holds the mask");
+    assert.ok(
+      Number.parseFloat(box.style.getPropertyValue("--tj-money-ch")) >= 4,
+      "the box reserves the width of the figure it replaces"
+    );
+  }
+
+  const { root, view } = await mountTradeDetail(true);
+  try {
+    const execs = [...root.querySelectorAll(".tj-td-execs-table tbody td")].filter(
+      (td) => td.textContent?.trim() === MASK
+    );
+    assert.ok(execs.length >= 3, "the executions table masked its P&L and fee dollars");
+    for (const td of execs) {
+      const box = td.querySelector(":scope > .tj-money");
+      assert.ok(box, "the execution figure has its own box inside the cell");
+      assert.ok(
+        Number.parseFloat(box.style.getPropertyValue("--tj-money-ch")) >= 4,
+        "the execution box reserves the figure's width"
+      );
+    }
+  } finally {
+    await view.onClose();
+  }
+});
+
+test("privacy off: the table money box shows the real figure and carries no mask", async () => {
+  const table = renderTradeLog(false);
+  const cell = table.querySelector(".tj-tbl-pnl");
+  const box = cell?.querySelector(":scope > .tj-money");
+  assert.ok(box, "the ledger figure has its own box with privacy off too");
+  assert.match(box.textContent.trim(), /^[+-]\$/, "the box shows the real amount");
+  assert.ok(!table.textContent.includes(MASK), "no mask when privacy is off");
+
+  const { root, view } = await mountTradeDetail(false);
+  try {
+    const execs = [...root.querySelectorAll(".tj-td-execs-table tbody td")].filter((td) => /\p{Sc}\s?\d/u.test(td.textContent || ""));
+    assert.ok(execs.length >= 3, "the executions table shows real dollars");
+    for (const td of execs) assert.ok(td.querySelector(":scope > .tj-money"), "each dollar is still inside its own box");
+  } finally {
+    await view.onClose();
+  }
+});
+
 test("privacy on: a hover card masks its dollars and keeps its points, R and counts", () => {
   const root = win.document.body.createDiv({ cls: "tj-privacy" });
   const anchor = root.createDiv();
