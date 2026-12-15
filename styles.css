@@ -7043,6 +7043,21 @@ body.theme-light .tj-settings .tj-set-logo { filter: invert(1); }
 .tj-pcal-num { font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium); color: var(--tj-fg-3); line-height: 1; }
 .tj-pcal-num-out { color: var(--tj-fg-3); font-weight: var(--tj-w-medium); }
 .tj-pcal-val { font-size: var(--tj-fs-body); font-weight: var(--tj-w-bold); color: var(--text-normal); line-height: 1; }
+/* The calendar centres its figures with flexbox, so the day number and the value
+   share one centre line. A masked value is shorter than the figure it replaces
+   and its box keeps the figure's width (`.tj-money` reserves it), so the mask
+   used to sit at the START of that wider box and land half the difference left
+   of the day number — further left the wider the hidden figure was. The box is
+   what is centred; the text inside it has to be centred too.
+   The reservation is also capped at the cell: a seven-column grid in a narrow
+   card gives a cell less width than a figure like "-$1,234" needs, and the box
+   used to hang out of the card. It can never be wider than its cell now, and the
+   cell keeps clipping what does not fit, exactly as it does with privacy off. */
+.tj-pcal-val.tj-money,
+.tj-pcal-wkpnl.tj-money {
+  text-align: center;
+  min-width: min(var(--tj-money-px, calc(var(--tj-money-ch, 8) * 1ch + 1ch)), 100%);
+}
 .tj-pcal-wk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; border-radius: 9px; }
 .tj-pcal-wknum { font-size: var(--tj-fs-small); font-weight: var(--tj-w-bold); color: var(--tj-fg-3); }
 .tj-pcal-wkpnl { font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium); color: var(--tj-fg-3); }
