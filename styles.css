@@ -13430,21 +13430,39 @@ body.theme-light .tj-nav-sidebar {
 
 /* Footer strip: the privacy toggle sits below the scrolling list, in its own
    non-scrolling row. It is a flex sibling of the list, so the list's height
-   stops above it — the strip never overlaps a page and never scrolls away. */
+   stops above it — the strip never overlaps a page and never scrolls away.
+   The strip is invisible as a container: no rule, no fill, no shadow. The line
+   that used to sit under the list is gone, so the eye reads as loose in the
+   rail's corner rather than as the last cell of a table. The 1px the rule used
+   to take moved into the top padding, so the strip is still 28px tall and the
+   list above it keeps exactly the height it had. Obsidian's own status-bar
+   divider still runs below this strip; that one is the host's and is left
+   exactly as it is. */
 .tj-nav-sidebar .tj-nav-footer {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 3px 6px 4px;
-  border-top: 1px solid var(--background-modifier-border);
+  padding: 4px 6px 4px;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 /* A quiet 20px square: the glyph carries the state and the colour only whispers
    it. Nothing here paints a box — no fill, no frame, no shadow — in either
    state, so the toggle reads as part of the rail rather than as a button.
    20px sits under the 24x24 target floor, which WCAG 2.5.8 allows for a lone
    control: the 24px circle around its centre stays inside this strip and never
-   reaches a page row (asserted in the footer geometry browser test). */
+   reaches a page row (asserted in the footer geometry browser test).
+   At rest the whole control is painted at 0.7 alpha, which pulls the glyph most
+   of the way into the rail's grey so it is almost gone until you look for it.
+   0.7 is the faintest it may go and still be a control: alpha drags the glyph
+   colour towards the sidebar background, and the off state in Light is the
+   first to break the 3:1 UI floor — 0.65 lands at 2.89:1 and 0.45 at 2.00:1, so
+   the ask for 0.45–0.5 is not available. 0.7 measures 3.20:1 there and 4.15:1
+   in Dark, with the on state a step stronger at 4.38:1 and 4.80:1. The footer
+   geometry test composites the glyph through this alpha rather than trusting
+   the declared colour. */
 .tj-nav-sidebar .tj-nav-privacy {
   display: inline-flex;
   align-items: center;
@@ -13457,14 +13475,17 @@ body.theme-light .tj-nav-sidebar {
   box-shadow: none !important;
   border-radius: 6px;
   color: var(--tj-fg-2);
+  opacity: 0.7;
   cursor: pointer;
-  transition: color 150ms ease;
+  transition: opacity 150ms ease, color 150ms ease;
 }
 .tj-nav-sidebar .tj-nav-privacy svg { width: 14px; height: 14px; }
-/* Hover is a small lift in the same family, never a fill. */
+/* Hover is a small lift in the same family, never a fill: the glyph comes back
+   to full strength and a step towards the body text colour. */
 .tj-nav-sidebar .tj-nav-privacy:hover {
   background: transparent !important;
   color: color-mix(in srgb, var(--tj-fg-2) 40%, var(--text-normal));
+  opacity: 1;
 }
 /* On and off are told apart by the glyph first (crossed eye vs open eye) and by
    one step of colour second: muted grey when off, the body text colour warmed
@@ -13477,10 +13498,13 @@ body.theme-light .tj-nav-sidebar {
 .tj-nav-sidebar .tj-nav-privacy.is-on:hover {
   color: var(--text-normal);
 }
-/* The ring is the one strong mark this control may draw, and only for keys. */
+/* The ring is the one strong mark this control may draw, and only for keys. It
+   also restores the glyph to full contrast, so a keyboard user never meets the
+   faded resting state without a way to read the control. */
 .tj-nav-sidebar .tj-nav-privacy:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
+  opacity: 1;
 }
 
 /* Edit mode: a plain toolbar where the search sits (nothing floats, so it

@@ -193,6 +193,7 @@ function measure(scenario: string): any {
 
   const cs = getComputedStyle(button);
   const rootCs = getComputedStyle(root);
+  const footerCs = getComputedStyle(footer);
   const icon = button.dataset.icon ?? null;
   return {
     scenario,
@@ -204,7 +205,18 @@ function measure(scenario: string): any {
     root: { ...rootBox, paddingBottom: rootCs.paddingBottom, paddingLeft: rootCs.paddingLeft, overflowY: rootCs.overflowY },
     pane: paneBox,
     body: bodyBox,
-    footer: { ...footerBox, paddingTop: getComputedStyle(footer).paddingTop, paddingBottom: getComputedStyle(footer).paddingBottom },
+    footer: {
+      ...footerBox,
+      paddingTop: footerCs.paddingTop,
+      paddingBottom: footerCs.paddingBottom,
+      // What the strip itself paints, so a rule, a fill or a shadow cannot come
+      // back unnoticed: the strip must be invisible as a container.
+      borderWidth: [footerCs.borderTopWidth, footerCs.borderRightWidth, footerCs.borderBottomWidth, footerCs.borderLeftWidth].join(" "),
+      borderStyle: footerCs.borderTopStyle,
+      backgroundColor: footerCs.backgroundColor,
+      boxShadow: footerCs.boxShadow,
+      outlineStyle: footerCs.outlineStyle,
+    },
     list: {
       ...listBox,
       clientHeight: list.clientHeight,

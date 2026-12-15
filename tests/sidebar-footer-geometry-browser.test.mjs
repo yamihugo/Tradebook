@@ -57,6 +57,14 @@ body.theme-light {
   padding-bottom: max(var(--safe-area-inset-bottom), var(--size-4-8));
   overflow: auto;
 }
+/* The host's own status bar, with the divider Obsidian draws above it. The rail
+   sits above this element in the real app; the probe paints one so the test can
+   check the plugin left the host's line alone. Fixed, so it never moves the
+   stage the geometry is measured in. */
+.status-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 22px;
+  border-top: 1px solid var(--background-modifier-border);
+}
 `;
 
 const luminance = (rgb) => {
@@ -81,10 +89,19 @@ const alpha = (value) => {
   const match = /rgba\([\d.]+,\s*[\d.]+,\s*[\d.]+,\s*([\d.]+)\)/.exec(value || "");
   return match ? Number(match[1]) : value === "transparent" ? 0 : 1;
 };
-const contrast = (foreground, background) => {
-  const [a, b] = [luminance(parseRgb(foreground)), luminance(parseRgb(background))].sort((x, y) => y - x);
+const ratioOf = (foregroundRgb, backgroundRgb) => {
+  const [a, b] = [luminance(foregroundRgb), luminance(backgroundRgb)].sort((x, y) => y - x);
   return (a + 0.05) / (b + 0.05);
 };
+
+/** What the eye actually meets: the glyph colour at `alpha` over the sidebar. */
+const paintedContrast = (colour, background, alphaValue) => {
+  const [fg, bg] = [parseRgb(colour), parseRgb(background)];
+  return ratioOf(fg.map((channel, i) => alphaValue * channel + (1 - alphaValue) * bg[i]), bg);
+};
+
+/** The resting alpha this ticket settles on: faint, but never under 3:1. */
+const REST_OPACITY = 0.7;
 
 test(
   "the sidebar footer stays below the list, the list stays reachable, and the toggle reads in both themes",
@@ -204,7 +221,7 @@ test(
       // the pointer could never reach the button.
       await cdp("Emulation.setDeviceMetricsOverride", { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
       await evaluate(`document.head.appendChild(Object.assign(document.createElement('style'),{textContent:${JSON.stringify(HOST_CSS + "\n" + css)}}));`);
-      await evaluate(`document.body.innerHTML = '<div id="stage"></div>';`);
+      await evaluate(`document.body.innerHTML = '<div class="status-bar"></div><div id="stage"></div>';`);
       await evaluate(bundle.outputFiles[0].text);
 
       const report = [];
@@ -263,9 +280,24 @@ test(
             if (Math.abs(m.list.clientHeight - Math.round(m.list.height)) > 1) {
               failures.push(`${where}: client height ${m.list.clientHeight} vs box ${m.list.height}`);
             }
-            // A thin row: a hairline, 3px of air, the 20px button, 4px of air.
+            // A thin row, the same 28px it was before the rule went: 4px of air,
+            // the 20px button, 4px of air. The strip is only a carrier for the
+            // control, and the height did not move when the rule did.
             if (Math.abs(m.footer.height - 28) > 1) {
-              failures.push(`${where}: strip height ${m.footer.height}, expected 28px (1px rule + 3 + 20 + 4)`);
+              failures.push(`${where}: strip height ${m.footer.height}, expected 28px (4 + 20 + 4, no rule)`);
+            }
+            // Invisible as a container: no border, no fill, no shadow, no ring.
+            if (m.footer.borderWidth !== "0px 0px 0px 0px" || m.footer.borderStyle !== "none") {
+              failures.push(`${where}: the strip draws a ${m.footer.borderWidth} ${m.footer.borderStyle} border`);
+            }
+            if (alpha(m.footer.backgroundColor) !== 0) {
+              failures.push(`${where}: the strip paints ${m.footer.backgroundColor}`);
+            }
+            if (m.footer.boxShadow !== "none") {
+              failures.push(`${where}: the strip paints a box-shadow`);
+            }
+            if (m.footer.outlineStyle !== "none") {
+              failures.push(`${where}: the strip draws a ${m.footer.outlineStyle} outline`);
             }
             // Small: a 20px button, a 14px glyph, a 6px corner.
             if (Math.abs(m.button.width - 20) > 0.5 || Math.abs(m.button.height - 20) > 0.5) {
@@ -294,10 +326,15 @@ test(
             if (m.button.boxShadow !== "none") {
               failures.push(`${where}: the button paints a box-shadow`);
             }
-            if (m.button.opacity !== "1") {
-              // A dimmed glyph is a second, undeclared colour: the contrast
-              // numbers below would no longer describe what is on screen.
-              failures.push(`${where}: the button is painted at opacity ${m.button.opacity}`);
+            // Faint at rest: the control is painted through an alpha, so the
+            // contrast below composites the glyph towards the sidebar instead
+            // of trusting the colour the rule declares.
+            const restOpacity = Number(m.button.opacity);
+            if (Math.abs(restOpacity - REST_OPACITY) > 0.001) {
+              failures.push(`${where}: the button rests at opacity ${m.button.opacity}, expected ${REST_OPACITY}`);
+            }
+            if (restOpacity >= 1) {
+              failures.push(`${where}: the button is not faded at rest (opacity ${m.button.opacity})`);
             }
             if (m.pane.bottom - m.button.bottom < 3 || m.pane.right - m.button.right < 3) {
               failures.push(`${where}: the focus ring would be clipped at the rail's edge`);
@@ -337,24 +374,47 @@ test(
             }
             if (m.items < 1) failures.push(`${where}: no nav rows rendered`);
 
-            const ratio = contrast(m.button.color, m.sidebarBackground);
+            const ratio = paintedContrast(m.button.color, m.sidebarBackground, restOpacity);
             if (ratio < 3) {
               failures.push(
-                `${where}: icon ${m.button.color} on ${m.sidebarBackground} is ${ratio.toFixed(2)}:1, under the 3:1 UI floor`
+                `${where}: icon ${m.button.color} at opacity ${restOpacity} on ${m.sidebarBackground} is ${ratio.toFixed(2)}:1, under the 3:1 UI floor`
               );
             }
+            report[report.length - 1].opacity = restOpacity;
             report[report.length - 1].contrast = Number(ratio.toFixed(2));
           }
         }
       }
 
-      // Hover: the colour lifts, and nothing else appears. Both states are
-      // checked — the filled box this ticket removes was the on state's own
-      // accent wash, and hover used to add a second one. Headless Chrome does
-      // not track a synthetic pointer's hover, so the pseudo-class is forced on
-      // the real button through the protocol; the computed style below is the
-      // style the browser would paint.
-      await evaluate(`document.body.className = "theme-dark";`);
+      // At rest the on state must read a little stronger than off — same alpha,
+      // one colour step — or a trader who looks for the eye cannot tell it is on.
+      const resting = new Map(report.map((r) => [`${r.theme}-${r.privacyMode ? "on" : "off"}`, r.contrast]));
+      for (const theme of ["dark", "light"]) {
+        const off = resting.get(`${theme}-off`);
+        const on = resting.get(`${theme}-on`);
+        if (!(on >= 3 && off >= 3)) failures.push(`${theme}: a resting state is under the UI floor (off ${off}:1, on ${on}:1)`);
+        if (!(on > off)) failures.push(`${theme}: the on state (${on}:1) is not stronger than off (${off}:1) at rest`);
+      }
+
+      // The line that went is ours. The host status bar's divider is not, so it
+      // must still be painted after the rail has restyled its own foot.
+      for (const theme of ["dark", "light"]) {
+        await evaluate(`document.body.className = ${JSON.stringify(theme === "dark" ? "theme-dark" : "theme-light")};`);
+        const bar = await evaluate(`(() => {
+          const cs = getComputedStyle(document.querySelector(".status-bar"));
+          return { width: cs.borderTopWidth, style: cs.borderTopStyle };
+        })()`);
+        if (bar.width !== "1px" || bar.style !== "solid") {
+          failures.push(`${theme}: the host's status bar lost its divider (${bar.width} ${bar.style})`);
+        }
+      }
+
+      // Hover: the colour lifts and the glyph returns to full strength, and
+      // nothing else appears. Headless Chrome does not track a synthetic
+      // pointer's hover, so the pseudo-class is forced on the real button
+      // through the protocol; the computed style below is the style the browser
+      // would paint. Both themes and both states: a faded resting glyph is only
+      // honest if the pointer brings it back.
       await cdp("DOM.enable");
       await cdp("CSS.enable");
       const privacyNodeId = async () => {
@@ -364,47 +424,70 @@ test(
         return nodeId;
       };
       const hovered = [];
-      for (const privacyMode of [false, true]) {
-        await evaluate(`sidebarProbe.mount("few", ${privacyMode}, 480)`);
-        const resting = await evaluate(`sidebarProbe.measure("few")`);
-        const nodeId = await privacyNodeId();
-        await cdp("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        const under = await evaluate(`sidebarProbe.measure("few")`);
-        await cdp("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
-        hovered.push({ privacyMode, resting: resting.button, under: under.button });
-        const where = `hover, privacy ${privacyMode ? "on" : "off"}`;
-        if (alpha(under.button.background) !== 0) failures.push(`${where}: the button paints ${under.button.background}`);
-        if (under.button.borderWidth !== "0px 0px 0px 0px") failures.push(`${where}: the button draws a ${under.button.borderWidth} border`);
-        if (under.button.outlineStyle !== "none") failures.push(`${where}: the button draws an outline on hover`);
-        if (under.button.color === resting.button.color) failures.push(`${where}: the colour did not move at all`);
-        if (luminance(parseRgb(under.button.color)) <= luminance(parseRgb(resting.button.color))) {
-          failures.push(`${where}: the colour went darker (${resting.button.color} -> ${under.button.color})`);
+      for (const theme of ["dark", "light"]) {
+        await evaluate(`document.body.className = ${JSON.stringify(theme === "dark" ? "theme-dark" : "theme-light")};`);
+        for (const privacyMode of [false, true]) {
+          await evaluate(`sidebarProbe.mount("few", ${privacyMode}, 480)`);
+          const resting = await evaluate(`sidebarProbe.measure("few")`);
+          const nodeId = await privacyNodeId();
+          await cdp("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          const under = await evaluate(`sidebarProbe.measure("few")`);
+          await cdp("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+          const where = `${theme} hover, privacy ${privacyMode ? "on" : "off"}`;
+          const restRatio = paintedContrast(resting.button.color, resting.sidebarBackground, Number(resting.button.opacity));
+          const ratio = paintedContrast(under.button.color, under.sidebarBackground, Number(under.button.opacity));
+          hovered.push({ theme, privacyMode, resting: resting.button, under: under.button, ratio: Number(ratio.toFixed(2)) });
+          if (alpha(under.button.background) !== 0) failures.push(`${where}: the button paints ${under.button.background}`);
+          if (under.button.borderWidth !== "0px 0px 0px 0px") failures.push(`${where}: the button draws a ${under.button.borderWidth} border`);
+          if (under.button.outlineStyle !== "none") failures.push(`${where}: the button draws an outline on hover`);
+          if (under.button.opacity !== "1") failures.push(`${where}: the glyph stays at opacity ${under.button.opacity}`);
+          if (under.button.color === resting.button.color) failures.push(`${where}: the colour did not move at all`);
+          // Dark lifts the glyph towards white and Light pulls it towards ink,
+          // so the invariant that holds in both is contrast, asserted below.
+          // Readable, not merely present: hover clears the 4.5:1 text floor and
+          // lifts well clear of the resting number it came from.
+          if (ratio < 4.5) failures.push(`${where}: ${under.button.color} is ${ratio.toFixed(2)}:1, not clearly readable`);
+          if (!(ratio > restRatio)) failures.push(`${where}: hover (${ratio.toFixed(2)}:1) is no stronger than rest (${restRatio.toFixed(2)}:1)`);
         }
-        const ratio = contrast(under.button.color, under.sidebarBackground);
-        if (ratio < 3) failures.push(`${where}: ${under.button.color} is ${ratio.toFixed(2)}:1`);
       }
 
-      // Keyboard focus keeps a visible ring: Tab reaches the button, and the
-      // ring is the one strong mark this control is allowed to draw.
-      await evaluate(`sidebarProbe.mount("few", false, 480)`);
-      let focused = false;
-      for (let i = 0; i < 40 && !focused; i++) {
-        await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
-        await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
-        focused = await evaluate(`document.activeElement?.classList?.contains("tj-nav-privacy") === true`);
+      // Keyboard focus keeps a visible ring and full contrast: the faded state
+      // is never the last word for someone driving the rail with keys.
+      const focused = [];
+      for (const theme of ["dark", "light"]) {
+        await evaluate(`document.body.className = ${JSON.stringify(theme === "dark" ? "theme-dark" : "theme-light")};`);
+        for (const privacyMode of [false, true]) {
+          await evaluate(`sidebarProbe.mount("few", ${privacyMode}, 480)`);
+          let reached = false;
+          for (let i = 0; i < 40 && !reached; i++) {
+            await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+            await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+            reached = await evaluate(`document.activeElement?.classList?.contains("tj-nav-privacy") === true`);
+          }
+          assert.equal(reached, true, `Tab reaches the privacy button (${theme})`);
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          const ring = await evaluate(`(() => {
+            const el = document.querySelector(".tj-nav-privacy");
+            const cs = getComputedStyle(el);
+            const rail = getComputedStyle(document.querySelector(".tj-nav-sidebar"));
+            return {
+              style: cs.outlineStyle, width: cs.outlineWidth, colour: cs.outlineColor, offset: cs.outlineOffset,
+              opacity: cs.opacity, icon: cs.color, background: rail.backgroundColor,
+            };
+          })()`);
+          const where = `${theme} focus, privacy ${privacyMode ? "on" : "off"}`;
+          const ratio = paintedContrast(ring.icon, ring.background, Number(ring.opacity));
+          focused.push({ theme, privacyMode, ring, ratio: Number(ratio.toFixed(2)) });
+          assert.deepEqual(
+            { style: ring.style, width: parseFloat(ring.width) >= 2, accent: ring.colour === "rgb(130, 97, 214)" },
+            { style: "solid", width: true, accent: true },
+            `the focus ring should be a 2px accent outline, got ${JSON.stringify(ring)}`
+          );
+          if (ring.opacity !== "1") failures.push(`${where}: the glyph is still faded at opacity ${ring.opacity}`);
+          if (ratio < 4.5) failures.push(`${where}: ${ring.icon} is ${ratio.toFixed(2)}:1, not at full contrast`);
+        }
       }
-      assert.equal(focused, true, "Tab reaches the privacy button");
-      const ring = await evaluate(`(() => {
-        const el = document.querySelector(".tj-nav-privacy");
-        const cs = getComputedStyle(el);
-        return { style: cs.outlineStyle, width: cs.outlineWidth, colour: cs.outlineColor, offset: cs.outlineOffset };
-      })()`);
-      assert.deepEqual(
-        { style: ring.style, width: parseFloat(ring.width) >= 2, accent: ring.colour === "rgb(130, 97, 214)" },
-        { style: "solid", width: true, accent: true },
-        `the focus ring should be a 2px accent outline, got ${JSON.stringify(ring)}`
-      );
 
       // Keyboard activation: native button activation in a real browser. Enter
       // fires the click on keydown; Space on keyup. The view re-renders on
@@ -447,15 +530,35 @@ test(
           state: r.privacyMode ? "on" : "off",
           icon: r.icon,
           colour: r.button.color,
+          opacity: r.opacity,
           background: r.sidebarBackground,
           ratio: r.contrast,
         }])).values()],
         hover: hovered.map((h) => ({
+          theme: h.theme,
           state: h.privacyMode ? "on" : "off",
           resting: h.resting.color,
+          restingOpacity: h.resting.opacity,
           hovered: h.under.color,
+          hoveredOpacity: h.under.opacity,
+          ratio: h.ratio,
           background: h.under.background,
         })),
+        focus: focused.map((f) => ({
+          theme: f.theme,
+          state: f.privacyMode ? "on" : "off",
+          ring: `${f.ring.width} ${f.ring.style} ${f.ring.colour} at ${f.ring.offset}`,
+          icon: f.ring.icon,
+          opacity: f.ring.opacity,
+          ratio: f.ratio,
+        })),
+        stripPaint: [...new Map(report.map((r) => [r.theme, {
+          theme: r.theme,
+          border: `${r.footer.borderWidth} ${r.footer.borderStyle}`,
+          background: r.footer.backgroundColor,
+          boxShadow: r.footer.boxShadow,
+          outline: r.footer.outlineStyle,
+        }])).values()],
         fit: report.map((r) => ({
           theme: r.theme, scenario: r.scenario, viewport: r.height, privacyMode: r.privacyMode,
           paneBottom: r.pane.bottom, stripBottom: r.footer.bottom,
