@@ -13371,6 +13371,19 @@ body.theme-light .tj-nav-sidebar .tj-nav-wordmark {
   filter: invert(1);
 }
 
+/* The rail is its own ItemView, outside `.tj-app`, so Light mode's text ramp
+   never reached it: the dark theme's greys painted on a light sidebar measured
+   2.0:1 (secondary) and 3.2:1 (quietest) — below the 4.5:1 text floor and the
+   3:1 UI floor. Remap to the same host-derived light ramp the app uses; no new
+   colour, and the privacy button's off-state icon is a real control, not a
+   faint hint. */
+body.theme-light .tj-nav-sidebar {
+  --tj-fg-1: var(--text-normal);
+  --tj-fg-2: var(--text-muted);
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
+  --tj-fg-4: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
+}
+
 .tj-nav-sidebar .tj-nav-customize {
   position: absolute;
   top: 50%;
@@ -13401,6 +13414,54 @@ body.theme-light .tj-nav-sidebar .tj-nav-wordmark {
 .tj-nav-sidebar .tj-nav-customize.is-on {
   background: color-mix(in srgb, var(--interactive-accent) 14%, transparent) !important;
   color: var(--interactive-accent);
+}
+
+/* Footer strip: the privacy toggle sits below the scrolling list, in its own
+   non-scrolling row. It is a flex sibling of the list, so the list's height
+   stops above it — the strip never overlaps a page and never scrolls away. */
+.tj-nav-sidebar .tj-nav-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+/* Same metrics and tokens as the Customize button in the header: a 24px square,
+   quiet until hovered, accent when on. No new colour. */
+.tj-nav-sidebar .tj-nav-privacy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 6px;
+  color: var(--tj-fg-2);
+  opacity: 0.85;
+  cursor: pointer;
+  transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+.tj-nav-sidebar .tj-nav-privacy svg { width: 15px; height: 15px; }
+.tj-nav-sidebar .tj-nav-privacy:hover {
+  background: var(--background-modifier-hover) !important;
+  color: var(--text-normal);
+  opacity: 1;
+}
+/* On and off are told apart by the glyph first (crossed eye vs open eye); the
+   accent tint is a second, redundant cue for anyone who reads colour faster. */
+.tj-nav-sidebar .tj-nav-privacy.is-on {
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent) !important;
+  color: var(--interactive-accent);
+  opacity: 1;
+}
+.tj-nav-sidebar .tj-nav-privacy:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  opacity: 1;
 }
 
 /* Edit mode: a plain toolbar where the search sits (nothing floats, so it
