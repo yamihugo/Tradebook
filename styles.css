@@ -6191,6 +6191,35 @@ textarea.tj-anno-textinput {
      won. --text-normal is the theme's body ink, legible in both themes. */
   color: var(--text-normal);
 }
+/* The box keeps the figure's width, but the mask is four bullets: where the
+   mask's text sits inside that box has to be where the figure sat. A surface
+   that aligns its figures with `text-align` needs nothing here — the mask
+   inherits the alignment. A surface that pushes a figure to the end of its
+   column with flexbox (`align-items: flex-end`, `margin-left: auto`,
+   `space-between`) has no text-align to inherit, and the mask used to start at
+   the box's left edge, a figure's width short of the label above it. Those
+   surfaces say so once, on the class that does the pushing, and every money
+   figure inside them follows: the Trade Detail hero, Home's account balance
+   and the rows beneath it, an account's performance rows, the floor on the
+   risk axis, the paid-out badge and the progress figures. A figure that is
+   aligned to the start gets no rule — the mask starts where it started. The
+   calendar centres its two figures with `text-align: center` further down. */
+:is(
+  .tj-td-hero-metric,
+  .tj-ha-hero-head,
+  .tj-ha-row-meta,
+  .tj-acc-mrow,
+  .tj-acc-cashbadge,
+  .tj-acct-prog-lbl
+) .tj-money,
+.tj-acc-riskaxis > span:last-child .tj-money {
+  text-align: end;
+}
+/* Under 720px the hero stacks and its figures sit at the start of their
+   column, so the mask does too. */
+@media (max-width: 720px) {
+  .tj-td-hero-metric .tj-money { text-align: start; }
+}
 
 /* ==========================================================================
    Settings — match our design language
@@ -11362,7 +11391,10 @@ body.theme-light .tj-app .tj-pcal-cell.is-other:focus-visible { border-style: so
 .tj-costs-row-value { padding-left: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--tj-fg-2); }
 @container (min-width: 300px) {
   .tj-costs-row { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+  /* One line: the figure closes the row, so the mask ends where it ended. */
   .tj-costs-row-value { padding-left: 0; margin-left: auto; }
+  .tj-costs-row-value.tj-money,
+  .tj-costs-row-value .tj-money { text-align: end; }
 }
 .tj-costs-footer { margin-top: auto; padding-top: 6px; border-top: 1px solid var(--background-modifier-border); font-size: var(--tj-fs-small); color: var(--tj-fg-3); }
 .tj-costs-delta { flex: 0 0 auto; margin-left: auto; white-space: nowrap; font-size: var(--tj-fs-small); color: var(--tj-fg-3); font-variant-numeric: tabular-nums; }
