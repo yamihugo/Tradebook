@@ -5,7 +5,7 @@ const { JSDOM } = await import("jsdom");
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { pretendToBeVisual: true, runScripts: "outside-only" });
 const win = dom.window;
 const uiBundle = await build({
-  stdin: { contents: `import {TradeDetailView} from './src/views/tradeDetailView'; import {renderTradeCard} from './src/lib/tradeCard'; import {tradeToMarkdown,parseTradeFromMarkdown} from './src/storage'; import {TFile} from 'obsidian'; import {AddTradePanel} from './src/views/addTradePanel'; import {CORE_SYMBOLS} from './src/futures'; window.metricsAPI={TradeDetailView,renderTradeCard,tradeToMarkdown,parseTradeFromMarkdown,TFile,AddTradePanel,CORE_SYMBOLS};`, resolveDir: new URL("../", import.meta.url).pathname, loader: "ts" },
+  stdin: { contents: `import {TradeDetailView} from './src/views/tradeDetailView'; import {renderReviewPage} from './src/lib/exportReviewPage'; import {tradeToMarkdown,parseTradeFromMarkdown} from './src/storage'; import {TFile} from 'obsidian'; import {AddTradePanel} from './src/views/addTradePanel'; import {CORE_SYMBOLS} from './src/futures'; window.metricsAPI={TradeDetailView,renderReviewPage,tradeToMarkdown,parseTradeFromMarkdown,TFile,AddTradePanel,CORE_SYMBOLS};`, resolveDir: new URL("../", import.meta.url).pathname, loader: "ts" },
   bundle: true, write: false, platform: "browser", format: "iife", loader: { ".png": "dataurl", ".svg": "dataurl" },
   plugins: [{ name: "synthetic-host", setup(b) {
     b.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "host" }));

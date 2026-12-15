@@ -676,19 +676,19 @@ export default class TradebookPlugin extends Plugin {
       callback: () => this.ensurePrintQueueLeaf(),
     });
 
-    // The 1.1.4 page export lives here, beside the Trade Card the head button
-    // still opens: the new page is approved by eye before the button changes, so
-    // the two are reachable at once and neither replaces the other yet.
+    // The 1.1.4 review-page export: one command, the same dialog the Trade
+    // Detail head button opens. The old Trade Card is gone (git is its fallback),
+    // so there is exactly one picture a trade leaves the journal as.
     this.addCommand({
       id: "export-review-page",
-      name: "Export review page as picture",
+      name: "Export review page",
       callback: () => {
         const view = this.app.workspace.getActiveViewOfType(TradeDetailView);
         if (!view?.trade) {
           new Notice("Open a trade to export its review page.");
           return;
         }
-        view.showReviewExportPanel();
+        view.showExportPanel();
       },
     });
 

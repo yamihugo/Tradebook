@@ -1,9 +1,9 @@
 import type { Trade } from "../../src/types";
 
 /**
- * The synthetic trade the export pictures are drawn from.
+ * The synthetic trade the exported page is drawn from.
  *
- * These are the same values the Trade Card harness uses: one fabricated MES
+ * These are the same values the review-page harness uses: one fabricated MES
  * trade with a written review, tags, a rating, costs and a set of fabricated
  * charts. Nothing here is a journal, a vault file or a real trader's note — the
  * charts are generated in memory, so no real print can reach a picture.

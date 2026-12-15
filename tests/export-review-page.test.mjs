@@ -3,17 +3,18 @@ import { build } from "esbuild";
 import { test } from "node:test";
 
 /**
- * The exported page's content decisions, without a browser.
+ * The exported review page's decisions, without a browser.
  *
- * The painter is proved in Chromium (`export-page-browser.test.mjs`); these
- * cases pin the rules that decide what the painter is given: which rows exist,
- * what is masked, and what the page says when the trader declared nothing. A
- * regression here would be a page that quietly invents a value or leaks a
- * dollar sign, which no picture test would name as the cause.
+ * The painter is proved in Chromium (`export-review-page-browser.test.mjs`);
+ * these cases pin the rules that decide what the painter is given — which
+ * figures and rows exist, what is masked, what the review says when the trader
+ * declared nothing — and the re-flow rule that keeps a missing section from
+ * leaving a hole. A regression here would be a page that quietly invents a
+ * value, leaks a dollar sign, or draws an empty column.
  */
 
 const result = await build({
-  entryPoints: { page: new URL("../src/lib/exportPage.ts", import.meta.url).pathname },
+  entryPoints: { page: new URL("../src/lib/exportReviewPage.ts", import.meta.url).pathname },
   bundle: true,
   format: "esm",
   platform: "browser",
@@ -51,32 +52,76 @@ const TRADE = {
 };
 
 const options = (overrides = {}) => ({
-  size: "story",
   theme: "dark",
   includeMoney: true,
+  includePrints: true,
+  includeReview: true,
+  includeExecution: true,
   primaryPrint: 0,
+  scale: 2,
   dateFormat: "D MMM YYYY",
-  exportedAt: new Date(2026, 11, 15),
   ...overrides,
 });
 
 const content = (tradeOverrides = {}, optionOverrides = {}) =>
   page.exportPageContent({ ...TRADE, ...tradeOverrides }, "America/New_York", options(optionOverrides));
 
-test("the page's frames are the sizes the card asks for", () => {
-  assert.deepEqual(
-    { width: page.PAGE_FRAMES.story.width, height: page.PAGE_FRAMES.story.minHeight },
-    { width: 1080, height: 1920 },
-  );
-  assert.deepEqual(
-    { width: page.PAGE_FRAMES.a4.width, height: page.PAGE_FRAMES.a4.minHeight },
-    { width: 1240, height: 1754 },
-  );
+test("the landscape frame is 1920 wide and its content is the live content at 1920", () => {
+  assert.equal(page.REVIEW_PAGE_WIDTH, 1920);
+  // 32 px a side is the host view's 12 px plus the app main's 20 px, so the
+  // picture's content box is the width Trade Detail has in a 1920 px pane.
+  assert.deepEqual(page.REVIEW_PAGE_PADDING, { top: 28, right: 32, bottom: 32, left: 32 });
+  assert.equal(1920 - page.REVIEW_PAGE_PADDING.left - page.REVIEW_PAGE_PADDING.right, 1856);
+  assert.equal(page.REVIEW_PAGE_LAYOUT.columnGap, 12);
+  assert.equal(page.REVIEW_PAGE_LAYOUT.leftColumn.ratio, 0.38);
+  assert.equal(page.REVIEW_PAGE_LAYOUT.leftColumn.min, 520);
 });
 
-test("key figures are the trade's own numbers, in the review page's order", () => {
+test("the two columns are the live grid's split, and a missing side re-flows", () => {
+  const both = page.columnWidths(1856, true, true);
+  assert.equal(both.left, 1856 * 0.38);
+  assert.equal(both.right, 1856 - 12 - both.left);
+  assert.equal(both.gap, 12);
+  assert.equal(both.offset, 0);
+
+  // Prints off: the review keeps its readable rail width and centres under the
+  // hero — a deliberate reading column, not a hole and not a 1856 px paragraph.
+  const alone = page.columnWidths(1856, true, false);
+  assert.equal(alone.left, 1856 * 0.38);
+  assert.equal(alone.offset, (1856 - alone.left) / 2);
+  assert.equal(alone.right, 0);
+  // Execution and review off: the prints take the whole width.
+  assert.deepEqual(page.columnWidths(1856, false, true), { left: 0, right: 1856, gap: 0, offset: 0 });
+  // Everything off: the hero stands alone.
+  assert.deepEqual(page.columnWidths(1856, false, false), { left: 0, right: 0, gap: 0, offset: 0 });
+
+  // The 520 px floor is the live CSS minmax() floor.
+  assert.equal(page.columnWidths(1000, true, true).left, 520);
+  assert.equal(page.columnWidths(1000, true, false).left, 520);
+  assert.equal(page.columnWidths(1000, true, false).offset, 240);
+});
+
+test("the three include switches each decide a section, and an empty section is not a hole", () => {
+  const full = content();
+  assert.deepEqual(page.visibleSections(full, options(), 3), { execution: true, review: true, prints: true });
+  assert.deepEqual(page.visibleSections(full, options({ includePrints: false }), 3), { execution: true, review: true, prints: false });
+  assert.deepEqual(page.visibleSections(full, options({ includeReview: false }), 3), { execution: true, review: false, prints: true });
+  assert.deepEqual(page.visibleSections(full, options({ includeExecution: false }), 3), { execution: false, review: true, prints: true });
+  assert.deepEqual(
+    page.visibleSections(full, options({ includePrints: false, includeReview: false, includeExecution: false }), 3),
+    { execution: false, review: false, prints: false },
+  );
+  // A trade with nothing written has no review card even when the switch is on.
+  const silent = content({ rating: 0, psychology_tags: [], mistake_tags: [], review_what_happened: "", review_repeat_change: "" });
+  assert.equal(silent.review, null);
+  assert.equal(page.visibleSections(silent, options(), 3).review, false);
+  // Prints on with no print at all is not an empty frame either.
+  assert.equal(page.visibleSections(full, options(), 0).prints, false);
+});
+
+test("key figures are the trade's own numbers, in the page's order", () => {
   const out = content();
-  assert.deepEqual(out.figures.map((figure) => figure.label), ["Net P&L", "Max points", "R (avg)", "R (max)", "Hold time"]);
+  assert.deepEqual(out.figures.map((figure) => figure.label), ["Net P&L", "Max points", "R (avg)", "R (max)", "Hold Time"]);
   const value = (label) => out.figures.find((figure) => figure.label === label).value;
   assert.equal(value("Net P&L"), "+$295.00");
   assert.equal(value("Max points"), "+20.00 pts");
@@ -84,6 +129,7 @@ test("key figures are the trade's own numbers, in the review page's order", () =
   // against the gross result.
   assert.equal(value("R (avg)"), "+2.00R");
   assert.equal(value("R (max)"), "+2.00R");
+  assert.match(value("Hold Time"), /^\d/);
   assert.equal(out.figures[0].tone, "good");
 });
 
@@ -157,13 +203,10 @@ test("header badges are direction, setup and the review state", () => {
   assert.equal(short.badges[0].text, "Short");
 });
 
-test("the header says when, and the footer says whose trade and when it was exported", () => {
-  const out = content();
-  assert.equal(out.when, "3 Nov 2026 · 09:35 · EST");
-  assert.equal(out.account, "Synthetic");
-  assert.equal(out.exported, "Exported 15 Dec 2026");
+test("the header says when, in the app's own date format", () => {
+  assert.equal(content().when, "3 Nov 2026, 09:35:00");
   const other = page.exportPageContent({ ...TRADE }, "America/New_York", options({ dateFormat: "DD/MM/YYYY" }));
-  assert.ok(other.when.startsWith("03/11/2026"), other.when);
+  assert.equal(other.when, "03/11/2026, 09:35:00");
 });
 
 test("a trade with no result says so with the product's dash, never a zero", () => {

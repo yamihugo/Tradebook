@@ -58,8 +58,7 @@ import { parsePlannedNumber, reviewStatus, planDifferences, type ReviewCheckKey,
 
 export const TRADE_DETAIL_VIEW_TYPE = "tradebook-trade-detail-view";
 
-import { renderTradeCard, type ExportOptions, type ExportOrientation, type ExportTheme, type TradeCardResult } from "../lib/tradeCard";
-import { renderExportPage, type ExportPageOptions, type ExportPageResult, type ExportPageSize, type ExportPageTheme } from "../lib/exportPage";
+import { renderReviewPage, type ExportReviewOptions } from "../lib/exportReviewPage";
 
 function reviewStateHint(state: ReviewState): string {
   switch (state) {
@@ -454,10 +453,10 @@ export class TradeDetailView extends ItemView {
     const headActions = head.createDiv({ cls: "tj-td-head-actions" });
     const exportBtn = headActions.createEl("button", {
       cls: "tj-iconbtn",
-      attr: { type: "button", "aria-label": "Export trade card" },
+      attr: { type: "button", "aria-label": "Export review page" },
     });
     setIcon(exportBtn, "download");
-    attachTip(exportBtn, { title: "Export trade card", sub: "Choose what to include and save as PNG." });
+    attachTip(exportBtn, { title: "Export review page", sub: "Save the page you are reading as a picture." });
     exportBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.showExportPanel();
@@ -3085,456 +3084,211 @@ export class TradeDetailView extends ItemView {
     try { return this.app.vault.getResourcePath(file); } catch { return null; }
   }
 
-  // ---- Export Trade Card as PNG ----
+  // ---- Export the review page as a picture (1.1.4) ----
+  /**
+   * The one export surface: the Trade Detail page the trader is reading, in
+   * landscape, with the few decisions the picture actually needs.
+   *
+   * The picture is painted by `renderReviewPage` — the same code the tests and
+   * the dialog both call — so what is previewed is exactly what is saved. The
+   * dialog owns only options:
+   *
+   * - **Format** is the three things a trader does with a picture: save a PNG,
+   *   save a JPG, or copy it to the clipboard.
+   * - **Include** switches the prints, the written review and the Execution &
+   *   Risk card. Each one is on by default and each one re-flows the page when
+   *   it is off, so a missing section is never a hole.
+   * - **Money** starts hidden, always, and privacy mode owns it while it is on:
+   *   the picture has no privacy toggle in it, and a saved file cannot be
+   *   un-masked later.
+   * - **Scale** doubles the output pixels (2x by default) without changing the
+   *   composition: the frame is 1920 CSS px either way.
+   *
+   * The page follows the app's own theme; there is no separate theme switch,
+   * because the export is meant to be the page as it was reviewed.
+   */
   showExportPanel(): void {
     const t = this.trade;
     if (!t) return;
 
-    // Options state
-    const printEntries = this.resolveScreenshotEntries(t);
-    const opts: ExportOptions = { orientation: "vertical", theme: "dark", screenshot: true, stats: true, rating: true, notes: false, repeatChange: false, exitReason: false, psychology: true, hidePnl: false, primaryPrint: 0 };
-    if (privacyOn(this.plugin.settings)) opts.hidePnl = true;
-
-    // Overlay
-    const overlay = document.body.createDiv({ cls: "tj-overlay" });
-    overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.remove(); });
-
-    const panel = overlay.createDiv({ cls: "tj-export-panel" });
-    panel.addEventListener("click", (e) => e.stopPropagation());
-
-    const header = panel.createDiv({ cls: "tj-export-header" });
-    header.createDiv({ cls: "tj-export-title", text: "Export Trade Card" });
-    const appearance = header.createDiv({ cls: "tj-export-config" });
-    const orientationRow = appearance.createDiv({ cls: "tj-export-preset-row", attr: { role: "group", "aria-label": "Orientation" } });
-    orientationRow.createSpan({ cls: "tj-export-control-label", text: "Orientation" });
-    const verticalPreset = orientationRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "Vertical", attr: { type: "button", "aria-pressed": "true" } });
-    const horizontalPreset = orientationRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "Horizontal", attr: { type: "button", "aria-pressed": "false" } });
-    const themeRow = appearance.createDiv({ cls: "tj-export-preset-row", attr: { role: "group", "aria-label": "Theme" } });
-    themeRow.createSpan({ cls: "tj-export-control-label", text: "Theme" });
-    const darkTheme = themeRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "Dark", attr: { type: "button", "aria-pressed": "true" } });
-    const lightTheme = themeRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "Light", attr: { type: "button", "aria-pressed": "false" } });
-    const setTheme = (theme: ExportTheme): void => {
-      opts.theme = theme;
-      darkTheme.toggleClass("is-active", theme === "dark"); lightTheme.toggleClass("is-active", theme === "light");
-      darkTheme.setAttribute("aria-pressed", String(theme === "dark")); lightTheme.setAttribute("aria-pressed", String(theme === "light"));
-      schedulePreview();
-    };
-    darkTheme.addEventListener("click", () => setTheme("dark"));
-    lightTheme.addEventListener("click", () => setTheme("light"));
-
-    const body = panel.createDiv({ cls: "tj-export-body" });
-    const leftCol = body.createDiv({ cls: "tj-export-left" });
-    const rightCol = body.createDiv({ cls: "tj-export-right" });
-
-    const printSection = leftCol.createDiv({ cls: "tj-export-print-section", attr: { role: "radiogroup", "aria-label": "Main screenshot" } });
-    printSection.createDiv({ cls: "tj-export-section-title", text: "Main screenshot" });
-    printSection.createDiv({ cls: "tj-export-print-help", text: printEntries.length ? "Choose one print." : "No screenshots." });
-    const printRows: Array<{ index: number; row: HTMLButtonElement }> = [];
-    printEntries.forEach((_, index) => {
-      const row = printSection.createEl("button", { cls: "tj-export-print-row", attr: { type: "button", role: "radio", "aria-checked": index === 0 ? "true" : "false" } });
-      row.createSpan({ cls: "tj-export-radio", attr: { "aria-hidden": "true" } });
-      row.createSpan({ cls: "tj-export-print-name", text: `Print ${index + 1}` });
-      printRows.push({ index, row });
-      const choose = (): void => {
-        opts.primaryPrint = index;
-        refreshPrintRows();
-        schedulePreview();
-      };
-      row.addEventListener("click", choose);
-      row.addEventListener("keydown", (event) => {
-        if (!["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key)) return;
-        event.preventDefault();
-        const next = (index + (event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1) + printRows.length) % printRows.length;
-        printRows[next].row.click();
-        printRows[next].row.focus();
-      });
-    });
-    const refreshPrintRows = (): void => {
-      for (const item of printRows) {
-        const selected = opts.primaryPrint === item.index;
-        item.row.toggleClass("on", selected);
-        item.row.setAttribute("aria-checked", String(selected));
-        item.row.tabIndex = selected ? 0 : -1;
-      }
-    };
-    refreshPrintRows();
-
-    // ── Left: Toggle-all + sections ──
-    const toggleAll = leftCol.createDiv({ cls: "tj-export-toggle-all" });
-    toggleAll.createSpan({ text: "Include", cls: "tj-export-toggle-label" });
-    const toggleAllBtn = toggleAll.createEl("button", { cls: "tj-export-toggle-btn", text: "Select all", attr: { type: "button", "aria-label": "Select all sections" } });
-
-    // Option definitions
-    type OptKey = Exclude<keyof typeof opts, "orientation" | "theme" | "imageFit" | "primaryPrint">;
-    const optionKeys: OptKey[] = ["screenshot", "stats", "rating", "notes", "repeatChange", "exitReason", "psychology", "hidePnl"];
-    const sections: Array<{ title: string; items: Array<{ key: OptKey; label: string; desc: string }> }> = [
-      { title: "", items: [
-        { key: "screenshot", label: "Screenshot", desc: "" },
-        { key: "stats", label: "Stats", desc: "P&L, costs, points, R and hold time" },
-        { key: "rating", label: "Self-rating", desc: "" },
-        { key: "psychology", label: "Tags", desc: "Psychology and mistakes" },
-      ] },
-      { title: "Review", items: [
-        { key: "notes", label: "What happened?", desc: "" },
-        { key: "repeatChange", label: "Repeat or change", desc: "" },
-        { key: "exitReason", label: "Why did I close?", desc: "" },
-      ] },
-      { title: "Privacy", items: [
-        { key: "hidePnl", label: "Hide money", desc: privacyOn(this.plugin.settings) ? "Privacy mode keeps money hidden in the card." : "Does not change screenshots." },
-      ] },
-    ];
-
-    const optionEls: Array<{ key: OptKey; row: HTMLElement }> = [];
-    const contentKeys = optionKeys.filter((key) => key !== "hidePnl");
-
-    const refreshToggleAll = () => {
-      const allOn = contentKeys.every((key) => opts[key]);
-      toggleAllBtn.textContent = allOn ? "Clear" : "Select all";
-      toggleAllBtn.setAttribute("aria-label", allOn ? "Clear included sections" : "Select all sections");
-    };
-
-    // Redraw preview on every toggle
-    let previewDebounce: number | null = null;
-    const schedulePreview = () => {
-      if (previewDebounce) window.clearTimeout(previewDebounce);
-      [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = true; });
-      previewCanvas.getContext("2d")?.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-      previewStatus.setText("Updating preview…");
-      previewDebounce = window.setTimeout(() => void drawPreview(), 100);
-    };
-
-    const setOrientation = (orientation: ExportOrientation): void => {
-      opts.orientation = orientation;
-      verticalPreset.toggleClass("is-active", orientation === "vertical");
-      horizontalPreset.toggleClass("is-active", orientation === "horizontal");
-      verticalPreset.setAttribute("aria-pressed", String(orientation === "vertical"));
-      horizontalPreset.setAttribute("aria-pressed", String(orientation === "horizontal"));
-      schedulePreview();
-    };
-    verticalPreset.addEventListener("click", () => setOrientation("vertical"));
-    horizontalPreset.addEventListener("click", () => setOrientation("horizontal"));
-
-    for (const sec of sections) {
-      const secEl = leftCol.createDiv({ cls: "tj-export-section" });
-      if (sec.title) secEl.createDiv({ cls: "tj-export-section-title", text: sec.title });
-      for (const item of sec.items) {
-        const row = secEl.createDiv({ cls: "tj-export-option" + (opts[item.key] ? " on" : ""), attr: { role: "checkbox", "aria-checked": String(opts[item.key]), tabindex: "0", "aria-label": item.label } });
-        optionEls.push({ key: item.key, row });
-        row.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); row.click(); }
-        });
-        const cb = row.createDiv({ cls: "tj-export-checkbox" });
-        setIcon(cb, "check");
-        const txt = row.createDiv({ cls: "tj-export-option-text" });
-        txt.createDiv({ cls: "tj-export-option-label", text: item.label });
-        if (item.desc) txt.createDiv({ cls: "tj-export-option-desc", text: item.desc });
-        row.addEventListener("click", () => {
-          // Privacy mode owns this switch while it is on: the card is the
-          // screenshot the mode exists to protect.
-          if (item.key === "hidePnl" && privacyOn(this.plugin.settings)) return;
-          opts[item.key] = !opts[item.key];
-          row.classList.toggle("on", opts[item.key]);
-          row.setAttribute("aria-checked", String(opts[item.key]));
-          refreshToggleAll();
-          schedulePreview();
-        });
-      }
-    }
-
-    toggleAllBtn.addEventListener("click", () => {
-      const allOn = contentKeys.every((key) => opts[key]);
-      const newState = !allOn;
-      contentKeys.forEach((k) => { opts[k] = newState; });
-      optionEls.forEach(({ key, row }) => { row.classList.toggle("on", opts[key]); row.setAttribute("aria-checked", String(opts[key])); });
-      refreshToggleAll();
-      schedulePreview();
-    });
-
-    const framing = leftCol.createDiv({ cls: "tj-export-section" });
-    framing.createDiv({ cls: "tj-export-section-title", text: "Image fit" });
-    const framingRow = framing.createDiv({ cls: "tj-export-preset-row" });
-    const fitPrints = framingRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "Fit", attr: { type: "button", "aria-pressed": "true" } });
-    const fillPrints = framingRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "Fill", attr: { type: "button", "aria-pressed": "false" } });
-    const framingHelp = framing.createDiv({ cls: "tj-export-print-help", text: "Keep the whole image." });
-    const setFraming = (fit: "contain" | "cover"): void => {
-      opts.imageFit = fit;
-      fitPrints.toggleClass("is-active", fit === "contain");
-      fillPrints.toggleClass("is-active", fit === "cover");
-      fitPrints.setAttribute("aria-pressed", String(fit === "contain")); fillPrints.setAttribute("aria-pressed", String(fit === "cover"));
-      framingHelp.setText(fit === "cover" ? "Crop edges to fill." : "Keep the whole image.");
-      schedulePreview();
-    };
-    fitPrints.addEventListener("click", () => setFraming("contain"));
-    fillPrints.addEventListener("click", () => setFraming("cover"));
-
-    // Export buttons (left column, bottom)
-    const btnRow = leftCol.createDiv({ cls: "tj-export-btn-row" });
-
-    const makeBtn = (icon: string, label: string, cls: string): HTMLButtonElement => {
-      const btn = btnRow.createEl("button", { cls, attr: { type: "button", "aria-label": label === "Copy" ? "Copy image" : `Download ${label}` } });
-      setIcon(btn, icon);
-      btn.createSpan({ text: label });
-      return btn;
-    };
-
-    const doExport = async (fmt: "png" | "jpg" | "clip") => {
-      let result: TradeCardResult | null;
-      try { result = await getOutput(); }
-      catch (error) { new Notice(error instanceof Error ? error.message : "Export failed"); return; }
-      if (!result) { new Notice("Export failed"); return; }
-      const canvas = result.canvas;
-      const canvases = [canvas];
-      if (fmt === "clip") {
-        try {
-          const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
-          if (!blob) { new Notice("Export failed"); return; }
-          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          new Notice("Copied to clipboard!");
-        } catch { new Notice("Clipboard not available — try download"); }
-      } else {
-        const mime = fmt === "jpg" ? "image/jpeg" : "image/png";
-        const ext = fmt === "jpg" ? "jpg" : "png";
-        for (const [index, page] of canvases.entries()) {
-          const blob = await new Promise<Blob | null>((r) => page.toBlob(r, mime, 0.92));
-          if (!blob) { new Notice("Export failed"); return; }
-          const url = URL.createObjectURL(blob);
-          const a = createEl("a");
-          const suffix = canvases.length > 1 ? `-page-${index + 1}` : "";
-          a.download = `${(t.symbol || "unknown").toUpperCase()}-${(t.direction || "unknown").toUpperCase()}-${t.date || "unknown"}${t.setup ? "-" + t.setup.replace(/[\\/:*?"<>|]+/g, "-") : ""}${suffix}.${ext}`;
-          a.href = url; a.click(); URL.revokeObjectURL(url);
-        }
-        new Notice(canvases.length > 1 ? `Saved ${canvases.length} ${ext.toUpperCase()} pages!` : `Saved as ${ext.toUpperCase()}!`);
-      }
-      overlay.remove();
-    };
-
-    const pngBtn = makeBtn("image", "PNG", "tj-export-btn");
-    const jpgBtn = makeBtn("image", "JPG", "tj-export-btn");
-    const clipBtn = makeBtn("clipboard", "Copy", "tj-export-btn tj-export-btn--accent");
-    pngBtn.addEventListener("click", () => void doExport("png"));
-    jpgBtn.addEventListener("click", () => void doExport("jpg"));
-    clipBtn.addEventListener("click", () => void doExport("clip"));
-
-    leftCol.createDiv({ cls: "tj-export-hint", text: "Height adjusts to include all text." });
-
-    // ── Right: Live preview ──
-    const previewLabel = rightCol.createDiv({ cls: "tj-export-preview-label" });
-    previewLabel.setText("Preview");
-    const previewWrap = rightCol.createDiv({ cls: "tj-export-preview-wrap" });
-    const previewCanvas = previewWrap.createEl("canvas", { attr: { width: 1080 } });
-    previewCanvas.setCssStyles({ width: "100%" });
-    previewCanvas.setCssStyles({ height: "auto" });
-    previewCanvas.setCssStyles({ borderRadius: "6px" });
-
-    const previewStatus = leftCol.createDiv({ cls: "tj-export-status", attr: { role: "status", "aria-live": "polite" } });
-    let job: { key: string; promise: Promise<TradeCardResult | null> } | null = null;
-    const selectionKey = (): string => JSON.stringify(opts);
-    const getOutput = (): Promise<TradeCardResult | null> => {
-      if (this.trade !== t) return Promise.reject(new Error("The active trade changed. Close and reopen Export Trade Card."));
-      const key = selectionKey();
-      if (!job || job.key !== key) job = { key, promise: this.buildExportCanvas({ ...opts }) };
-      return job.promise;
-    };
-    const drawPreview = async () => {
-      const key = selectionKey();
-      previewWrap.dataset.theme = opts.theme;
-      try {
-        const result = await getOutput();
-        if (!overlay.isConnected || key !== selectionKey() || !result) return;
-        const canvas = result.canvas;
-        previewCanvas.width = canvas.width;
-        previewCanvas.height = canvas.height;
-        const expanded = canvas.height > (opts.orientation === "vertical" ? 1350 : 1080);
-        previewWrap.dataset.expanded = String(expanded);
-        previewCanvas.setCssStyles({ width: expanded || canvas.width > canvas.height ? "100%" : "auto", height: expanded || canvas.width > canvas.height ? "auto" : "100%", maxWidth: "100%", maxHeight: expanded ? "none" : "100%" });
-        previewCanvas.getContext("2d")?.drawImage(canvas, 0, 0);
-        previewStatus.setText(result.warnings.join(" "));
-        [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = false; });
-      } catch (error) {
-        if (key !== selectionKey() || !overlay.isConnected) return;
-        previewCanvas.getContext("2d")?.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-        previewStatus.setText(error instanceof Error ? error.message : "Export could not be rendered.");
-      }
-    };
-    schedulePreview();
-  }
-
-  private async buildExportCanvas(opts: ExportOptions): Promise<TradeCardResult | null> {
-    const t = this.trade;
-    if (!t) return null;
+    const appTheme = document.body.classList.contains("theme-light") ? "light" : "dark";
+    const privacy = privacyOn(this.plugin.settings);
     const entries = this.resolveScreenshotEntries(t);
-    return renderTradeCard(t, { ...opts, hidePnl: opts.hidePnl || privacyOn(this.plugin.settings) }, this.plugin.settings.timeZone, (index) => {
-      const entry = entries[index];
-      return entry ? this.resolveImage(entry.entry.file) : null;
-    });
-  }
-
-  // ---- Export the review page as a picture (the 1.1.4 layout) ----
-  /**
-   * The page reviewed before it ships: the one a trader reads, not a summary
-   * card. It is reachable from the command palette while the Export button still
-   * opens the Trade Card, so nothing already relied on changes underfoot.
-   *
-   * The dialog is built here and painted by `renderExportPage`. Two things are
-   * decisions rather than decoration:
-   *
-   * - **Theme** starts as the app's own theme (one flag, and it follows Obsidian)
-   *   and can be switched for the picture.
-   * - **Money** starts off whenever privacy mode is on, and the switch says what
-   *   it cannot undo: a PNG has no privacy toggle in it.
-   */
-  showReviewExportPanel(): void {
-    const t = this.trade;
-    if (!t) return;
-    const appTheme: ExportPageTheme = document.body.classList.contains("theme-light") ? "light" : "dark";
-    const entries = this.resolveScreenshotEntries(t);
-    const opts: ExportPageOptions = {
-      size: "story",
+    const opts: ExportReviewOptions = {
       theme: appTheme,
-      includeMoney: !privacyOn(this.plugin.settings),
-      primaryPrint: 0,
+      // Off, not "whatever privacy mode says": the picture is explicit about
+      // money, and an export is the one surface that cannot be un-shared.
+      includeMoney: false,
+      includePrints: true,
+      includeReview: true,
+      includeExecution: true,
+      primaryPrint: entries.length ? Math.max(0, Math.min(this._activePrint, entries.length - 1)) : 0,
+      scale: 2,
       dateFormat: this.plugin.settings.dateFormat,
     };
 
     const overlay = document.body.createDiv({ cls: "tj-overlay" });
-    const escape = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") close();
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") { event.preventDefault(); close(); }
     };
     const close = (): void => {
-      document.removeEventListener("keydown", escape);
+      window.clearTimeout(previewTimer);
+      document.removeEventListener("keydown", onKey);
       overlay.remove();
+      previousFocus?.focus();
     };
-    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
-    document.addEventListener("keydown", escape);
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) close(); });
+    document.addEventListener("keydown", onKey);
 
-    const panel = overlay.createDiv({ cls: "tj-export-panel tj-export-page-panel" });
-    panel.addEventListener("click", (e) => e.stopPropagation());
+    const panel = overlay.createDiv({
+      cls: "tj-export-panel tj-export-wide-panel",
+      attr: { role: "dialog", "aria-modal": "true", "aria-label": "Export review page", tabindex: "-1" },
+    });
+    panel.addEventListener("click", (event) => event.stopPropagation());
 
     const header = panel.createDiv({ cls: "tj-export-header" });
     header.createDiv({ cls: "tj-export-title", text: "Export review page" });
-    const appearance = header.createDiv({ cls: "tj-export-config" });
-
-    const sizeRow = appearance.createDiv({ cls: "tj-export-preset-row", attr: { role: "group", "aria-label": "Size" } });
-    sizeRow.createSpan({ cls: "tj-export-control-label", text: "Size" });
-    const storyPreset = sizeRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "Story", attr: { type: "button", "aria-pressed": "true" } });
-    const a4Preset = sizeRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "A4", attr: { type: "button", "aria-pressed": "false" } });
-
-    const themeRow = appearance.createDiv({ cls: "tj-export-preset-row", attr: { role: "group", "aria-label": "Theme" } });
-    themeRow.createSpan({ cls: "tj-export-control-label", text: "Theme" });
-    const darkPreset = themeRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "Dark", attr: { type: "button", "aria-pressed": String(appTheme === "dark") } });
-    const lightPreset = themeRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "Light", attr: { type: "button", "aria-pressed": String(appTheme === "light") } });
+    const headerClose = header.createEl("button", { cls: "tj-iconbtn", attr: { type: "button", "aria-label": "Close export" } });
+    setIcon(headerClose, "x");
+    headerClose.addEventListener("click", () => close());
 
     const body = panel.createDiv({ cls: "tj-export-body" });
     const leftCol = body.createDiv({ cls: "tj-export-left" });
     const rightCol = body.createDiv({ cls: "tj-export-right" });
 
-    // Which print is the large one. Only the trade's own prints, in order.
-    if (entries.length > 0) {
-      const printSection = leftCol.createDiv({ cls: "tj-export-print-section", attr: { role: "radiogroup", "aria-label": "Large print" } });
-      printSection.createDiv({ cls: "tj-export-section-title", text: "Large print" });
-      printSection.createDiv({ cls: "tj-export-print-help", text: "The others sit beneath it, smaller." });
-      const rows: HTMLButtonElement[] = [];
-      entries.forEach((_, index) => {
-        const row = printSection.createEl("button", { cls: "tj-export-print-row", attr: { type: "button", role: "radio", "aria-checked": String(index === opts.primaryPrint) } });
-        row.createSpan({ cls: "tj-export-radio", attr: { "aria-hidden": "true" } });
-        row.createSpan({ cls: "tj-export-print-name", text: `Print ${index + 1}` });
-        row.addEventListener("click", () => {
-          opts.primaryPrint = index;
-          rows.forEach((button, buttonIndex) => {
-            const active = buttonIndex === index;
-            button.toggleClass("is-active", active);
-            button.setAttribute("aria-checked", String(active));
-          });
-          schedulePreview();
-        });
-        rows.push(row);
-      });
-    }
+    // ── Include: the three sections the picture can leave out ----
+    const includeSection = leftCol.createDiv({ cls: "tj-export-section" });
+    includeSection.createDiv({ cls: "tj-export-section-title", text: "Include" });
 
-    // Money: the one switch that decides whether the picture can be un-masked.
+    type IncludeKey = "includePrints" | "includeReview" | "includeExecution";
+    const optionRow = (host: HTMLElement, key: IncludeKey, label: string, desc: string): void => {
+      const row = host.createDiv({
+        cls: "tj-export-option" + (opts[key] ? " on" : ""),
+        attr: { role: "checkbox", "aria-checked": String(opts[key]), tabindex: "0", "aria-label": label },
+      });
+      const box = row.createDiv({ cls: "tj-export-checkbox" });
+      box.setAttribute("aria-hidden", "true");
+      const text = row.createDiv({ cls: "tj-export-option-text" });
+      text.createDiv({ cls: "tj-export-option-label", text: label });
+      text.createDiv({ cls: "tj-export-option-desc", text: desc });
+      const toggle = (): void => {
+        opts[key] = !opts[key];
+        row.toggleClass("on", opts[key]);
+        row.setAttribute("aria-checked", String(opts[key]));
+        schedulePreview();
+      };
+      row.addEventListener("click", toggle);
+      row.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggle();
+      });
+    };
+    optionRow(includeSection, "includePrints", "Prints", "The chosen print large, the others beneath it.");
+    optionRow(includeSection, "includeReview", "Written review", "Self-rating, psychology, mistakes and your two prompts.");
+    optionRow(includeSection, "includeExecution", "Execution & Risk", "Entry and exit, contracts, P&L, R, stop, risk, fees, session, strategy.");
+
+    // ── Money: off by default, and privacy mode owns it ----
     const moneySection = leftCol.createDiv({ cls: "tj-export-section" });
     moneySection.createDiv({ cls: "tj-export-section-title", text: "Money" });
     const moneyRow = moneySection.createDiv({
-      cls: "tj-export-option" + (opts.includeMoney ? " on" : ""),
-      attr: { role: "checkbox", "aria-checked": String(opts.includeMoney), tabindex: "0", "aria-label": "Include money in the picture" },
+      cls: "tj-export-option" + (opts.includeMoney ? " on" : "") + (privacy ? " is-locked" : ""),
+      attr: {
+        role: "checkbox",
+        "aria-checked": String(opts.includeMoney),
+        "aria-disabled": String(privacy),
+        tabindex: "0",
+        "aria-label": "Include money in the picture",
+      },
     });
     const moneyBox = moneyRow.createDiv({ cls: "tj-export-checkbox" });
     moneyBox.setAttribute("aria-hidden", "true");
-    const moneyTextHost = moneyRow.createDiv({ cls: "tj-export-option-text" });
-    moneyTextHost.createDiv({ cls: "tj-export-option-label", text: "Include money" });
-    const moneyHelp = moneyTextHost.createDiv({ cls: "tj-export-option-desc" });
-    moneyHelp.setText("Dollars stay hidden, exactly as they are on screen.");
+    const moneyText = moneyRow.createDiv({ cls: "tj-export-option-text" });
+    moneyText.createDiv({ cls: "tj-export-option-label", text: "Include money" });
+    const moneyHelp = moneyText.createDiv({ cls: "tj-export-option-desc" });
     const paintMoney = (): void => {
       moneyRow.toggleClass("on", opts.includeMoney);
       moneyRow.setAttribute("aria-checked", String(opts.includeMoney));
-      moneyHelp.setText(opts.includeMoney
-        ? "Dollars are readable in the picture. A saved picture cannot be un-masked later."
-        : "Dollars stay hidden, exactly as on screen — and a saved picture cannot be un-masked later.");
+      moneyHelp.setText(
+        privacy
+          ? "Privacy mode is on, so dollars stay hidden. A saved picture cannot be un-masked later."
+          : opts.includeMoney
+            ? "Dollars are readable in the picture. A saved picture cannot be un-masked later."
+            : "Dollars stay hidden. A saved picture cannot be un-masked later.",
+      );
     };
     paintMoney();
-    const toggleMoney = (): void => { opts.includeMoney = !opts.includeMoney; paintMoney(); schedulePreview(); };
+    const toggleMoney = (): void => {
+      if (privacy) return;
+      opts.includeMoney = !opts.includeMoney;
+      paintMoney();
+      schedulePreview();
+    };
     moneyRow.addEventListener("click", toggleMoney);
     moneyRow.addEventListener("keydown", (event) => {
-      if (event.key === " " || event.key === "Enter") { event.preventDefault(); toggleMoney(); }
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      toggleMoney();
     });
 
-    leftCol.createDiv({ cls: "tj-export-hint", text: "Story grows tall enough for the whole review. A4 continues onto a second sheet rather than shrinking the text." });
-
-    const btnRow = leftCol.createDiv({ cls: "tj-export-btn-row" });
-    const makeBtn = (icon: string, label: string, cls: string): HTMLButtonElement => {
-      const btn = btnRow.createEl("button", { cls, attr: { type: "button", "aria-label": label === "Copy" ? "Copy the first page" : `Download ${label}` } });
-      setIcon(btn, icon);
-      btn.createSpan({ text: label });
-      return btn;
+    // ── Scale: the same composition, more pixels ----
+    const scaleSection = leftCol.createDiv({ cls: "tj-export-section" });
+    scaleSection.createDiv({ cls: "tj-export-section-title", text: "Scale" });
+    const scaleRow = scaleSection.createDiv({ cls: "tj-export-preset-row", attr: { role: "group", "aria-label": "Export scale" } });
+    const oneX = scaleRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "1x", attr: { type: "button", "aria-pressed": String(opts.scale === 1) } });
+    const twoX = scaleRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "2x", attr: { type: "button", "aria-pressed": String(opts.scale === 2) } });
+    const setScale = (scale: 1 | 2): void => {
+      opts.scale = scale;
+      oneX.toggleClass("is-active", scale === 1);
+      twoX.toggleClass("is-active", scale === 2);
+      oneX.setAttribute("aria-pressed", String(scale === 1));
+      twoX.setAttribute("aria-pressed", String(scale === 2));
+      schedulePreview();
     };
-    const pngBtn = makeBtn("image", "PNG", "tj-export-btn");
-    const clipBtn = makeBtn("clipboard", "Copy", "tj-export-btn tj-export-btn--accent");
-    const closeBtn = makeBtn("x", "Close", "tj-export-btn");
-    closeBtn.addEventListener("click", () => close());
-    [pngBtn, clipBtn].forEach((button) => { button.disabled = true; });
+    oneX.addEventListener("click", () => setScale(1));
+    twoX.addEventListener("click", () => setScale(2));
 
+    leftCol.createDiv({ cls: "tj-export-hint", text: "Landscape, 1920 wide. The height follows the page — a long review makes a longer picture, never a cropped one." });
+
+    // ── Format: the three things a picture is for ----
+    const formatSection = leftCol.createDiv({ cls: "tj-export-section" });
+    formatSection.createDiv({ cls: "tj-export-section-title", text: "Format" });
     const status = leftCol.createDiv({ cls: "tj-export-status", attr: { role: "status", "aria-live": "polite" } });
+    const btnRow = formatSection.createDiv({ cls: "tj-export-btn-row" });
+    const makeBtn = (icon: string, label: string, cls: string, aria: string): HTMLButtonElement => {
+      const button = btnRow.createEl("button", { cls, attr: { type: "button", "aria-label": aria } });
+      setIcon(button, icon);
+      button.createSpan({ text: label });
+      return button;
+    };
+    const pngBtn = makeBtn("image", "PNG", "tj-export-btn", "Download PNG");
+    const jpgBtn = makeBtn("image", "JPG", "tj-export-btn", "Download JPG");
+    const clipBtn = makeBtn("clipboard", "Copy", "tj-export-btn tj-export-btn--accent", "Copy image");
+    [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = true; });
+
+    // ── Preview: the same renderer, drawn whole, scrolled if tall ----
     const previewLabel = rightCol.createDiv({ cls: "tj-export-preview-label" });
     previewLabel.setText("Preview");
-    const previewStack = rightCol.createDiv({ cls: "tj-export-page-stack" });
+    const previewWrap = rightCol.createDiv({ cls: "tj-export-preview-wrap tj-export-wide-preview" });
+    const previewCanvas = previewWrap.createEl("canvas");
+    previewCanvas.setCssStyles({ width: "100%", height: "auto" });
 
-    const setSize = (size: ExportPageSize): void => {
-      opts.size = size;
-      storyPreset.toggleClass("is-active", size === "story");
-      a4Preset.toggleClass("is-active", size === "a4");
-      storyPreset.setAttribute("aria-pressed", String(size === "story"));
-      a4Preset.setAttribute("aria-pressed", String(size === "a4"));
-      schedulePreview();
-    };
-    const setTheme = (theme: ExportPageTheme): void => {
-      opts.theme = theme;
-      darkPreset.toggleClass("is-active", theme === "dark");
-      lightPreset.toggleClass("is-active", theme === "light");
-      darkPreset.setAttribute("aria-pressed", String(theme === "dark"));
-      lightPreset.setAttribute("aria-pressed", String(theme === "light"));
-      previewStack.dataset.theme = theme;
-      schedulePreview();
-    };
-    storyPreset.addEventListener("click", () => setSize("story"));
-    a4Preset.addEventListener("click", () => setSize("a4"));
-    darkPreset.addEventListener("click", () => setTheme("dark"));
-    lightPreset.addEventListener("click", () => setTheme("light"));
-    darkPreset.toggleClass("is-active", appTheme === "dark");
-    lightPreset.toggleClass("is-active", appTheme === "light");
-    previewStack.dataset.theme = appTheme;
-
-    let job: { key: string; promise: Promise<ExportPageResult | null> } | null = null;
+    const skip = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 0));
+    let job: { key: string; promise: Promise<Awaited<ReturnType<typeof renderReviewPage>>> } | null = null;
     const selectionKey = (): string => JSON.stringify(opts);
-    const build = (): Promise<ExportPageResult | null> => {
+    const result = (): Promise<Awaited<ReturnType<typeof renderReviewPage>>> => {
       if (this.trade !== t) return Promise.reject(new Error("The active trade changed. Close and reopen Export review page."));
       const key = selectionKey();
       if (!job || job.key !== key) {
-        // The mask is decided here as well as in the dialog, so a picture can
-        // never show money because a setting changed between two clicks.
-        const locked: ExportPageOptions = { ...opts, includeMoney: opts.includeMoney && !privacyOn(this.plugin.settings) };
+        // The mask is decided here too, not only in the dialog: a setting that
+        // changes between two clicks must never put dollars in a picture.
+        const locked: ExportReviewOptions = { ...opts, includeMoney: opts.includeMoney && !privacyOn(this.plugin.settings) };
         job = {
           key,
-          promise: renderExportPage(t, locked, this.plugin.settings.timeZone, (index) => {
+          promise: renderReviewPage(t, locked, this.plugin.settings.timeZone, (index) => {
             const entry = entries[index];
             return entry ? this.resolveImage(entry.entry.file) : null;
           }),
@@ -3542,66 +3296,72 @@ export class TradeDetailView extends ItemView {
       }
       return job.promise;
     };
-    let timer = 0;
-    function schedulePreview(): void {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => { void paintPreview(); }, 120);
-    }
+
+    let previewTimer = 0;
+    const schedulePreview = (): void => {
+      window.clearTimeout(previewTimer);
+      previewTimer = window.setTimeout(() => { void paintPreview(); }, 120);
+    };
+    const setReady = (ready: boolean): void => { [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = !ready; }); };
     const paintPreview = async (): Promise<void> => {
       const key = selectionKey();
       status.setText("Rendering…");
+      setReady(false);
       try {
-        const result = await build();
-        if (!overlay.isConnected || !result || key !== selectionKey()) return;
-        previewStack.replaceChildren();
-        result.pages.forEach((page, index) => {
-          const shot = previewStack.createEl("canvas", { cls: "tj-export-page-shot" });
-          shot.width = page.width;
-          shot.height = page.height;
-          shot.getContext("2d")?.drawImage(page, 0, 0);
-          shot.setAttribute("aria-label", `Page ${index + 1} of ${result.pages.length}`);
-          if (result.pages.length > 1) {
-            previewStack.createDiv({ cls: "tj-export-page-shot-label", text: `Page ${index + 1} of ${result.pages.length}` });
-          }
-        });
-        status.setText(result.warnings.join(" ") || (result.pages.length > 1 ? `${result.pages.length} pages.` : ""));
-        [pngBtn, clipBtn].forEach((button) => { button.disabled = false; });
+        const page = await result();
+        if (!overlay.isConnected || key !== selectionKey()) return;
+        previewCanvas.width = page.canvas.width;
+        previewCanvas.height = page.canvas.height;
+        const ctx = previewCanvas.getContext("2d");
+        ctx?.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+        ctx?.drawImage(page.canvas, 0, 0);
+        previewWrap.dataset.theme = opts.theme;
+        previewCanvas.setAttribute("aria-label", `Preview of the exported page: ${page.sections.join(", ")}.`);
+        // The live preview is also the size report: what is on screen is the
+        // frame that will be saved, at the chosen output scale.
+        status.setText(page.warnings.join(" ") || `${page.width} × ${Math.round(page.height)} at ${page.scale}x — ${page.canvas.width} × ${page.canvas.height} pixels.`);
+        setReady(true);
       } catch (error) {
-        previewStack.replaceChildren();
+        previewCanvas.width = 1;
+        previewCanvas.height = 1;
         status.setText(error instanceof Error ? error.message : "The page could not be rendered.");
-        [pngBtn, clipBtn].forEach((button) => { button.disabled = true; });
+        setReady(false);
       }
+      await skip();
     };
 
-    pngBtn.addEventListener("click", () => void (async () => {
-      const result = await build().catch(() => null);
-      if (!result) { new Notice("Export failed"); return; }
-      const base = `${(t.symbol || "unknown").toUpperCase()}-${(t.direction || "unknown").toUpperCase()}-${t.date || "unknown"}${t.setup ? "-" + t.setup.replace(/[\\/:*?"<>|]+/g, "-") : ""}`;
-      for (const [index, page] of result.pages.entries()) {
-        const blob = await new Promise<Blob | null>((resolve) => page.toBlob(resolve, "image/png"));
-        if (!blob) { new Notice("Export failed"); return; }
-        const url = URL.createObjectURL(blob);
-        const anchor = createEl("a");
-        anchor.download = `${base}${result.pages.length > 1 ? `-page-${index + 1}` : ""}.png`;
-        anchor.href = url;
-        anchor.click();
-        URL.revokeObjectURL(url);
+    const fileBase = (): string => {
+      const setup = t.setup ? "-" + t.setup.replace(/[\\/:*?"<>|]+/g, "-") : "";
+      return `${(t.symbol || "unknown").toUpperCase()}-${(t.direction || "unknown").toUpperCase()}-${t.date || "unknown"}${setup}`;
+    };
+    const doExport = async (format: "png" | "jpg" | "clip"): Promise<void> => {
+      let page;
+      try { page = await result(); } catch (error) { new Notice(error instanceof Error ? error.message : "Export failed"); return; }
+      const mime = format === "jpg" ? "image/jpeg" : "image/png";
+      const blob = await new Promise<Blob | null>((resolve) => page.canvas.toBlob(resolve, mime, 0.92));
+      if (!blob) { new Notice("Export failed"); return; }
+      if (format === "clip") {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          new Notice("Copied to clipboard!");
+        } catch { new Notice("Clipboard not available — try download"); }
+        return;
       }
-      new Notice(result.pages.length > 1 ? `Saved ${result.pages.length} pages!` : "Saved as PNG!");
-      overlay.remove();
-    })());
-    clipBtn.addEventListener("click", () => void (async () => {
-      const result = await build().catch(() => null);
-      if (!result) { new Notice("Export failed"); return; }
-      try {
-        const blob = await new Promise<Blob | null>((resolve) => result.pages[0].toBlob(resolve, "image/png"));
-        if (!blob) { new Notice("Export failed"); return; }
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        new Notice(result.pages.length > 1 ? "Copied page 1 of " + result.pages.length : "Copied to clipboard!");
-      } catch { new Notice("Clipboard not available — try download"); }
-    })());
+      const url = URL.createObjectURL(blob);
+      const anchor = createEl("a");
+      anchor.download = `${fileBase()}.${format}`;
+      anchor.href = url;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      new Notice(format === "jpg" ? "Saved as JPG!" : "Saved as PNG!");
+      close();
+    };
+    pngBtn.addEventListener("click", () => void doExport("png"));
+    jpgBtn.addEventListener("click", () => void doExport("jpg"));
+    clipBtn.addEventListener("click", () => void doExport("clip"));
 
     schedulePreview();
+    panel.focus();
   }
 
   async openScreenshot(link: string): Promise<void> {

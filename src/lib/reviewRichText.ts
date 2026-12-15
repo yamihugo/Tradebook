@@ -131,8 +131,8 @@ export function reviewHtmlToMarkdown(editor: HTMLElement): string {
   return blocks(Array.from(editor.childNodes)).replace(/\n{3,}/g, "\n\n").trim();
 }
 
-function runFont(run: InlineRun, size: number): string {
-  return `${run.italic ? "italic " : ""}${run.bold ? 700 : 500} ${size}px ${FONT}`;
+function runFont(run: InlineRun, size: number, family = FONT): string {
+  return `${run.italic ? "italic " : ""}${run.bold ? 700 : 500} ${size}px ${family}`;
 }
 
 /** Layout styled runs at their actual font widths; headings/list indents affect the content budget. */
@@ -140,11 +140,12 @@ export function measureReviewText(
   ctx: CanvasRenderingContext2D,
   markdown: string,
   width: number,
-  options: { bodySize?: number; leading?: number } = {},
+  options: { bodySize?: number; leading?: number; family?: string } = {},
 ): ReviewLine[] {
   const parsed = new DOMParser().parseFromString(reviewMarkdownToHtml(markdown), "text/html");
   const lines: ReviewLine[] = [];
   const bodySize = options.bodySize ?? BODY_SIZE;
+  const family = options.family ?? FONT;
   // A heading is the same step above the body it has always been (30 over 26),
   // so a page that enlarges the body enlarges the heading with it.
   const headingSize = Math.round(bodySize * HEADING_RATIO);
@@ -165,7 +166,7 @@ export function measureReviewText(
       runs = []; x = indent; first = false;
     };
     const append = (text: string, style: InlineRun): void => {
-      ctx.font = runFont(style, size);
+      ctx.font = runFont(style, size, family);
       const w = ctx.measureText(text).width;
       const last = runs[runs.length - 1];
       if (last && last.bold === style.bold && last.italic === style.italic) { last.text += text; last.width += w; }
@@ -176,7 +177,7 @@ export function measureReviewText(
       for (const token of fragment.text.match(/\n|[^\S\n]+|[^\s]+/g) || []) {
         if (token === "\n") { flush(); pendingSpace = false; continue; }
         if (/^\s+$/.test(token)) { pendingSpace = !!runs.length; continue; }
-        ctx.font = runFont(fragment, size);
+        ctx.font = runFont(fragment, size, family);
         const wordWidth = ctx.measureText(token).width;
         const spaceWidth = pendingSpace && runs.length ? ctx.measureText(" ").width : 0;
         if (runs.length && x + spaceWidth + wordWidth > width) flush();
@@ -184,7 +185,7 @@ export function measureReviewText(
         pendingSpace = false;
         if (wordWidth <= width - indent) append(token, fragment);
         else for (const character of token) {
-          ctx.font = runFont(fragment, size);
+          ctx.font = runFont(fragment, size, family);
           if (runs.length && x + ctx.measureText(character).width > width) flush();
           append(character, fragment);
         }
@@ -213,16 +214,17 @@ export function drawReviewText(
   y: number,
   width: number,
   color: string,
-  options: { bodySize?: number } = {},
+  options: { bodySize?: number; family?: string } = {},
 ): void {
   const bulletSize = options.bodySize ?? BODY_SIZE;
+  const family = options.family ?? FONT;
   let top = y;
   for (const line of lines) {
     top += line.before;
     ctx.fillStyle = color;
-    if (line.bullet) { ctx.font = runFont({ text: "", bold: false, italic: false }, bulletSize); ctx.fillText("•", x, top); }
+    if (line.bullet) { ctx.font = runFont({ text: "", bold: false, italic: false }, bulletSize, family); ctx.fillText("•", x, top); }
     for (const run of line.runs) {
-      ctx.font = runFont(run, run.size);
+      ctx.font = runFont(run, run.size, family);
       if (run.x + ctx.measureText(run.text).width > width + 0.5) throw new Error("Review line exceeds its measured width; export stopped without cutting text.");
       ctx.fillText(run.text, x + run.x, top);
     }

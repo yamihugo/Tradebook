@@ -112,7 +112,7 @@ const { JSDOM } = await import("jsdom");
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { pretendToBeVisual: true, runScripts: "outside-only" });
 const win = dom.window;
 const uiBundle = await build({
-  stdin: { contents: `import {TradeDetailView} from './src/views/tradeDetailView'; import {renderTradeCard} from './src/lib/tradeCard'; import {tradeToMarkdown,parseTradeFromMarkdown} from './src/storage'; import {TFile} from 'obsidian'; window.metricsAPI={TradeDetailView,renderTradeCard,tradeToMarkdown,parseTradeFromMarkdown,TFile};`, resolveDir: new URL("../", import.meta.url).pathname, loader: "ts" },
+  stdin: { contents: `import {TradeDetailView} from './src/views/tradeDetailView'; import {renderReviewPage} from './src/lib/exportReviewPage'; import {tradeToMarkdown,parseTradeFromMarkdown} from './src/storage'; import {TFile} from 'obsidian'; window.metricsAPI={TradeDetailView,renderReviewPage,tradeToMarkdown,parseTradeFromMarkdown,TFile};`, resolveDir: new URL("../", import.meta.url).pathname, loader: "ts" },
   bundle: true, write: false, platform: "browser", format: "iife",
   plugins: [{ name: "synthetic-host", setup(b) {
     b.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "host" }));
@@ -179,17 +179,22 @@ Object.defineProperty(win.document, "fonts", { value: { ready: Promise.resolve()
 win.HTMLCanvasElement.prototype.getContext = function () {
   return new Proxy({ font: "26px sans-serif", measureText(text) { return { width: String(text).length * 12 }; }, fillText(text, x, y) { painted.push({ text: String(text), x, y }); } }, { get(target, prop) { return prop in target ? target[prop] : () => {}; } });
 };
-for (const orientation of ["vertical", "horizontal"]) for (const theme of ["light", "dark"]) {
-  test(`public Trade Card painter has matching metric facts: ${orientation}/${theme}`, async () => {
+for (const theme of ["light", "dark"]) {
+  test(`public review-page painter has matching metric facts: ${theme}`, async () => {
     painted.length = 0;
     const trade = fixture(), before = structuredClone(trade);
-    const result = await api.renderTradeCard(trade, { orientation, theme, screenshot: false, stats: true, rating: false, notes: false, repeatChange: false, exitReason: false, psychology: false, hidePnl: false, primaryPrint: 0 }, "UTC", () => null);
+    const result = await api.renderReviewPage(trade, {
+      theme, includeMoney: true, includePrints: false, includeReview: true, includeExecution: true,
+      primaryPrint: 0, scale: 2, dateFormat: "YYYY-MM-DD",
+    }, "UTC", () => null);
     const texts = painted.map(p => p.text);
-    assert.ok(texts.includes("Points")); assert.ok(texts.includes("+20.00"));
-    assert.ok(texts.includes("R (AVG) | R (MAX)"));
-    assert.ok(texts.join(" ").includes("2.50R | 4.00R"));
+    assert.ok(texts.includes("MAX POINTS")); assert.ok(texts.includes("+20.00 pts"));
+    assert.ok(texts.includes("R (AVG)")); assert.ok(texts.includes("R (MAX)"));
+    assert.ok(texts.includes("+2.50R")); assert.ok(texts.includes("+4.00R"));
+    assert.ok(texts.join(" ").includes("R (AVG) | R (MAX)"));
     assert.ok(!texts.includes("Gross R")); assert.ok(!texts.includes("+12.50"));
-    assert.ok(result.boxes.every(b => b.x >= 0 && b.y >= 0 && b.x + b.w <= result.canvas.width && b.y + b.h <= result.canvas.height));
+    assert.equal(result.width, 1920);
+    assert.ok(result.canvas.width === 3840);
     assert.deepEqual(trade, before);
   });
 }

@@ -1,0 +1,903 @@
+/**
+ * The exported Trade Detail page — the one a trader reviews, in landscape.
+ *
+ * The picture is the live page, not a summary card: a hero bar across the full
+ * width, then two columns — Execution & Risk and the written review on the
+ * left, the prints on the right, the chosen one large with the others beneath.
+ * The frame is fixed at 1920 CSS px so the composition is the same on every
+ * export; the height is measured from the content and grows, because a review
+ * that does not fit must make a longer picture rather than a cropped one.
+ *
+ * Why a canvas and not the DOM: Obsidian gives a plugin no rasteriser, and a
+ * new dependency is not allowed. So the page is measured and painted by hand —
+ * but every number comes from the app it is copying:
+ *
+ * - **The same box.** The page's horizontal padding is the host's view padding
+ *   plus the app's own main padding (12 + 20 = 32), so 1920 − 64 = 1856 px of
+ *   content: exactly the width Trade Detail has in a 1920 px pane. The columns
+ *   take the live grid's 38 % / 1 fr split with its 12 px gap; cards use the
+ *   live 14 × 16 padding and 12 px radius; the hero uses its 10 × 14 padding.
+ *   `REVIEW_PAGE_LAYOUT` names those values, and the browser test compares them
+ *   with the live view's computed styles instead of trusting this comment.
+ * - **The same ladder.** Type sizes and spacing are read from the app's own
+ *   `--tj-fs-*` / `--tj-sp-*` tokens at render time (`readExportTokens`), and
+ *   colour from the resolved theme. Nothing here invents a size or a colour.
+ * - **The same words.** Content — figures, rows, rating, tags, prompts, the
+ *   mask — comes from `exportPageContent`, the model every export shares.
+ *
+ * The three include switches are a re-flow, not a hole: when the review or the
+ * execution card is off its card disappears and the column shortens; when the
+ * prints are off the left column takes the whole width; when everything is off
+ * the hero stands alone on a shorter page.
+ */
+import type { Trade } from "../types";
+import {
+  cssColor,
+  exportPageContent,
+  mixColor,
+  readExportTokens,
+  type ExportBadge,
+  type ExportContent,
+  type ExportReview,
+  type ExportRow,
+  type ExportTone,
+  type PageTokens,
+  type TypeScale,
+} from "./exportContent";
+import { wrapCardText } from "./canvasText";
+import { drawReviewText, measureReviewText, reviewTextHeight } from "./reviewRichText";
+
+// The dialog and the tests both read the content model through this module, so
+// the painter's public surface is one import: the page's words and its paint.
+export { exportPageContent } from "./exportContent";
+
+export const REVIEW_PAGE_WIDTH = 1920;
+/**
+ * The page's own padding: the host view's 12 px plus the app main's 20 px on
+ * each side, so the exported content width is the live content width at 1920.
+ */
+export const REVIEW_PAGE_PADDING = { top: 28, right: 32, bottom: 32, left: 32 } as const;
+
+/**
+ * The live page's box, named once. The browser test reads these numbers back
+ * against Trade Detail's computed styles at 1920; a change here without a change
+ * there is the difference the test exists to catch.
+ */
+export const REVIEW_PAGE_LAYOUT = {
+  /** `.tj-td-cols` gap. */
+  columnGap: 12,
+  /** `.tj-td-cols` first track: minmax(520px, 38%). */
+  leftColumn: { ratio: 0.38, min: 520 },
+  /** `.tj-td-hero`. */
+  hero: { paddingX: 14, paddingY: 10, gap: 16, radius: 12, marginBottom: 12, groupGap: 10, metricsGap: 20 },
+  /** `.tj-td-panel`. */
+  card: { paddingX: 16, paddingY: 14, radius: 12, headGap: 8 },
+  /** `.tj-td-review-workspace`: the left column's one frame around both sections. */
+  workspace: { radius: 10 },
+  /** `.tj-td-left` / `.tj-td-right`. */
+  leftGap: 12,
+  rightGap: 10,
+  print: { radius: 8, badgeRadius: 5, thumbRadius: 8, thumbGap: 10, thumbMin: 110, thumbImage: 62 },
+} as const;
+
+export type ExportReviewScale = 1 | 2;
+
+export interface ExportReviewOptions {
+  theme: "dark" | "light";
+  /** Explicit permission to show dollars. Off is the product's mask. */
+  includeMoney: boolean;
+  includePrints: boolean;
+  includeReview: boolean;
+  includeExecution: boolean;
+  /** Which print is the large one. Others are thumbnails beneath it. */
+  primaryPrint: number;
+  scale: ExportReviewScale;
+  dateFormat?: string;
+}
+
+export interface ExportReviewPrint {
+  index: number;
+  image: HTMLImageElement;
+}
+
+export interface ExportReviewBox {
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ExportReviewLayout {
+  contentWidth: number;
+  columnGap: number;
+  /** The drawn surfaces: the review workspace (left) and the prints panel (right). */
+  cards: ExportReviewBox[];
+  hero: { x: number; y: number; width: number; height: number };
+  /** The live box values the picture used, for the parity check. */
+  box: { heroPaddingX: number; heroPaddingY: number; cardPaddingX: number; cardPaddingY: number; radius: number; workspaceRadius: number };
+}
+
+export interface ExportReviewResult {
+  canvas: HTMLCanvasElement;
+  /** CSS pixels — the layout frame. */
+  width: number;
+  height: number;
+  /** Output multiplier: canvas pixels are CSS × scale. */
+  scale: ExportReviewScale;
+  layout: ExportReviewLayout;
+  /** The resolved type ladder the painter used. */
+  type: TypeScale;
+  /** What sits on the page, top to bottom. */
+  sections: string[];
+  warnings: string[];
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+type Canvas2D = CanvasRenderingContext2D & { letterSpacing?: string };
+
+const lineHeightOf = (size: number, factor = 1.3): number => Math.round(size * factor * 100) / 100;
+
+function useFont(ctx: CanvasRenderingContext2D, tokens: PageTokens, size: number, weight = 500, italic = false): void {
+  ctx.font = `${italic ? "italic " : ""}${weight} ${size}px ${tokens.family}`;
+}
+
+function useSpacing(ctx: CanvasRenderingContext2D, size: number, em: number): void {
+  const target = ctx as Canvas2D;
+  if ("letterSpacing" in target) target.letterSpacing = `${size * em}px`;
+}
+
+function resetSpacing(ctx: CanvasRenderingContext2D): void {
+  const target = ctx as Canvas2D;
+  if ("letterSpacing" in target) target.letterSpacing = "0px";
+}
+
+function textWidth(ctx: CanvasRenderingContext2D, tokens: PageTokens, value: string, size: number, weight = 500, em = 0): number {
+  useFont(ctx, tokens, size, weight);
+  useSpacing(ctx, size, em);
+  const width = ctx.measureText(value).width;
+  resetSpacing(ctx);
+  return width;
+}
+
+interface Ink {
+  size: number;
+  weight?: number;
+  color: string;
+  align?: CanvasTextAlign;
+  em?: number;
+}
+
+function put(ctx: CanvasRenderingContext2D, tokens: PageTokens, value: string, x: number, y: number, ink: Ink): number {
+  useFont(ctx, tokens, ink.size, ink.weight ?? 500);
+  useSpacing(ctx, ink.size, ink.em ?? 0);
+  ctx.fillStyle = ink.color;
+  ctx.textAlign = ink.align ?? "left";
+  ctx.textBaseline = "top";
+  ctx.fillText(value, x, y);
+  const width = ctx.measureText(value).width;
+  resetSpacing(ctx);
+  return width;
+}
+
+function wrap(ctx: CanvasRenderingContext2D, tokens: PageTokens, value: string, width: number, size: number, weight = 500): string[] {
+  useFont(ctx, tokens, size, weight);
+  return wrapCardText(ctx, value, width);
+}
+
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number): void {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, r);
+  else {
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+}
+
+function cardSurface(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number): void {
+  roundRectPath(ctx, x, y, w, h, REVIEW_PAGE_LAYOUT.card.radius);
+  ctx.fillStyle = cssColor(tokens.palette.surface);
+  ctx.fill();
+  ctx.strokeStyle = cssColor(tokens.palette.border);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/**
+ * The left column's frame — `.tj-td-review-workspace`, not two loose cards.
+ *
+ * Trade Detail wraps Execution & Risk and Review in one 10 px frame with a
+ * divider between them; the panels inside carry no border and no radius. The
+ * export keeps that shape, so the left column reads as one reviewed surface and
+ * the cards inside are sections of it rather than boxes stacked with air.
+ */
+function workspaceSurface(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number): void {
+  roundRectPath(ctx, x, y, w, h, REVIEW_PAGE_LAYOUT.workspace.radius);
+  // The panels inside are tinted 12% of the surface over the page; the frame
+  // itself is the page's own background.
+  ctx.fillStyle = cssColor(mixColor(tokens.palette.page, tokens.palette.surface, 0.12));
+  ctx.fill();
+  ctx.strokeStyle = cssColor(tokens.palette.border);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function hairline(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x, Math.round(y) + 0.5);
+  ctx.lineTo(x + w, Math.round(y) + 0.5);
+  ctx.strokeStyle = cssColor(tokens.palette.border);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function toneColor(tokens: PageTokens, tone: ExportTone | undefined): string {
+  return tone === "good" ? cssColor(tokens.palette.good) : tone === "bad" ? cssColor(tokens.palette.bad) : cssColor(tokens.palette.ink);
+}
+
+/** The live page's section head: one card frame, an uppercase eyebrow, a body. */
+function headHeight(tokens: PageTokens): number {
+  return Math.round(tokens.type.small * 1.3) + REVIEW_PAGE_LAYOUT.card.headGap;
+}
+
+function drawCardHead(ctx: CanvasRenderingContext2D, tokens: PageTokens, title: string, x: number, y: number): void {
+  put(ctx, tokens, title.toUpperCase(), x, y, {
+    size: tokens.type.small,
+    weight: 600,
+    color: cssColor(tokens.palette.quiet),
+    em: 0.08,
+  });
+}
+
+/* --------------------------------------------------------------- the hero */
+
+function badgeColors(tokens: PageTokens, badge: ExportBadge): { text: string; border: string; fill: string } {
+  const { palette } = tokens;
+  // Light mode washes the direction badge out to the ordinary text ramp — the
+  // product's own rule, because a bright green chip on white shouts.
+  if (tokens.theme === "light" && badge.kind === "direction") {
+    return {
+      text: cssColor(palette.secondary),
+      border: cssColor(palette.border),
+      fill: cssColor(mixColor(palette.surface, palette.quiet, 0.1)),
+    };
+  }
+  const tone = badge.kind === "direction"
+    ? badge.direction === "short" ? palette.bad : palette.good
+    : badge.kind === "review"
+      ? badge.state === "reviewed" || badge.state === "legacy-marked-reviewed" ? palette.good : palette.mid
+      : palette.secondary;
+  return {
+    text: cssColor(tone),
+    border: cssColor(mixColor(tone, palette.page, 0.65)),
+    fill: cssColor(mixColor(palette.page, tone, 0.1)),
+  };
+}
+
+interface HeroPlan {
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D, x: number, y: number, w: number) => void;
+}
+
+function measureHero(content: ExportContent, tokens: PageTokens, ctx: CanvasRenderingContext2D, w: number): HeroPlan {
+  const { type, palette } = tokens;
+  const { paddingX, paddingY, gap, groupGap, metricsGap } = REVIEW_PAGE_LAYOUT.hero;
+  const innerLeft = 1 + paddingX;
+  const innerRight = w - 1 - paddingX;
+  const innerW = innerRight - innerLeft;
+
+  const heading = `${content.symbol} · ${content.badges.find((badge) => badge.kind === "direction")?.text ?? "—"}`;
+  const titleW = textWidth(ctx, tokens, heading, type.big, 700, -0.01);
+  const titleH = lineHeightOf(type.big, 1.25);
+  const whenW = textWidth(ctx, tokens, content.when, type.small, 500);
+  const whenH = lineHeightOf(type.small, 1.3);
+  const badgePlans = content.badges.map((badge) => {
+    const label = badge.text.toUpperCase();
+    const textW = textWidth(ctx, tokens, label, type.label, 700, 0.08);
+    return { badge, label, textW, width: Math.ceil(textW + 16), height: Math.round(lineHeightOf(type.label) + 6 + 2) };
+  });
+
+  const metricPlans = content.figures.map((figure) => {
+    // The live page de-emphasises Max points (`--tj-fs-small` label, body
+    // value); every other headline figure uses the big step.
+    const points = figure.label === "Max points";
+    const keySize = points ? type.small : type.label;
+    const valueSize = points ? type.body : type.big;
+    const key = figure.label.toUpperCase();
+    return {
+      figure,
+      key,
+      keySize,
+      valueSize,
+      keyH: lineHeightOf(keySize, 1.2),
+      valueH: lineHeightOf(valueSize, 1.2),
+      width: Math.max(textWidth(ctx, tokens, key, keySize, 600, 0.08), textWidth(ctx, tokens, figure.value, valueSize, 700)),
+    };
+  });
+  const metricsW = metricPlans.reduce((sum, metric) => sum + metric.width, 0) + metricsGap * Math.max(0, metricPlans.length - 1);
+  const metricsH = metricPlans.length ? Math.max(...metricPlans.map((metric) => metric.keyH + metric.valueH)) : 0;
+
+  // One row when the title group and the figures share the bar, as they do at
+  // 1920. A pathological setup name wraps the group, and only then does the
+  // figure row drop below the title.
+  const groupRoom = innerW - metricsW - gap;
+  const stacked = groupRoom < Math.min(360, metricsW ? metricsW : innerW);
+  const flowRoom = stacked ? innerW : groupRoom;
+  const rows: Array<Array<{ kind: "title" | "when" | "badge"; key: string; width: number; height: number; badgeIndex?: number }>> = [];
+  const push = (item: { kind: "title" | "when" | "badge"; key: string; width: number; height: number; badgeIndex?: number }): void => {
+    const row = rows[rows.length - 1];
+    const used = row.reduce((sum, entry) => sum + entry.width, 0) + groupGap * Math.max(0, row.length - 1);
+    if (row.length && used + groupGap + item.width > flowRoom) rows.push([item]);
+    else row.push(item);
+  };
+  rows.push([{ kind: "title", key: heading, width: titleW, height: titleH }]);
+  if (content.when) push({ kind: "when", key: content.when, width: whenW, height: whenH });
+  badgePlans.forEach((badge, badgeIndex) => {
+    push({ kind: "badge", key: badge.label, width: badge.width, height: badge.height, badgeIndex });
+  });
+  const rowsH = rows.reduce((sum, row) => sum + Math.max(...row.map((entry) => entry.height)), 0) + gap * Math.max(0, rows.length - 1);
+  const contentH = stacked ? rowsH + (metricsH ? gap + metricsH : 0) : Math.max(rowsH, metricsH);
+  const height = Math.round(contentH + paddingY * 2 + 2);
+
+  const draw = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void => {
+    cardSurface(ctx, tokens, x, y, w, height);
+    let top = y + 1 + paddingY;
+    for (const row of rows) {
+      const rowH = Math.max(...row.map((entry) => entry.height));
+      let left = x + innerLeft;
+      for (const entry of row) {
+        const entryTop = top + (rowH - entry.height) / 2;
+        if (entry.kind === "title") {
+          put(ctx, tokens, entry.key, left, entryTop, { size: type.big, weight: 700, color: cssColor(palette.ink), em: -0.01 });
+        } else if (entry.kind === "when") {
+          put(ctx, tokens, entry.key, left, entryTop + (entry.height - whenH) / 2, { size: type.small, weight: 500, color: cssColor(palette.quiet) });
+        } else {
+          const badge = badgePlans[entry.badgeIndex!];
+          const colors = badgeColors(tokens, badge.badge);
+          roundRectPath(ctx, left, entryTop, badge.width, badge.height, 5);
+          ctx.fillStyle = colors.fill;
+          ctx.fill();
+          ctx.strokeStyle = colors.border;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          put(ctx, tokens, badge.label, left + badge.width / 2, entryTop + 1 + 3, {
+            size: type.label,
+            weight: 700,
+            color: colors.text,
+            align: "center",
+            em: 0.08,
+          });
+        }
+        left += entry.width + groupGap;
+      }
+      top += rowH + gap;
+    }
+    if (!metricPlans.length) return;
+    let right = x + innerRight;
+    const metricsTop = stacked ? top : y + 1 + paddingY + (contentH - metricsH) / 2;
+    for (let index = metricPlans.length - 1; index >= 0; index--) {
+      const metric = metricPlans[index];
+      put(ctx, tokens, metric.key, right, metricsTop, {
+        size: metric.keySize,
+        weight: 600,
+        color: cssColor(palette.quiet),
+        align: "right",
+        em: 0.08,
+      });
+      put(ctx, tokens, metric.figure.value, right, metricsTop + metric.keyH, {
+        size: metric.valueSize,
+        weight: 700,
+        color: toneColor(tokens, metric.figure.tone),
+        align: "right",
+      });
+      right -= metric.width + metricsGap;
+    }
+  };
+  return { height, draw };
+}
+
+/* ------------------------------------------------------ execution & risk */
+
+interface ExecCell {
+  label: string;
+  value: string;
+  tone?: ExportTone;
+  /** R is two signed values with a quiet separator, exactly as the page reads it. */
+  pair?: { avg: string; max: string; avgTone: ExportTone; maxTone: ExportTone };
+}
+
+function execCells(content: ExportContent): ExecCell[] {
+  const byLabel = new Map(content.rows.map((row) => [row.label, row]));
+  const cells: ExecCell[] = [];
+  const push = (row: ExportRow | undefined, label = row?.label): void => {
+    if (!row || !label) return;
+    cells.push({ label, value: row.value, tone: row.tone });
+  };
+  push(byLabel.get("Contracts"));
+  push(byLabel.get("Gross P&L"));
+  const avg = content.figures.find((figure) => figure.label === "R (avg)");
+  const max = content.figures.find((figure) => figure.label === "R (max)");
+  cells.push({
+    label: "R (AVG) | R (MAX)",
+    value: `${avg?.value ?? "—"} | ${max?.value ?? "—"}`,
+    pair: { avg: avg?.value ?? "—", max: max?.value ?? "—", avgTone: avg?.tone ?? "neutral", maxTone: max?.tone ?? "neutral" },
+  });
+  push(byLabel.get("Stop"));
+  push(byLabel.get("Risk"));
+  push(byLabel.get("Fees"));
+  push(byLabel.get("Session"));
+  push(byLabel.get("Strategy"));
+  return cells;
+}
+
+interface CardPlan {
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, height: number) => void;
+}
+
+function measureExecCard(content: ExportContent, tokens: PageTokens, ctx: CanvasRenderingContext2D, w: number): CardPlan | null {
+  const { type, palette } = tokens;
+  const { paddingX, paddingY } = REVIEW_PAGE_LAYOUT.card;
+  const innerLeft = paddingX;
+  const innerW = w - paddingX * 2;
+  const entry = content.rows[0];
+  const cells = execCells(content);
+  if (!entry || !cells.length) return null;
+
+  const titleH = headHeight(tokens);
+  const keySize = type.label;
+  const valueSize = type.body;
+  const keyH = lineHeightOf(keySize);
+  const entryValueH = lineHeightOf(valueSize);
+  const entryH = 10 + Math.max(keyH, entryValueH) + 12 + 1 + 2;
+  const gutter = 18;
+  const cellW = (innerW - gutter) / 2;
+  const rowH = (cell: ExecCell): number => {
+    useFont(ctx, tokens, valueSize, 600);
+    const keyW = textWidth(ctx, tokens, cell.label.toUpperCase(), keySize, 600, 0.06);
+    const lines = wrap(ctx, tokens, cell.value, Math.max(24, cellW - keyW - 8), valueSize, 600);
+    return 10 + Math.max(keyH, lines.length * lineHeightOf(valueSize)) + 10;
+  };
+  const rows: Array<{ cells: ExecCell[]; heights: number[]; height: number }> = [];
+  for (let index = 0; index < cells.length; index += 2) {
+    const pair = cells.slice(index, index + 2);
+    const heights = pair.map(rowH);
+    rows.push({ cells: pair, heights, height: Math.max(...heights) });
+  }
+  const rowsH = rows.reduce((sum, row) => sum + row.height, 0) + 4 * Math.max(0, rows.length - 1);
+  const height = Math.round(paddingY * 2 + titleH + entryH + rowsH);
+
+  return {
+    height,
+    draw: (ctx, x, y, w) => {
+      const left = x + innerLeft;
+      const right = x + w - paddingX;
+      let top = y + paddingY;
+      drawCardHead(ctx, tokens, "Execution & Risk", left, top);
+      top += titleH;
+      put(ctx, tokens, entry.label.toUpperCase(), left, top + 10 + (Math.max(keyH, entryValueH) - keyH) / 2, {
+        size: keySize,
+        weight: 600,
+        color: cssColor(palette.quiet),
+        em: 0.06,
+      });
+      put(ctx, tokens, entry.value, right, top + 10 + (Math.max(keyH, entryValueH) - entryValueH) / 2, {
+        size: valueSize,
+        weight: 600,
+        color: cssColor(palette.ink),
+        align: "right",
+      });
+      top += entryH - 2;
+      hairline(ctx, tokens, left, top, innerW);
+      top += 2;
+      rows.forEach((row) => {
+        row.cells.forEach((cell, column) => {
+          const cellX = left + column * (cellW + gutter);
+          const cellRight = cellX + cellW;
+          const lines = wrap(ctx, tokens, cell.value, Math.max(24, cellW - (textWidth(ctx, tokens, cell.label.toUpperCase(), keySize, 600, 0.06)) - 8), valueSize, 600);
+          put(ctx, tokens, cell.label.toUpperCase(), cellX, top + 10 + (Math.max(keyH, lines.length * lineHeightOf(valueSize)) - keyH) / 2, {
+            size: keySize,
+            weight: 600,
+            color: cssColor(palette.quiet),
+            em: 0.06,
+          });
+          const top0 = top + 10 + (Math.max(keyH, lines.length * lineHeightOf(valueSize)) - lines.length * lineHeightOf(valueSize)) / 2;
+          if (cell.pair) {
+            const pairSize = type.strong;
+            const sep = " | ";
+            const avgW = textWidth(ctx, tokens, cell.pair.avg, pairSize, 700);
+            const sepW = textWidth(ctx, tokens, sep, valueSize, 600);
+            const maxW = textWidth(ctx, tokens, cell.pair.max, pairSize, 700);
+            const start = cellRight - (avgW + sepW + maxW);
+            const pairTop = top0 - (lineHeightOf(pairSize) - lineHeightOf(valueSize)) / 2;
+            put(ctx, tokens, cell.pair.avg, start, pairTop, { size: pairSize, weight: 700, color: toneColor(tokens, cell.pair.avgTone) });
+            put(ctx, tokens, sep, start + avgW, top0, { size: valueSize, weight: 600, color: cssColor(palette.ink) });
+            put(ctx, tokens, cell.pair.max, start + avgW + sepW, pairTop, { size: pairSize, weight: 700, color: toneColor(tokens, cell.pair.maxTone) });
+          } else {
+            lines.forEach((line, lineIndex) => {
+              put(ctx, tokens, line, cellRight, top0 + lineIndex * lineHeightOf(valueSize), {
+                size: valueSize,
+                weight: 600,
+                color: toneColor(tokens, cell.tone),
+                align: "right",
+              });
+            });
+          }
+        });
+        top += row.height + 4;
+      });
+    },
+  };
+}
+
+/* ---------------------------------------------------------------- the review */
+
+interface ReviewSegment {
+  label: string;
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D, x: number, y: number, w: number) => void;
+}
+
+function measureReviewCard(review: ExportReview, tokens: PageTokens, ctx: CanvasRenderingContext2D, w: number): CardPlan | null {
+  const { type, palette } = tokens;
+  const { paddingX, paddingY } = REVIEW_PAGE_LAYOUT.card;
+  const innerLeft = paddingX;
+  const innerW = w - paddingX * 2;
+  const titleH = headHeight(tokens);
+  const labelH = lineHeightOf(type.label);
+  const bodyH = lineHeightOf(type.body, 1.6);
+  const segments: ReviewSegment[] = [];
+
+  if (review.rating > 0) {
+    const head = lineHeightOf(type.head, 1);
+    segments.push({
+      label: "Self-rating",
+      height: labelH + 6 + head,
+      draw: (ctx, x, y) => {
+        put(ctx, tokens, "SELF-RATING", x, y, { size: type.label, weight: 600, color: cssColor(palette.secondary), em: 0.08 });
+        let left = x;
+        for (let index = 0; index < 5; index++) {
+          const glyph = index < review.rating ? "★" : "☆";
+          left += put(ctx, tokens, glyph, left, y + labelH + 6, {
+            size: type.head,
+            weight: 500,
+            color: index < review.rating ? cssColor(palette.warning) : cssColor(palette.quiet),
+          }) + 3;
+        }
+      },
+    });
+  }
+
+  const textSegment = (label: string, value: string): ReviewSegment | null => {
+    if (!value) return null;
+    const lines = wrap(ctx, tokens, value, innerW, type.body, 500);
+    if (!lines.length) return null;
+    return {
+      label,
+      height: labelH + 6 + lines.length * bodyH,
+      draw: (ctx, x, y) => {
+        put(ctx, tokens, label.toUpperCase(), x, y, { size: type.label, weight: 600, color: cssColor(palette.secondary), em: 0.08 });
+        lines.forEach((line, index) => put(ctx, tokens, line, x, y + labelH + 6 + index * bodyH, { size: type.body, weight: 500, color: cssColor(palette.ink) }));
+      },
+    };
+  };
+  const psychology = textSegment("Psychology", review.psychology);
+  if (psychology) segments.push(psychology);
+  const mistakes = textSegment("Execution / Mistakes", review.mistakes);
+  if (mistakes) segments.push(mistakes);
+
+  const promptSegment = (label: string, markdown: string): ReviewSegment | null => {
+    const lines = measureReviewText(ctx, markdown, innerW, { bodySize: type.body, leading: type.body * 0.6, family: tokens.family });
+    if (!lines.length) return null;
+    return {
+      label,
+      height: lineHeightOf(type.body, 1.3) + 6 + reviewTextHeight(lines),
+      draw: (ctx, x, y) => {
+        put(ctx, tokens, label, x, y, { size: type.body, weight: 600, color: cssColor(palette.secondary), em: 0.02 });
+        drawReviewText(ctx, lines, x, y + lineHeightOf(type.body, 1.3) + 6, innerW, cssColor(palette.ink), { bodySize: type.body, family: tokens.family });
+      },
+    };
+  };
+  for (const prompt of review.prompts) {
+    const segment = promptSegment(prompt.label, prompt.markdown);
+    if (segment) segments.push(segment);
+  }
+  if (!segments.length) return null;
+
+  const gap = 12;
+  const height = Math.round(paddingY * 2 + titleH + segments.reduce((sum, segment) => sum + segment.height, 0) + (segments.length - 1) * (gap + 1));
+  return {
+    height,
+    draw: (ctx, x, y, w) => {
+      const left = x + innerLeft;
+      let top = y + paddingY;
+      drawCardHead(ctx, tokens, "Review", left, top);
+      top += titleH;
+      segments.forEach((segment, index) => {
+        if (index > 0) {
+          hairline(ctx, tokens, left, top + gap / 2, innerW);
+          top += gap + 1;
+        }
+        segment.draw(ctx, left, top, innerW);
+        top += segment.height;
+      });
+    },
+  };
+}
+
+/* ---------------------------------------------------------------- the prints */
+
+function contain(image: HTMLImageElement, x: number, y: number, w: number, h: number): { x: number; y: number; w: number; h: number } {
+  const scale = Math.min(w / image.naturalWidth, h / image.naturalHeight);
+  const drawnW = image.naturalWidth * scale;
+  const drawnH = image.naturalHeight * scale;
+  return { x: x + (w - drawnW) / 2, y: y + (h - drawnH) / 2, w: drawnW, h: drawnH };
+}
+
+function drawPrintFrame(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number, print: ExportReviewPrint, radius: number): void {
+  roundRectPath(ctx, x, y, w, h, radius);
+  ctx.fillStyle = cssColor(tokens.palette.page);
+  ctx.fill();
+  ctx.save();
+  roundRectPath(ctx, x, y, w, h, radius);
+  ctx.clip();
+  const box = contain(print.image, x, y, w, h);
+  ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
+  ctx.restore();
+  roundRectPath(ctx, x, y, w, h, radius);
+  ctx.strokeStyle = cssColor(tokens.palette.border);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function measurePrintsCard(prints: ExportReviewPrint[], chosen: ExportReviewPrint, tokens: PageTokens, ctx: CanvasRenderingContext2D, w: number): CardPlan {
+  const { type, palette } = tokens;
+  const { paddingX, paddingY } = REVIEW_PAGE_LAYOUT.card;
+  const innerLeft = 1 + paddingX;
+  const innerW = w - 2 - paddingX * 2;
+  const titleH = headHeight(tokens);
+  // The live stage: a 16:9 frame, at least 240 tall, never taller than 500.
+  const stageH = Math.round(Math.min(500, Math.max(240, innerW * 9 / 16)));
+  const others = prints.filter((print) => print !== chosen);
+  const { thumbGap, thumbMin, thumbImage } = REVIEW_PAGE_LAYOUT.print;
+  const columns = Math.max(1, Math.floor((innerW + thumbGap) / (thumbMin + thumbGap)));
+  const thumbW = (innerW - thumbGap * (columns - 1)) / columns;
+  const thumbH = 2 * 2 + 4 * 2 + thumbImage + 4 + lineHeightOf(type.small);
+  const thumbRows = others.length ? Math.ceil(others.length / columns) : 0;
+  const thumbBlockH = others.length ? thumbGap + thumbRows * thumbH + (thumbRows - 1) * thumbGap : 0;
+  const height = Math.round(2 + paddingY * 2 + titleH + stageH + thumbBlockH);
+
+  return {
+    height,
+    draw: (ctx, x, y, w, cardH) => {
+      // The right rail fills the row, as the live panel does; its content still
+      // sits at the top, so a taller row leaves air below the prints rather than
+      // stretching a chart.
+      cardSurface(ctx, tokens, x, y, w, cardH);
+      const left = x + innerLeft;
+      let top = y + 1 + paddingY;
+      drawCardHead(ctx, tokens, "Visual analysis", left, top);
+      top += titleH;
+      const stageY = top;
+      drawPrintFrame(ctx, tokens, left, stageY, innerW, stageH, chosen, REVIEW_PAGE_LAYOUT.print.radius);
+      const badgeText = `Print ${chosen.index + 1}`;
+      const badgeW = Math.ceil(textWidth(ctx, tokens, badgeText, type.micro, 500) + 16);
+      const badgeH = Math.round(lineHeightOf(type.micro) + 4);
+      roundRectPath(ctx, left + 8, stageY + 8, badgeW, badgeH, REVIEW_PAGE_LAYOUT.print.badgeRadius);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+      ctx.fill();
+      put(ctx, tokens, badgeText, left + 8 + badgeW / 2, stageY + 8 + 2, { size: type.micro, weight: 500, color: cssColor(palette.ink), align: "center", em: 0.04 });
+      top += stageH;
+      if (!others.length) return;
+      top += thumbGap;
+      others.forEach((print, index) => {
+        const column = index % columns;
+        const row = Math.floor(index / columns);
+        const tileX = left + column * (thumbW + thumbGap);
+        const tileY = top + row * (thumbH + thumbGap);
+        roundRectPath(ctx, tileX, tileY, thumbW, thumbH, REVIEW_PAGE_LAYOUT.print.thumbRadius);
+        ctx.strokeStyle = cssColor(palette.border);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        const imageX = tileX + 2 + 4;
+        const imageY = tileY + 2 + 4;
+        const imageW = thumbW - 12;
+        roundRectPath(ctx, imageX, imageY, imageW, thumbImage, 5);
+        ctx.fillStyle = cssColor(palette.page);
+        ctx.fill();
+        ctx.save();
+        roundRectPath(ctx, imageX, imageY, imageW, thumbImage, 5);
+        ctx.clip();
+        const box = contain(print.image, imageX, imageY, imageW, thumbImage);
+        ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
+        ctx.restore();
+        put(ctx, tokens, `Print ${print.index + 1}`, imageX, imageY + thumbImage + 4, { size: type.small, weight: 500, color: cssColor(palette.quiet) });
+      });
+    },
+  };
+}
+
+/* --------------------------------------------------------------- composition */
+
+/** Which of the three include-sections actually have something to draw. */
+export function visibleSections(
+  content: ExportContent,
+  options: Pick<ExportReviewOptions, "includePrints" | "includeReview" | "includeExecution">,
+  printCount: number,
+): { execution: boolean; review: boolean; prints: boolean } {
+  return {
+    execution: options.includeExecution && content.rows.length > 0,
+    // An empty review is not a card: a page with an empty frame in it reads as
+    // a hole, and the live page's empty fields are controls, not content.
+    review: options.includeReview && content.review !== null,
+    prints: options.includePrints && printCount > 0,
+  };
+}
+
+/**
+ * The live grid: minmax(520px, 38%) for the review rail, 1fr for the prints.
+ *
+ * When the prints are off the review side does not stretch to 1856 px — prose
+ * at that measure is unreadable and the two-column fact grid pulls every label
+ * and value to opposite edges. It keeps the width it has on the page (the
+ * 38 % rail) and the body centres under the full-width hero, which is the
+ * product's own reading width, not a hole left by a missing card.
+ */
+export function columnWidths(contentWidth: number, hasLeft: boolean, hasPrints: boolean): { left: number; right: number; gap: number; offset: number } {
+  const gap = hasLeft && hasPrints ? REVIEW_PAGE_LAYOUT.columnGap : 0;
+  if (hasLeft && hasPrints) {
+    const left = Math.max(REVIEW_PAGE_LAYOUT.leftColumn.min, contentWidth * REVIEW_PAGE_LAYOUT.leftColumn.ratio);
+    return { left, right: contentWidth - gap - left, gap, offset: 0 };
+  }
+  if (hasLeft) {
+    const left = Math.min(contentWidth, Math.max(REVIEW_PAGE_LAYOUT.leftColumn.min, contentWidth * REVIEW_PAGE_LAYOUT.leftColumn.ratio));
+    return { left, right: 0, gap: 0, offset: (contentWidth - left) / 2 };
+  }
+  if (hasPrints) return { left: 0, right: contentWidth, gap: 0, offset: 0 };
+  return { left: 0, right: 0, gap: 0, offset: 0 };
+}
+
+function imageLoader(): (index: number, url: string | null) => Promise<ExportReviewPrint | null> {
+  return async (index, url) => {
+    if (!url) return null;
+    const image = new Image();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("timeout")), 12000);
+        image.onload = () => { window.clearTimeout(timeout); resolve(); };
+        image.onerror = () => { window.clearTimeout(timeout); reject(new Error("load failed")); };
+        image.src = url;
+      });
+      return { index, image };
+    } catch {
+      return null;
+    }
+  };
+}
+
+/**
+ * Paint the review page at 1920 CSS px, `scale` output pixels per CSS pixel.
+ *
+ * `resolvePrint` answers with a resource URL for the trade's print at `index`.
+ * Prints that fail to load are reported in `warnings` and left out — the page is
+ * still the trade's page. Everything is measured before a pixel is drawn, so a
+ * geometry problem is an error rather than a clipped word.
+ */
+export async function renderReviewPage(
+  t: Trade,
+  opts: ExportReviewOptions,
+  zone: string,
+  resolvePrint: (index: number) => string | null,
+): Promise<ExportReviewResult> {
+  const tokens = readExportTokens(opts.theme);
+  const content = exportPageContent(t, zone, { includeMoney: opts.includeMoney, dateFormat: opts.dateFormat });
+  const warnings: string[] = [];
+
+  const load = imageLoader();
+  const resolved: Array<Promise<ExportReviewPrint | null>> = [];
+  for (let index = 0; index < (t.screenshots?.length ?? 0); index++) {
+    resolved.push(load(index, resolvePrint(index)));
+  }
+  const prints = (await Promise.all(resolved)).filter((print): print is ExportReviewPrint => print !== null);
+  if (prints.length < (t.screenshots?.length ?? 0)) {
+    warnings.push("A print could not be loaded, so it is not in the picture. The rest of the page is complete.");
+  }
+  const chosenIndex = prints.findIndex((print) => print.index === opts.primaryPrint);
+  const chosen = chosenIndex >= 0 ? prints[chosenIndex] : prints[0];
+  if (opts.primaryPrint > 0 && chosenIndex < 0) {
+    warnings.push("The chosen print is missing; the first print that loaded is the large one.");
+  }
+
+  const width = REVIEW_PAGE_WIDTH;
+  const contentWidth = width - REVIEW_PAGE_PADDING.left - REVIEW_PAGE_PADDING.right;
+  const visible = visibleSections(content, opts, prints.length);
+  const hasLeft = visible.execution || visible.review;
+  const columns = columnWidths(contentWidth, hasLeft, visible.prints);
+
+  const measureCanvas = document.createElement("canvas");
+  const measureCtx = measureCanvas.getContext("2d");
+  if (!measureCtx) throw new Error("Canvas is unavailable. Export cannot be rendered.");
+  await document.fonts.ready;
+
+  const hero = measureHero(content, tokens, measureCtx, contentWidth);
+  const sectionWidth = Math.max(0, columns.left - 2);
+  const exec = visible.execution ? measureExecCard(content, tokens, measureCtx, sectionWidth) : null;
+  const review = visible.review ? measureReviewCard(content.review!, tokens, measureCtx, sectionWidth) : null;
+  const printsCard = visible.prints ? measurePrintsCard(prints, chosen!, tokens, measureCtx, columns.right) : null;
+  const leftH = (exec?.height ?? 0) + (exec && review ? 1 : 0) + (review?.height ?? 0);
+  const rightH = printsCard?.height ?? 0;
+  const rowH = Math.max(leftH, rightH);
+  const bodyTop = REVIEW_PAGE_PADDING.top + hero.height + REVIEW_PAGE_LAYOUT.hero.marginBottom;
+  const height = Math.ceil(bodyTop + rowH + REVIEW_PAGE_PADDING.bottom);
+  if (height * opts.scale > 32767) {
+    throw new Error("The page is taller than one picture can hold. Nothing was cut or shrunk — export a shorter review.");
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width * opts.scale;
+  canvas.height = height * opts.scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas is unavailable. Export cannot be rendered.");
+  ctx.textBaseline = "top";
+  ctx.fillStyle = cssColor(tokens.palette.page);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.scale(opts.scale, opts.scale);
+
+  const x = REVIEW_PAGE_PADDING.left;
+  hero.draw(ctx, x, REVIEW_PAGE_PADDING.top, contentWidth);
+
+  const cards: ExportReviewBox[] = [];
+  const sections: string[] = ["the header"];
+  const leftX = x + columns.offset;
+  if (exec || review) {
+    workspaceSurface(ctx, tokens, leftX, bodyTop, columns.left, leftH);
+    cards.push({ label: "Review workspace", x: leftX, y: bodyTop, width: columns.left, height: leftH });
+  }
+  if (exec) {
+    exec.draw(ctx, leftX + 1, bodyTop, sectionWidth, exec.height);
+    sections.push("Execution & Risk");
+  }
+  if (review) {
+    const y = bodyTop + (exec ? exec.height + 1 : 0);
+    if (exec) hairline(ctx, tokens, leftX, y - 0.5, columns.left);
+    review.draw(ctx, leftX + 1, y, sectionWidth, review.height);
+    sections.push("Review");
+  }
+  if (printsCard) {
+    const printX = x + columns.offset + (hasLeft ? columns.left + columns.gap : 0);
+    printsCard.draw(ctx, printX, bodyTop, columns.right, rowH);
+    cards.push({ label: "Visual analysis", x: printX, y: bodyTop, width: columns.right, height: rowH });
+    sections.push("the prints");
+  }
+
+  const result: ExportReviewResult = {
+    canvas,
+    width,
+    height,
+    scale: opts.scale,
+    layout: {
+      contentWidth,
+      columnGap: columns.gap,
+      hero: { x, y: REVIEW_PAGE_PADDING.top, width: contentWidth, height: hero.height },
+      cards,
+      box: {
+        heroPaddingX: REVIEW_PAGE_LAYOUT.hero.paddingX,
+        heroPaddingY: REVIEW_PAGE_LAYOUT.hero.paddingY,
+        cardPaddingX: REVIEW_PAGE_LAYOUT.card.paddingX,
+        cardPaddingY: REVIEW_PAGE_LAYOUT.card.paddingY,
+        radius: REVIEW_PAGE_LAYOUT.card.radius,
+        workspaceRadius: REVIEW_PAGE_LAYOUT.workspace.radius,
+      },
+    },
+    type: tokens.type,
+    sections,
+    warnings,
+  };
+  return result;
+}

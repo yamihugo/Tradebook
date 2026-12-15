@@ -1,0 +1,305 @@
+import { renderReviewPage, REVIEW_PAGE_LAYOUT, REVIEW_PAGE_PADDING, REVIEW_PAGE_WIDTH, type ExportReviewOptions, type ExportReviewResult } from "../../src/lib/exportReviewPage";
+import { samplePrintSet, BASE_TRADE } from "./export-page-fixtures";
+import { mountTradeDetail } from "./notes-pictures-browser";
+import type { Trade } from "../../src/types";
+
+/**
+ * The wide review page, painted by the production renderer under real Chromium.
+ *
+ * Every case paints the real page with the repo's `styles.css` loaded, records
+ * every string and every image the painter actually drew, and then checks the
+ * things a picture can lie about: a word past the page, a dollar figure on a
+ * masked page, a chart stretched out of shape, a review whose last sentence was
+ * cut, a column that narrowed when a section was switched off.
+ *
+ * The same file also mounts the real Trade Detail view at a 1920 px pane and
+ * returns its computed box and type values, so the test can compare the
+ * painted page with the live page instead of trusting a constant.
+ */
+
+interface PaintedText {
+  text: string;
+  x: number;
+  y: number;
+  size: number;
+  align: string;
+  width: number;
+}
+
+interface PaintedImage {
+  sourceRatio: number;
+  drawnRatio: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const capture: { texts: PaintedText[]; images: PaintedImage[] } = { texts: [], images: [] };
+
+const originalFillText = CanvasRenderingContext2D.prototype.fillText;
+CanvasRenderingContext2D.prototype.fillText = function (text: string, x: number, y: number, maxWidth?: number) {
+  const size = parseFloat(/([\d.]+)px/.exec(this.font)?.[1] ?? "0");
+  capture.texts.push({
+    text: String(text),
+    x,
+    y,
+    size,
+    align: String(this.textAlign),
+    width: this.measureText(String(text)).width,
+  });
+  return maxWidth === undefined ? originalFillText.call(this, text, x, y) : originalFillText.call(this, text, x, y, maxWidth);
+};
+
+const originalDrawImage = CanvasRenderingContext2D.prototype.drawImage;
+CanvasRenderingContext2D.prototype.drawImage = function (...args: unknown[]) {
+  const source = args[0];
+  if (source instanceof HTMLImageElement && args.length === 5) {
+    const values = args as unknown as [HTMLImageElement, number, number, number, number];
+    capture.images.push({
+      sourceRatio: source.naturalWidth / source.naturalHeight,
+      drawnRatio: values[3] / values[4],
+      x: values[1],
+      y: values[2],
+      w: values[3],
+      h: values[4],
+    });
+  }
+  return (originalDrawImage as (...values: unknown[]) => void).apply(this, args);
+};
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+export interface PictureCase {
+  key: string;
+  theme: "dark" | "light";
+  prints: number;
+  includePrints: boolean;
+  includeReview: boolean;
+  includeExecution: boolean;
+  includeMoney: boolean;
+  scale: 1 | 2;
+  width: number;
+  height: number;
+  canvasWidth: number;
+  canvasHeight: number;
+  sections: string[];
+  type: Record<string, number>;
+  cards: Array<{ label: string; x: number; y: number; width: number; height: number }>;
+  text: string[];
+  images: PaintedImage[];
+  background: string;
+  png: string;
+  /** What the save buttons would get from this canvas. */
+  formats: { png: number; jpg: number; jpgType: string };
+  warnings: string[];
+}
+
+const BASE_OPTIONS: ExportReviewOptions = {
+  theme: "dark",
+  includeMoney: true,
+  includePrints: true,
+  includeReview: true,
+  includeExecution: true,
+  primaryPrint: 0,
+  scale: 2,
+  dateFormat: "D MMM YYYY",
+};
+
+function pixel(page: HTMLCanvasElement, x: number, y: number): string {
+  const ctx = page.getContext("2d");
+  if (!ctx) return "";
+  const data = ctx.getImageData(x, y, 1, 1).data;
+  return `rgb(${data[0]}, ${data[1]}, ${data[2]})`;
+}
+
+async function paint(key: string, settings: Partial<ExportReviewOptions>, trade: Trade, resolve: (index: number) => string | null): Promise<PictureCase> {
+  const options: ExportReviewOptions = { ...BASE_OPTIONS, ...settings };
+  capture.texts.length = 0;
+  capture.images.length = 0;
+  const result: ExportReviewResult = await renderReviewPage(trade, options, "America/New_York", resolve);
+  const texts = [...capture.texts];
+  const images = [...capture.images];
+  const canvas = result.canvas;
+
+  assert(canvas.width === result.width * result.scale, `${key}: canvas width is not CSS width × scale`);
+  assert(canvas.height === result.height * result.scale, `${key}: canvas height is not CSS height × scale`);
+  assert(result.width === 1920, `${key}: the landscape frame must be 1920 wide`);
+
+  const left = REVIEW_PAGE_PADDING.left - 1;
+  const right = result.width - REVIEW_PAGE_PADDING.right + 1;
+  const bottom = result.height - 1;
+  for (const painted of texts) {
+    const start = painted.align === "right" ? painted.x - painted.width : painted.align === "center" ? painted.x - painted.width / 2 : painted.x;
+    assert(start >= left, `${key}: "${painted.text}" starts left of the page (${start.toFixed(1)})`);
+    assert(start + painted.width <= right, `${key}: "${painted.text}" runs past the right edge (${(start + painted.width).toFixed(1)})`);
+    assert(painted.y >= 0, `${key}: "${painted.text}" sits above the page`);
+    assert(painted.y + painted.size <= bottom + 2, `${key}: "${painted.text}" sits below the page (${(painted.y + painted.size).toFixed(1)} > ${bottom})`);
+  }
+  for (const painted of images) {
+    assert(Math.abs(painted.sourceRatio - painted.drawnRatio) < 0.0001, `${key}: a print was stretched or cropped`);
+    assert(painted.w > 0 && painted.h > 0, `${key}: a print was drawn at no size`);
+  }
+
+  const joined = texts.map((painted) => painted.text).join(" ");
+  assert(!texts.some((painted) => painted.text.endsWith("\u2026")), `${key}: text was shortened with an ellipsis`);
+  if (options.includeMoney) {
+    assert(/\$\d/.test(joined), `${key}: money is included but no dollar figure was drawn`);
+  } else {
+    assert(!/[$€£¥]\s?\d/.test(joined), `${key}: money leaked into a masked page: ${joined}`);
+    assert(joined.includes("\u2022\u2022\u2022\u2022"), `${key}: a masked page shows no mask at all`);
+  }
+
+  const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  const jpgBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+
+  return {
+    key,
+    theme: options.theme,
+    prints: trade.screenshots?.length ?? 0,
+    includePrints: options.includePrints,
+    includeReview: options.includeReview,
+    includeExecution: options.includeExecution,
+    includeMoney: options.includeMoney,
+    scale: options.scale,
+    width: result.width,
+    height: result.height,
+    canvasWidth: canvas.width,
+    canvasHeight: canvas.height,
+    sections: result.sections,
+    type: result.type as unknown as Record<string, number>,
+    cards: result.layout.cards,
+    text: texts.map((painted) => painted.text),
+    images,
+    background: pixel(canvas, 2, 2),
+    png: canvas.toDataURL("image/png"),
+    formats: { png: pngBlob?.size ?? 0, jpg: jpgBlob?.size ?? 0, jpgType: jpgBlob?.type ?? "" },
+    warnings: result.warnings,
+  };
+}
+
+/* --------------------------------------------------------------- the cases */
+
+/** 400 words in "What happened", with a unique last word. */
+function longReview(): string {
+  const words = [
+    "price", "reclaimed", "the", "range", "after", "a", "patient", "wait", "for", "confirmation",
+    "buyers", "returned", "at", "prior", "high", "while", "volume", "stayed", "thin", "into",
+    "the", "first", "push", "then", "stalled", "and", "I", "held", "risk", "defined",
+  ];
+  return `${Array.from({ length: 400 }, (_, index) => words[index % words.length]).join(" ")} FINAL_WORD_OF_THE_LONG_REVIEW.`;
+}
+
+export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live: unknown; layout: unknown; frame: unknown }> {
+  const cases: PictureCase[] = [];
+  const one = samplePrintSet("one");
+  const three = samplePrintSet("three");
+
+  // The four states the release card asks for: one and three prints, both themes.
+  for (const theme of ["dark", "light"] as const) {
+    cases.push(await paint(`wide-one-${theme}`, { theme }, one.trade, one.resolve));
+    cases.push(await paint(`wide-three-${theme}`, { theme }, three.trade, three.resolve));
+  }
+
+  // The include switches, one at a time, then all three off.
+  cases.push(await paint("wide-no-prints", { includePrints: false }, three.trade, three.resolve));
+  cases.push(await paint("wide-no-review", { includeReview: false }, three.trade, three.resolve));
+  cases.push(await paint("wide-no-execution", { includeExecution: false }, three.trade, three.resolve));
+  cases.push(await paint("wide-nothing", { includePrints: false, includeReview: false, includeExecution: false }, three.trade, three.resolve));
+  cases.push(await paint("wide-prints-only", { includeReview: false, includeExecution: false }, three.trade, three.resolve));
+
+  // A masked page and an explicitly included one.
+  cases.push(await paint("wide-masked", { includeMoney: false }, three.trade, three.resolve));
+
+  // A different chosen print: the portrait chart becomes the large one.
+  cases.push(await paint("wide-chosen-second", { primaryPrint: 1 }, three.trade, three.resolve));
+
+  // 1x output, same composition.
+  cases.push(await paint("wide-scale-one", { scale: 1 }, three.trade, three.resolve));
+
+  // 400 words in What happened: the page must grow, not clip.
+  const longTrade: Trade = { ...BASE_TRADE, screenshots: three.trade.screenshots, review_what_happened: longReview() };
+  cases.push(await paint("wide-long-review", {}, longTrade, three.resolve));
+
+  return { cases, live: readLiveMetrics(), layout: REVIEW_PAGE_LAYOUT, frame: { width: REVIEW_PAGE_WIDTH, padding: REVIEW_PAGE_PADDING } };
+}
+
+/* ----------------------------------------------------------- the live page */
+
+/**
+ * Trade Detail mounted at a 1920 px pane: the box and type values the picture
+ * claims to copy. The test compares them with the painted page's own numbers.
+ */
+function readLiveMetrics(): unknown {
+  const mounted = mountTradeDetail({ fixture: "privacy", privacy: false, rail: false, width: 1920, height: 1400 });
+  const root: HTMLElement = mounted.view.contentEl;
+  const body = root.querySelector<HTMLElement>(".tj-td-body");
+  const cols = root.querySelector<HTMLElement>(".tj-td-cols");
+  const left = root.querySelector<HTMLElement>(".tj-td-left");
+  const right = root.querySelector<HTMLElement>(".tj-td-right");
+  const hero = root.querySelector<HTMLElement>(".tj-td-hero");
+  const panel = [...root.querySelectorAll<HTMLElement>(".tj-td-panel")]
+    .find((candidate) => (candidate.querySelector(".tj-td-panel-title")?.textContent ?? "").trim() === "Execution & Risk");
+  assert(body && cols && left && right && hero && panel, "the live Trade Detail page did not mount");
+
+  const font = (selector: string): number => {
+    const node = root.querySelector<HTMLElement>(selector);
+    return node ? parseFloat(getComputedStyle(node).fontSize) : 0;
+  };
+  const gap = (node: HTMLElement): number => parseFloat(getComputedStyle(node).gap || "0");
+  const columns = getComputedStyle(cols).gridTemplateColumns.split(" ").map((value) => parseFloat(value)).filter((value) => Number.isFinite(value));
+  const box = (node: HTMLElement) => {
+    const rect = node.getBoundingClientRect();
+    return { x: Math.round(rect.left * 100) / 100, y: Math.round(rect.top * 100) / 100, width: Math.round(rect.width * 100) / 100, height: Math.round(rect.height * 100) / 100 };
+  };
+  const heroStyle = getComputedStyle(hero);
+  const panelStyle = getComputedStyle(panel);
+  const workspace = root.querySelector<HTMLElement>(".tj-td-review-workspace");
+  const printsPanel = root.querySelector<HTMLElement>(".tj-td-right .tj-td-panel");
+  assert(workspace && printsPanel, "the live review workspace or prints panel did not mount");
+  const workspaceStyle = getComputedStyle(workspace);
+  const printsStyle = getComputedStyle(printsPanel);
+
+  const live = {
+    pane: mounted.page,
+    bodyWidth: box(body).width,
+    columns,
+    columnGap: parseFloat(getComputedStyle(cols).columnGap),
+    leftGap: gap(left),
+    rightGap: gap(right),
+    hero: {
+      padding: [heroStyle.paddingTop, heroStyle.paddingRight, heroStyle.paddingBottom, heroStyle.paddingLeft].map((value) => parseFloat(value)),
+      radius: parseFloat(heroStyle.borderTopLeftRadius),
+      gap: parseFloat(heroStyle.gap),
+    },
+    card: {
+      padding: [panelStyle.paddingTop, panelStyle.paddingRight, panelStyle.paddingBottom, panelStyle.paddingLeft].map((value) => parseFloat(value)),
+      // A panel inside the review workspace carries no frame of its own.
+      radius: parseFloat(panelStyle.borderTopLeftRadius),
+    },
+    workspace: {
+      radius: parseFloat(workspaceStyle.borderTopLeftRadius),
+      width: box(workspace).width,
+    },
+    prints: {
+      padding: [printsStyle.paddingTop, printsStyle.paddingRight, printsStyle.paddingBottom, printsStyle.paddingLeft].map((value) => parseFloat(value)),
+      radius: parseFloat(printsStyle.borderTopLeftRadius),
+    },
+    fonts: {
+      heroTitle: font(".tj-td-hero-title"),
+      heroKey: font(".tj-td-hero-k"),
+      heroValue: font(".tj-td-hero-v"),
+      pointsKey: font(".tj-td-hero-points .tj-td-hero-k"),
+      pointsValue: font(".tj-td-hero-points .tj-td-hero-v"),
+      panelTitle: font(".tj-td-panel-title"),
+      flipKey: font(".tj-td-flip-key"),
+      flipValue: font(".tj-td-flip-val"),
+      reviewLabel: font(".tj-td-review-prompts .tj-td-field-label"),
+      reviewText: font(".tj-td-rich-editor"),
+    },
+  };
+  document.body.replaceChildren();
+  return live;
+}

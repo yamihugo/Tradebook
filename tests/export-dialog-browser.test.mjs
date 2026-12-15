@@ -148,35 +148,77 @@ test("real Chromium export dialog: privacy starts off and says what a picture ca
 
     const masked = cases.find((entry) => entry.privacy);
     const open = cases.find((entry) => !entry.privacy);
-    assert.ok(masked?.opened && open?.opened, "the dialog must open from the trade page");
-    assert.equal(masked.title, "Export review page");
+    assert.ok(masked?.initial && open?.initial, "the dialog must open from the head button");
+    assert.ok(masked?.closed && open?.closed, "Escape must close the dialog");
+    assert.ok(masked.pageStillThere, "closing the dialog must leave the trade page alone");
 
-    // Privacy on: masked by default, and the copy says a picture cannot be undone.
-    assert.equal(masked.money.before, "false", "privacy mode must start the export masked");
-    assert.match(masked.money.help, /hidden/i);
-    assert.match(masked.money.help, /cannot be un-masked later/);
-    // The switch is a real decision: it can be turned on, and then it says so.
-    assert.equal(masked.money.after, "true", "the money switch must be operable");
-    assert.match(masked.money.helpAfter, /readable in the picture/);
-    assert.match(masked.money.helpAfter, /cannot be un-masked later/);
+    for (const entry of [masked, open]) {
+      assert.equal(entry.initial.title, "Export review page");
+      assert.equal(entry.initial.role, "dialog");
+      assert.equal(entry.initial.modal, "true");
+      assert.equal(entry.initial.ariaLabel, "Export review page");
 
-    // Privacy off: the page starts as the app shows it.
-    assert.equal(open.money.before, "true");
-    assert.match(open.money.help, /cannot be un-masked later/);
+      // Format: PNG, JPG, copy. Nothing else.
+      assert.deepEqual(entry.initial.formats, [
+        { label: "PNG", aria: "Download PNG" },
+        { label: "JPG", aria: "Download JPG" },
+        { label: "Copy", aria: "Copy image" },
+      ]);
+      assert.deepEqual(entry.initial.includes, [
+        { label: "Prints", checked: "true" },
+        { label: "Written review", checked: "true" },
+        { label: "Execution & Risk", checked: "true" },
+      ]);
+      assert.equal(entry.initial.scale, "2x");
+      assert.deepEqual(entry.initial.absent, { orientation: false, theme: false, size: false, tradeCard: false });
+      assert.equal(entry.initial.preview.width, 3840, "the 2x preview is not the saved size");
+      assert.ok(entry.initial.preview.height > 600);
+      assert.equal(entry.initial.preview.label, "Preview of the exported page: the header, Execution & Risk, Review, the prints.");
+      assert.match(entry.initial.status, /1920 × \d+ at 2x — 3840 × \d+ pixels/);
 
-    // One flag each, and the theme starts as the app's own.
-    assert.equal(masked.size, "Story");
-    assert.equal(masked.theme, masked.appTheme);
-    assert.equal(masked.theme, "Dark");
+      // Each include switch removes its section and re-flows the page.
+      assert.deepEqual(entry.toggles.map((toggle) => toggle.label), ["Prints", "Written review", "Execution & Risk"]);
+      for (const toggle of entry.toggles) {
+        assert.equal(toggle.changed, true, `${toggle.label} off did not change the page`);
+        assert.ok(!toggle.sections.includes(toggle.away), `${toggle.label} off still shows ${toggle.away}`);
+      }
+      assert.equal(entry.toggles[0].sections, "Preview of the exported page: the header, Execution & Risk, Review.");
+      assert.equal(entry.toggles[1].sections, "Preview of the exported page: the header, Execution & Risk, the prints.");
+      assert.equal(entry.toggles[2].sections, "Preview of the exported page: the header, Review, the prints.");
 
-    // A real page is painted into the dialog, at the frame's own width.
-    assert.ok(masked.preview, "the dialog must show the page it is about to save");
-    assert.equal(masked.preview.width, 1080);
-    assert.ok(masked.preview.height >= 1920);
-    assert.equal(masked.pages, 1);
+      // All three off is a short, deliberate page, not a hole.
+      assert.equal(entry.allOff.sections, "Preview of the exported page: the header.");
+      assert.ok(entry.allOff.height < 320, `all off left a page-shaped hole (${entry.allOff.height})`);
 
-    assert.equal(masked.closed, true, "Escape must close the dialog");
-    console.log(`Real Chromium: export dialog opened in both privacy states; masked by default, ${masked.preview.width} × ${masked.preview.height} preview painted. Artifacts: ${dir}`);
+      // Scale: 2x by default, 1x halves the pixels and keeps the composition.
+      assert.equal(entry.scale.default.pressed, "true");
+      assert.equal(entry.scale.default.width, 3840);
+      assert.equal(entry.scale.one.pressed, "true");
+      assert.equal(entry.scale.one.width, 1920);
+      assert.equal(entry.scale.one.height, entry.scale.default.height / 2);
+      assert.equal(entry.scale.back, 3840);
+    }
+
+    // Privacy on: masked by default, the switch cannot move, and it says why.
+    assert.equal(masked.initial.money.checked, "false");
+    assert.equal(masked.initial.money.disabled, "true");
+    assert.match(masked.initial.money.help, /privacy mode is on/i);
+    assert.match(masked.initial.money.help, /cannot be un-masked later/);
+    assert.equal(masked.money.after, "false", "privacy mode must keep the money switch from moving");
+    assert.equal(masked.money.disabled, "true");
+    assert.equal(masked.money.pictureChanged, false, "a locked switch must not change the picture");
+
+    // Privacy off: still off by default, operable, and turning it on changes
+    // the picture; the copy says a saved picture cannot be un-masked.
+    assert.equal(open.initial.money.checked, "false", "money must start hidden even when privacy is off");
+    assert.equal(open.initial.money.disabled, "false");
+    assert.match(open.initial.money.help, /stay hidden/i);
+    assert.match(open.initial.money.help, /cannot be un-masked later/);
+    assert.equal(open.money.after, "true", "the money switch must be operable when privacy is off");
+    assert.match(open.money.help, /readable in the picture/);
+    assert.equal(open.money.pictureChanged, true, "including money must change the picture");
+
+    console.log(`Real Chromium: export dialog opened from the head button in both privacy states; only format, includes, money and scale offered; each switch re-flowed the preview; ${masked.initial.preview.width} × ${masked.initial.preview.height} preview at 2x. Artifacts: ${dir}`);
   } finally {
     socket?.close();
     child.kill("SIGTERM");

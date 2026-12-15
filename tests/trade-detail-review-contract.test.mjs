@@ -17,6 +17,7 @@ const load = async (name, rel) => {
 
 const tags = await load("tags", "../src/lib/tags.ts");
 const detailSource = readFileSync(new URL("../src/views/tradeDetailView.ts", import.meta.url), "utf8");
+const mainSource = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
 const dropdownSource = readFileSync(new URL("../src/lib/dropdown.ts", import.meta.url), "utf8");
 const styleSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
@@ -79,23 +80,27 @@ test("Trade Detail pairs Psychology with execution/mistake controls", () => {
   assert.match(styleSource, /\.tj-td-ack::before[\s\S]*content: none/);
 });
 
-test("Export selector exposes only the approved Trade Card content and orientations", () => {
-  assert.match(detailSource, /const opts: ExportOptions = \{ orientation: "vertical", theme: "dark", screenshot: true, stats: true, rating: true, notes: false, repeatChange: false, exitReason: false, psychology: true, hidePnl: false, primaryPrint: 0 \}/);
-  assert.match(detailSource, /cls: "tj-export-header"/);
-  assert.doesNotMatch(detailSource, /One clear card · choose/);
-  assert.match(detailSource, /label: "What happened\?"/);
-  assert.match(detailSource, /label: "Repeat or change"/);
-  assert.match(detailSource, /label: "Why did I close\?"/);
-  assert.doesNotMatch(detailSource, /key: "plan", label: "Plan"/);
-  assert.match(detailSource, /Hide money/);
-  assert.match(detailSource, /label: "Tags"/);
-  assert.match(detailSource, /text: "Vertical"/);
-  assert.match(detailSource, /Height adjusts to include all text/);
-  assert.match(detailSource, /text: "Horizontal"/);
-  assert.doesNotMatch(detailSource, /shortened with an ellipsis/);
-  assert.match(detailSource, /Choose one print\./);
-  assert.doesNotMatch(detailSource, /MAX_EXPORT_PRINTS|printIndices|Make primary/);
-  assert.match(detailSource, /opts\.primaryPrint = index/);
+test("Export offers the review page and nothing more", () => {
+  assert.match(detailSource, /showExportPanel\(\): void/);
+  assert.match(detailSource, /renderReviewPage\(/);
+  assert.doesNotMatch(detailSource, /renderTradeCard|ExportOptions|ExportOrientation|ExportPageOptions|showReviewExportPanel/);
+  // The exact option set: three include switches on, money off, 2x, prints.
+  assert.match(detailSource, /includeMoney: false/);
+  assert.match(detailSource, /includePrints: true/);
+  assert.match(detailSource, /includeReview: true/);
+  assert.match(detailSource, /includeExecution: true/);
+  assert.match(detailSource, /scale: 2/);
+  assert.match(detailSource, /primaryPrint: entries\.length/);
+  // Format is the three outputs, and the old card's per-field list is gone.
+  assert.match(detailSource, /"Download PNG"/);
+  assert.match(detailSource, /"Download JPG"/);
+  assert.match(detailSource, /"Copy image"/);
+  assert.doesNotMatch(detailSource, /label: "What happened\?"/);
+  assert.doesNotMatch(detailSource, /text: "Vertical"|text: "Horizontal"|text: "A4"|text: "Story"/);
+  // The head button and the command palette entry are the same surface.
+  assert.match(detailSource, /aria-label": "Export review page"/);
+  assert.match(mainSource, /id: "export-review-page"[\s\S]{0,320}view\.showExportPanel\(\)/);
+  assert.doesNotMatch(mainSource, /showReviewExportPanel/);
 });
 test("Strategy offers one choice while preserving unresolved legacy assignments", () => {
   assert.match(detailSource, /const currentSetups = strategiesOf\(t\)/);
@@ -166,7 +171,9 @@ test("Execution and risk stay visible together without retired subheadings or di
   assert.match(detailSource, /reviewHtmlToMarkdown\(area\)/);
   assert.match(detailSource, /document\.execCommand\(command, false, value\)/);
   assert.doesNotMatch(detailSource, /MarkdownRenderer\.render/);
-  assert.doesNotMatch(detailSource, /text: "Preview"/);
+  // No live preview inside the review card; the export dialog's own preview is
+  // a different surface and is pinned by the export tests.
+  assert.doesNotMatch(detailSource, /reviewCard\.createDiv\(\{[^}]*text: "Preview"/);
   assert.match(detailSource, /panelCard\(reviewWorkspace, "Execution & Risk"\)/);
   assert.doesNotMatch(detailSource, /text: "Show source details"/);
   assert.doesNotMatch(detailSource, /text: "Trade facts"/);

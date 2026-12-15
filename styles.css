@@ -12781,22 +12781,21 @@ button.tj-export-btn--accent { border-color: var(--interactive-accent) !importan
 .tj-export-status { margin-top: 12px; font-size: var(--tj-fs-small); line-height: 1.5; color: var(--text-normal); }
 .tj-export-status:empty { display: none; }
 
-/* ---- Export review page: the picture stack ---- */
-/* The pages are the artefact, so they are shown whole and scrolled, never
-   cropped into a thumbnail strip. Two sheets sit one above the other at a
-   readable width, with the page number as a quiet caption. */
-.tj-export-page-stack {
-  flex: 1 1 0%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
-  padding: 12px; border-radius: 10px; border: 1px solid var(--background-modifier-border);
-  align-items: center;
+/* ---- The review-page export: a landscape page needs the room ---- */
+/* The dialog is wider than the old card panel because the artefact is 1920 px
+   wide; the preview keeps the whole frame at the pane's width and scrolls
+   vertically, so a growing page is read rather than cropped into a thumbnail. */
+.tj-export-wide-panel { width: min(96vw, 1560px); }
+.tj-export-wide-panel .tj-export-left { flex-basis: 300px; }
+.tj-export-wide-preview {
+  align-items: flex-start; justify-content: flex-start; overflow-y: auto; padding: 12px;
 }
-.tj-export-page-stack[data-theme="dark"] { background: #191919; border-color: #424242; }
-.tj-export-page-stack[data-theme="light"] { background: #ffffff; border-color: #d6d6d2; }
-.tj-export-page-shot {
-  display: block; width: auto; max-width: 100%; height: auto; flex: 0 0 auto;
+.tj-export-wide-preview canvas {
+  width: 100%; height: auto; max-width: none; max-height: none; display: block;
   border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
-.tj-export-page-shot-label { font-size: var(--tj-fs-small); color: var(--text-muted); }
+/* Privacy mode owns the money switch: it stays readable, but it does not move. */
+.tj-export-option.is-locked { cursor: not-allowed; opacity: 0.6; }
 
 @media (max-width: 700px) {
   .tj-export-panel { overflow-x: auto; }
