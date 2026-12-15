@@ -676,6 +676,22 @@ export default class TradebookPlugin extends Plugin {
       callback: () => this.ensurePrintQueueLeaf(),
     });
 
+    // The 1.1.4 page export lives here, beside the Trade Card the head button
+    // still opens: the new page is approved by eye before the button changes, so
+    // the two are reachable at once and neither replaces the other yet.
+    this.addCommand({
+      id: "export-review-page",
+      name: "Export review page as picture",
+      callback: () => {
+        const view = this.app.workspace.getActiveViewOfType(TradeDetailView);
+        if (!view?.trade) {
+          new Notice("Open a trade to export its review page.");
+          return;
+        }
+        view.showReviewExportPanel();
+      },
+    });
+
     // Discovery in v1 is deliberately two quiet surfaces — this command and the
     // Settings → About row. No ribbon icon and no status-bar dot; a dot is the
     // next step only if discovery proves poor (decisions/…-whats-new-evidence).

@@ -1,5 +1,7 @@
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 const BODY_SIZE = 26;
+/** Heading size as a multiple of the body size; 30 / 26 is the ratio the card has always used. */
+const HEADING_RATIO = 30 / 26;
 
 type InlineRun = { text: string; bold: boolean; italic: boolean };
 export type ReviewRun = InlineRun & { x: number; size: number; width: number };
@@ -134,13 +136,23 @@ function runFont(run: InlineRun, size: number): string {
 }
 
 /** Layout styled runs at their actual font widths; headings/list indents affect the content budget. */
-export function measureReviewText(ctx: CanvasRenderingContext2D, markdown: string, width: number): ReviewLine[] {
+export function measureReviewText(
+  ctx: CanvasRenderingContext2D,
+  markdown: string,
+  width: number,
+  options: { bodySize?: number; leading?: number } = {},
+): ReviewLine[] {
   const parsed = new DOMParser().parseFromString(reviewMarkdownToHtml(markdown), "text/html");
   const lines: ReviewLine[] = [];
+  const bodySize = options.bodySize ?? BODY_SIZE;
+  // A heading is the same step above the body it has always been (30 over 26),
+  // so a page that enlarges the body enlarges the heading with it.
+  const headingSize = Math.round(bodySize * HEADING_RATIO);
+  const leading = options.leading ?? 6;
   const addBlock = (node: HTMLElement, bullet = false): void => {
     const heading = /^H[1-3]$/.test(node.tagName);
-    const size = heading ? 30 : BODY_SIZE;
-    const indent = bullet ? 24 : 0;
+    const size = heading ? headingSize : bodySize;
+    const indent = bullet ? Math.round(size * (24 / 26)) : 0;
     const fragments = domInline(Array.from(node.childNodes), heading);
     let runs: ReviewRun[] = [];
     let x = indent;
@@ -149,7 +161,7 @@ export function measureReviewText(ctx: CanvasRenderingContext2D, markdown: strin
     const flush = (): void => {
       if (!runs.length) return;
       const before = lines.length && first ? bullet ? 2 : 6 : 0;
-      lines.push({ runs, before, height: size + 6, size, indent, bullet: bullet && first });
+      lines.push({ runs, before, height: size + leading, size, indent, bullet: bullet && first });
       runs = []; x = indent; first = false;
     };
     const append = (text: string, style: InlineRun): void => {
@@ -194,12 +206,21 @@ export function reviewTextHeight(lines: ReviewLine[]): number {
 }
 
 /** Paint every measured line. The caller expands the canvas instead of truncating text. */
-export function drawReviewText(ctx: CanvasRenderingContext2D, lines: ReviewLine[], x: number, y: number, width: number, color: string): void {
+export function drawReviewText(
+  ctx: CanvasRenderingContext2D,
+  lines: ReviewLine[],
+  x: number,
+  y: number,
+  width: number,
+  color: string,
+  options: { bodySize?: number } = {},
+): void {
+  const bulletSize = options.bodySize ?? BODY_SIZE;
   let top = y;
   for (const line of lines) {
     top += line.before;
     ctx.fillStyle = color;
-    if (line.bullet) { ctx.font = runFont({ text: "", bold: false, italic: false }, BODY_SIZE); ctx.fillText("•", x, top); }
+    if (line.bullet) { ctx.font = runFont({ text: "", bold: false, italic: false }, bulletSize); ctx.fillText("•", x, top); }
     for (const run of line.runs) {
       ctx.font = runFont(run, run.size);
       if (run.x + ctx.measureText(run.text).width > width + 0.5) throw new Error("Review line exceeds its measured width; export stopped without cutting text.");

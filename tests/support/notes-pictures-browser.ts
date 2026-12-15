@@ -449,6 +449,9 @@ export function mountTradeDetail(options: DetailOptions): any {
       execText: text(execHeader),
       load: text(root),
     },
+    // The mounted view itself, so a test can open a surface this page owns
+    // (the review-page export dialog) without re-mounting the trade.
+    view,
   };
 }
 
