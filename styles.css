@@ -13416,6 +13416,18 @@ body.theme-light .tj-nav-sidebar {
   color: var(--interactive-accent);
 }
 
+/* Obsidian hands an ItemView its `.view-content` element pre-padded — 12px at
+   the sides and 32px at the foot for the home-indicator slot — and leaves that
+   element scrollable. On a full-height rail the 32px was a band of empty
+   sidebar below the footer, so the control floated a third of a rail above the
+   pane's edge. The rail is its own column: it keeps the host's side inset, takes
+   the whole content box down to the foot, and scrolls its list rather than
+   itself, so the strip below is the last row and nothing sits under it. */
+.workspace-leaf-content .view-content.tj-nav-sidebar {
+  padding-bottom: 0 !important;
+  overflow: hidden !important;
+}
+
 /* Footer strip: the privacy toggle sits below the scrolling list, in its own
    non-scrolling row. It is a flex sibling of the list, so the list's height
    stops above it — the strip never overlaps a page and never scrolls away. */
@@ -13424,44 +13436,51 @@ body.theme-light .tj-nav-sidebar {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 6px 8px;
+  padding: 3px 6px 4px;
   border-top: 1px solid var(--background-modifier-border);
 }
-/* Same metrics and tokens as the Customize button in the header: a 24px square,
-   quiet until hovered, accent when on. No new colour. */
+/* A quiet 20px square: the glyph carries the state and the colour only whispers
+   it. Nothing here paints a box — no fill, no frame, no shadow — in either
+   state, so the toggle reads as part of the rail rather than as a button.
+   20px sits under the 24x24 target floor, which WCAG 2.5.8 allows for a lone
+   control: the 24px circle around its centre stays inside this strip and never
+   reaches a page row (asserted in the footer geometry browser test). */
 .tj-nav-sidebar .tj-nav-privacy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: none !important;
   background: transparent !important;
   box-shadow: none !important;
   border-radius: 6px;
   color: var(--tj-fg-2);
-  opacity: 0.85;
   cursor: pointer;
-  transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
+  transition: color 150ms ease;
 }
-.tj-nav-sidebar .tj-nav-privacy svg { width: 15px; height: 15px; }
+.tj-nav-sidebar .tj-nav-privacy svg { width: 14px; height: 14px; }
+/* Hover is a small lift in the same family, never a fill. */
 .tj-nav-sidebar .tj-nav-privacy:hover {
-  background: var(--background-modifier-hover) !important;
-  color: var(--text-normal);
-  opacity: 1;
+  background: transparent !important;
+  color: color-mix(in srgb, var(--tj-fg-2) 40%, var(--text-normal));
 }
-/* On and off are told apart by the glyph first (crossed eye vs open eye); the
-   accent tint is a second, redundant cue for anyone who reads colour faster. */
+/* On and off are told apart by the glyph first (crossed eye vs open eye) and by
+   one step of colour second: muted grey when off, the body text colour warmed
+   slightly with the accent when on. The old accent wash made a visible box;
+   this keeps the cue and drops the box. */
 .tj-nav-sidebar .tj-nav-privacy.is-on {
-  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent) !important;
-  color: var(--interactive-accent);
-  opacity: 1;
+  background: transparent !important;
+  color: color-mix(in srgb, var(--text-normal) 70%, var(--interactive-accent));
 }
+.tj-nav-sidebar .tj-nav-privacy.is-on:hover {
+  color: var(--text-normal);
+}
+/* The ring is the one strong mark this control may draw, and only for keys. */
 .tj-nav-sidebar .tj-nav-privacy:focus-visible {
   outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
-  opacity: 1;
+  outline-offset: 1px;
 }
 
 /* Edit mode: a plain toolbar where the search sits (nothing floats, so it

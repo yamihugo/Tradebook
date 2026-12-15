@@ -86,7 +86,7 @@ const accounts = (n: number) =>
 
 const HIDE_ALL_BUT_HOME = ["tradelog", "setups", "accounts", "addtrade", "printqueue", "import"];
 
-let current: { view: TradebookSidebarView; plugin: any; root: HTMLElement; stage: HTMLElement } | null = null;
+let current: { view: TradebookSidebarView; plugin: any; root: HTMLElement; stage: HTMLElement; pane: HTMLElement } | null = null;
 
 function makePlugin(scenario: string, privacyMode: boolean): any {
   const list = scenario === "all" ? accounts(24) : [];
@@ -128,16 +128,27 @@ function mount(scenario: string, privacyMode: boolean, height: number): boolean 
   if (!stage) throw new Error("probe stage missing");
   stage.replaceChildren();
   stage.style.height = `${height}px`;
+  // The shell Obsidian hands an ItemView: a split, a leaf content box, and the
+  // `.view-content` the view receives as `contentEl`. That element is padded by
+  // the host (see HOST_CSS), so a footer can only reach the pane's foot if the
+  // rail cancels the host padding — which is what this probe measures.
+  const split = document.createElement("div");
+  split.className = "workspace-split mod-primary-split";
+  const pane = document.createElement("div");
+  pane.className = "workspace-leaf-content";
+  pane.setAttribute("data-type", "tradebook-sidebar-view");
   const root = document.createElement("div");
-  root.className = "tj-nav-sidebar";
-  stage.append(root);
+  root.className = "view-content";
+  split.append(pane);
+  pane.append(root);
+  stage.append(split);
 
   const plugin = makePlugin(scenario, privacyMode);
   const leaf = { app: plugin.app, contentEl: root };
   const view = new TradebookSidebarView(leaf as any, plugin as any);
   view.contentEl = root;
   view.render();
-  current = { view, plugin, root, stage };
+  current = { view, plugin, root, stage, pane };
   return true;
 }
 
@@ -154,21 +165,24 @@ const box = (el: Element) => {
 
 function measure(scenario: string): any {
   if (!current) throw new Error("nothing mounted");
-  const { root, plugin } = current;
+  const { root, pane, plugin } = current;
   const footer = pick<HTMLElement>(root, ".tj-nav-footer");
   const body = pick<HTMLElement>(root, ".tj-nav-body");
   const sections = pick<HTMLElement>(root, ".tj-nav-sections");
   const results = root.querySelector<HTMLElement>(".tj-nav-results");
   const list = results && getComputedStyle(results).display !== "none" ? results : sections;
   const button = pick<HTMLElement>(root, ".tj-nav-privacy");
+  const svg = button.querySelector<SVGElement>("svg");
   const items = [...root.querySelectorAll<HTMLElement>(".tj-nav-item")];
   const last = items[items.length - 1];
 
   const rootBox = box(root);
+  const paneBox = box(pane);
   const bodyBox = box(body);
   const footerBox = box(footer);
   const listBox = box(list);
   const buttonBox = box(button);
+  const svgBox = svg ? box(svg) : null;
 
   const before = last ? box(last) : null;
   list.scrollTop = list.scrollHeight;
@@ -187,9 +201,10 @@ function measure(scenario: string): any {
     label: button.getAttribute("aria-label"),
     pressed: button.getAttribute("aria-pressed"),
     on: button.classList.contains("is-on"),
-    root: rootBox,
+    root: { ...rootBox, paddingBottom: rootCs.paddingBottom, paddingLeft: rootCs.paddingLeft, overflowY: rootCs.overflowY },
+    pane: paneBox,
     body: bodyBox,
-    footer: footerBox,
+    footer: { ...footerBox, paddingTop: getComputedStyle(footer).paddingTop, paddingBottom: getComputedStyle(footer).paddingBottom },
     list: {
       ...listBox,
       clientHeight: list.clientHeight,
@@ -201,9 +216,16 @@ function measure(scenario: string): any {
       color: cs.color,
       background: cs.backgroundColor,
       opacity: cs.opacity,
+      radius: cs.borderTopLeftRadius,
+      borderWidth: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "),
+      borderStyle: cs.borderTopStyle,
+      outlineStyle: cs.outlineStyle,
+      outlineWidth: cs.outlineWidth,
+      boxShadow: cs.boxShadow,
       tag: button.tagName,
       type: button.getAttribute("type"),
     },
+    icon_box: svgBox,
     sidebarBackground: rootCs.backgroundColor,
     items: items.length,
     lastBefore: before,

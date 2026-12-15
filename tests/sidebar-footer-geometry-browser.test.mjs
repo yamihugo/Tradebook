@@ -29,6 +29,7 @@ const HOST_CSS = `:root {
   --background-modifier-border:#444; --background-modifier-hover:#2e2e2e;
   --text-normal:#ddd; --text-muted:#aaa; --text-faint:#777;
   --input-height:30px; --interactive-accent:#8261d6; --color-green-bright:#34d17a;
+  --size-4-3:12px; --size-4-8:32px; --safe-area-inset-bottom:0px; --header-height:40px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -40,6 +41,22 @@ body.theme-light {
   --background-modifier-border:#d6d6d2; --background-modifier-hover:#e8e8e4;
   --text-normal:#202020; --text-muted:#595959; --text-faint:#777;
 }
+/* The host shell, quoted from Obsidian 1.9's own app.css. A view's contentEl is
+   the '.view-content' inside '.workspace-leaf-content', and the host pads that
+   element 12px at the sides and 32px at the foot (the safe-area slot). That
+   padding is what put a dead band under the rail's footer, so the probe renders
+   inside it rather than in a bare div. */
+.workspace-split { display: flex; width: 100%; height: 100%; }
+.workspace-leaf-content {
+  width: 100%; height: 100%; overflow: hidden; position: relative;
+  display: flex; flex-direction: column;
+}
+.workspace-split.mod-primary-split .view-content { height: 100%; overflow: auto; }
+.workspace-leaf-content .view-content {
+  padding: var(--size-4-3) var(--size-4-3) var(--size-4-8);
+  padding-bottom: max(var(--safe-area-inset-bottom), var(--size-4-8));
+  overflow: auto;
+}
 `;
 
 const luminance = (rgb) => {
@@ -50,9 +67,19 @@ const luminance = (rgb) => {
   return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
 };
 const parseRgb = (value) => {
+  // Chromium serialises `color-mix()` results as `color(srgb r g b)` with
+  // 0–1 channels, and plain colours as `rgb(r, g, b)`.
+  const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(value || "");
+  if (srgb) return [1, 2, 3].map((i) => Math.round(Number(srgb[i]) * 255));
   const match = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(value || "");
   assert.ok(match, `expected an rgb colour, got ${JSON.stringify(value)}`);
   return [Number(match[1]), Number(match[2]), Number(match[3])];
+};
+const alpha = (value) => {
+  const mixed = /color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+\s*\/\s*([\d.]+)\)/.exec(value || "");
+  if (mixed) return Number(mixed[1]);
+  const match = /rgba\([\d.]+,\s*[\d.]+,\s*[\d.]+,\s*([\d.]+)\)/.exec(value || "");
+  return match ? Number(match[1]) : value === "transparent" ? 0 : 1;
 };
 const contrast = (foreground, background) => {
   const [a, b] = [luminance(parseRgb(foreground)), luminance(parseRgb(background))].sort((x, y) => y - x);
@@ -172,6 +199,10 @@ test(
       };
 
       const css = await readFile(path.join(root, "styles.css"), "utf8");
+      // A window tall enough for the 480px stage: the default headless window
+      // is only ~380px of viewport, so the rail's foot would be off-screen and
+      // the pointer could never reach the button.
+      await cdp("Emulation.setDeviceMetricsOverride", { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
       await evaluate(`document.head.appendChild(Object.assign(document.createElement('style'),{textContent:${JSON.stringify(HOST_CSS + "\n" + css)}}));`);
       await evaluate(`document.body.innerHTML = '<div id="stage"></div>';`);
       await evaluate(bundle.outputFiles[0].text);
@@ -180,6 +211,7 @@ test(
       const failures = [];
       const scenarios = [
         { name: "few", height: 480 },
+        { name: "few", height: 260 },
         { name: "all", height: 480 },
         { name: "all", height: 260 },
       ];
@@ -203,10 +235,24 @@ test(
             if (m.button.type !== "button") failures.push(`${where}: type is ${JSON.stringify(m.button.type)}`);
             if (m.footerChildren !== 1) failures.push(`${where}: footer holds ${m.footerChildren} children`);
 
-            // The strip is the last row: its bottom edge is the rail's bottom
-            // edge, and the list's box ends exactly where the strip begins.
-            if (Math.abs(m.footer.bottom - m.root.bottom) > 0.5) {
-              failures.push(`${where}: strip bottom ${m.footer.bottom} vs rail bottom ${m.root.bottom}`);
+            // Flush to the bottom. The strip's bottom edge is the rail's bottom
+            // edge, which is the pane's: no dead band, with one page or with
+            // every page, in either theme, at either height.
+            const gapToPane = m.pane.bottom - m.footer.bottom;
+            if (gapToPane > 1) {
+              failures.push(
+                `${where}: the strip ends ${gapToPane.toFixed(2)}px above the rail's foot ` +
+                `(strip ${m.footer.bottom}, pane ${m.pane.bottom})`
+              );
+            }
+            if (Math.abs(m.root.bottom - m.pane.bottom) > 0.5) {
+              failures.push(`${where}: the rail ends at ${m.root.bottom}, the pane at ${m.pane.bottom}`);
+            }
+            if (m.root.paddingBottom !== "0px") {
+              failures.push(`${where}: the rail still carries ${m.root.paddingBottom} of host bottom padding`);
+            }
+            if (m.root.overflowY !== "hidden") {
+              failures.push(`${where}: the rail is scrollable (overflow-y ${m.root.overflowY})`);
             }
             if (Math.abs(m.body.bottom - m.footer.top) > 0.5) {
               failures.push(`${where}: body bottom ${m.body.bottom} vs strip top ${m.footer.top}`);
@@ -217,21 +263,63 @@ test(
             if (Math.abs(m.list.clientHeight - Math.round(m.list.height)) > 1) {
               failures.push(`${where}: client height ${m.list.clientHeight} vs box ${m.list.height}`);
             }
+            // A thin row: a hairline, 3px of air, the 20px button, 4px of air.
+            if (Math.abs(m.footer.height - 28) > 1) {
+              failures.push(`${where}: strip height ${m.footer.height}, expected 28px (1px rule + 3 + 20 + 4)`);
+            }
+            // Small: a 20px button, a 14px glyph, a 6px corner.
+            if (Math.abs(m.button.width - 20) > 0.5 || Math.abs(m.button.height - 20) > 0.5) {
+              failures.push(`${where}: button is ${m.button.width}x${m.button.height}, expected 20x20`);
+            }
+            if (m.button.radius !== "6px") {
+              failures.push(`${where}: corner radius ${m.button.radius}, expected 6px`);
+            }
+            if (!m.icon_box || Math.abs(m.icon_box.width - 14) > 0.5 || Math.abs(m.icon_box.height - 14) > 0.5) {
+              failures.push(`${where}: glyph is ${m.icon_box ? `${m.icon_box.width}x${m.icon_box.height}` : "missing"}, expected 14x14`);
+            }
             if (m.button.top < m.footer.top - 0.5 || m.button.bottom > m.footer.bottom + 0.5) {
               failures.push(`${where}: the button sits outside the strip`);
             }
-            if (Math.abs(m.button.width - 24) > 0.5 || Math.abs(m.button.height - 24) > 0.5) {
-              failures.push(`${where}: button is ${m.button.width}x${m.button.height}, expected 24x24`);
+            // Soft: no filled box and no frame in either state. The ring is for
+            // :focus-visible only, and it must have room inside the rail.
+            if (alpha(m.button.background) !== 0) {
+              failures.push(`${where}: the button paints ${m.button.background}`);
             }
-            if (m.footer.height < 24 || m.footer.height > 60) {
-              failures.push(`${where}: strip height ${m.footer.height} is not a footer row`);
+            if (m.button.borderWidth !== "0px 0px 0px 0px") {
+              failures.push(`${where}: the button draws a ${m.button.borderWidth} border`);
+            }
+            if (m.button.outlineStyle !== "none") {
+              failures.push(`${where}: the button draws a ${m.button.outlineStyle} outline at rest`);
+            }
+            if (m.button.boxShadow !== "none") {
+              failures.push(`${where}: the button paints a box-shadow`);
+            }
+            if (m.button.opacity !== "1") {
+              // A dimmed glyph is a second, undeclared colour: the contrast
+              // numbers below would no longer describe what is on screen.
+              failures.push(`${where}: the button is painted at opacity ${m.button.opacity}`);
+            }
+            if (m.pane.bottom - m.button.bottom < 3 || m.pane.right - m.button.right < 3) {
+              failures.push(`${where}: the focus ring would be clipped at the rail's edge`);
+            }
+            // 20px is under the 24x24 floor, so it stands only on WCAG 2.5.8's
+            // spacing exception (docs/UI-CONVENTIONS §2.2): the 24px circle
+            // centred on the target must fit without reaching another target.
+            // Here it must stay inside the strip and clear of the page list.
+            const cx = m.button.left + m.button.width / 2;
+            const cy = m.button.top + m.button.height / 2;
+            if (cy - 12 < m.footer.top - 0.5) {
+              failures.push(`${where}: a 24px circle on the button (${cy - 12}) reaches into the page list (strip top ${m.footer.top})`);
+            }
+            if (cy + 12 > m.pane.bottom + 0.5 || cx + 12 > m.pane.right + 0.5 || cx - 12 < m.pane.left - 0.5) {
+              failures.push(`${where}: a 24px circle on the button runs outside the rail (${cx}, ${cy})`);
             }
 
-            if (scenario.name === "few") {
+            if (scenario.name === "few" && scenario.height === 480) {
               if (m.list.scrollHeight > m.list.clientHeight + 1) {
                 failures.push(`${where}: one page should not scroll (${m.list.scrollHeight} > ${m.list.clientHeight})`);
               }
-            } else {
+            } else if (scenario.name === "all") {
               if (m.list.scrollHeight <= m.list.clientHeight) {
                 failures.push(`${where}: the full list should scroll (${m.list.scrollHeight} <= ${m.list.clientHeight})`);
               }
@@ -260,9 +348,67 @@ test(
         }
       }
 
-      // Keyboard: native button activation in a real browser. Enter fires the
-      // click on keydown; Space on keyup. The view re-renders on reload, so the
-      // focus is re-applied before the second key.
+      // Hover: the colour lifts, and nothing else appears. Both states are
+      // checked — the filled box this ticket removes was the on state's own
+      // accent wash, and hover used to add a second one. Headless Chrome does
+      // not track a synthetic pointer's hover, so the pseudo-class is forced on
+      // the real button through the protocol; the computed style below is the
+      // style the browser would paint.
+      await evaluate(`document.body.className = "theme-dark";`);
+      await cdp("DOM.enable");
+      await cdp("CSS.enable");
+      const privacyNodeId = async () => {
+        const { root: doc } = await cdp("DOM.getDocument", { depth: 1 });
+        const { nodeId } = await cdp("DOM.querySelector", { nodeId: doc.nodeId, selector: ".tj-nav-privacy" });
+        assert.ok(nodeId, "the privacy button is in the document tree");
+        return nodeId;
+      };
+      const hovered = [];
+      for (const privacyMode of [false, true]) {
+        await evaluate(`sidebarProbe.mount("few", ${privacyMode}, 480)`);
+        const resting = await evaluate(`sidebarProbe.measure("few")`);
+        const nodeId = await privacyNodeId();
+        await cdp("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        const under = await evaluate(`sidebarProbe.measure("few")`);
+        await cdp("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+        hovered.push({ privacyMode, resting: resting.button, under: under.button });
+        const where = `hover, privacy ${privacyMode ? "on" : "off"}`;
+        if (alpha(under.button.background) !== 0) failures.push(`${where}: the button paints ${under.button.background}`);
+        if (under.button.borderWidth !== "0px 0px 0px 0px") failures.push(`${where}: the button draws a ${under.button.borderWidth} border`);
+        if (under.button.outlineStyle !== "none") failures.push(`${where}: the button draws an outline on hover`);
+        if (under.button.color === resting.button.color) failures.push(`${where}: the colour did not move at all`);
+        if (luminance(parseRgb(under.button.color)) <= luminance(parseRgb(resting.button.color))) {
+          failures.push(`${where}: the colour went darker (${resting.button.color} -> ${under.button.color})`);
+        }
+        const ratio = contrast(under.button.color, under.sidebarBackground);
+        if (ratio < 3) failures.push(`${where}: ${under.button.color} is ${ratio.toFixed(2)}:1`);
+      }
+
+      // Keyboard focus keeps a visible ring: Tab reaches the button, and the
+      // ring is the one strong mark this control is allowed to draw.
+      await evaluate(`sidebarProbe.mount("few", false, 480)`);
+      let focused = false;
+      for (let i = 0; i < 40 && !focused; i++) {
+        await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+        await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+        focused = await evaluate(`document.activeElement?.classList?.contains("tj-nav-privacy") === true`);
+      }
+      assert.equal(focused, true, "Tab reaches the privacy button");
+      const ring = await evaluate(`(() => {
+        const el = document.querySelector(".tj-nav-privacy");
+        const cs = getComputedStyle(el);
+        return { style: cs.outlineStyle, width: cs.outlineWidth, colour: cs.outlineColor, offset: cs.outlineOffset };
+      })()`);
+      assert.deepEqual(
+        { style: ring.style, width: parseFloat(ring.width) >= 2, accent: ring.colour === "rgb(130, 97, 214)" },
+        { style: "solid", width: true, accent: true },
+        `the focus ring should be a 2px accent outline, got ${JSON.stringify(ring)}`
+      );
+
+      // Keyboard activation: native button activation in a real browser. Enter
+      // fires the click on keydown; Space on keyup. The view re-renders on
+      // reload, so the focus is re-applied before the second key.
       await evaluate(`document.body.className = "theme-dark"; sidebarProbe.mount("default", false, 480);`);
       assert.equal(await evaluate(`sidebarProbe.focusButton()`), true, "the button takes focus");
       await press("Enter", "Enter", 13, "\r");
@@ -289,6 +435,13 @@ test(
 
       const summary = {
         stripHeight: report[0]?.footer.height,
+        button: report[0] && {
+          size: `${report[0].button.width}x${report[0].button.height}`,
+          glyph: report[0].icon_box && `${report[0].icon_box.width}x${report[0].icon_box.height}`,
+          radius: report[0].button.radius,
+          background: report[0].button.background,
+          border: report[0].button.borderWidth,
+        },
         contrast: [...new Map(report.map((r) => [`${r.theme}-${r.privacyMode}`, {
           theme: r.theme,
           state: r.privacyMode ? "on" : "off",
@@ -297,6 +450,18 @@ test(
           background: r.sidebarBackground,
           ratio: r.contrast,
         }])).values()],
+        hover: hovered.map((h) => ({
+          state: h.privacyMode ? "on" : "off",
+          resting: h.resting.color,
+          hovered: h.under.color,
+          background: h.under.background,
+        })),
+        fit: report.map((r) => ({
+          theme: r.theme, scenario: r.scenario, viewport: r.height, privacyMode: r.privacyMode,
+          paneBottom: r.pane.bottom, stripBottom: r.footer.bottom,
+          gapToPaneFoot: Number((r.pane.bottom - r.footer.bottom).toFixed(2)),
+          stripHeight: r.footer.height, stripPadding: `${r.footer.paddingTop} / ${r.footer.paddingBottom}`,
+        })),
         listHeights: report.map((r) => ({
           theme: r.theme, scenario: r.scenario, viewport: r.height, privacyMode: r.privacyMode,
           listClient: r.list.clientHeight, listScroll: r.list.scrollHeight, items: r.items,
