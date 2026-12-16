@@ -297,6 +297,14 @@ export interface DetailOptions {
   width?: number;
   height?: number;
   railWidth?: number;
+  /**
+   * Another trade to mount instead of a named fixture, with the prints it names
+   * already resolved. The export's own sample mounts this way: the live page it
+   * copies has to be the same trade the picture paints, prints and all, or the
+   * two heights are not comparable.
+   */
+  trade?: any;
+  prints?: Array<{ file: string; url: string }>;
 }
 
 /**
@@ -308,7 +316,9 @@ export function mountTradeDetail(options: DetailOptions): any {
   const width = options.width ?? 1120;
   const height = options.height ?? 1000;
   const railWidth = options.railWidth ?? 260;
-  const trade: any = { ...(options.fixture === "privacy" ? PRIVACY_TRADE : NO_COST_TRADE) };
+  const trade: any = options.trade
+    ? { ...options.trade }
+    : { ...(options.fixture === "privacy" ? PRIVACY_TRADE : NO_COST_TRADE) };
   const host = stage(height);
 
   let railView: any = null;
@@ -349,6 +359,16 @@ export function mountTradeDetail(options: DetailOptions): any {
   view.setupOptions = ["Breakout", "Pullback"];
   view.resolveImage = () => null;
   view.resolveImageFile = () => null;
+  if (options.prints) {
+    // The trade's own prints, resolvable, so the live stage takes each print's
+    // shape exactly as it does in the app instead of falling back to 16:9.
+    const byFile = new Map(options.prints.map((print) => [print.file, print.url]));
+    trade.screenshots = options.prints.map((print) => ({ file: print.file }));
+    view.trade = trade;
+    view.resolveImageFile = (link: string) =>
+      byFile.has(link) ? Object.assign(new TFile(), { path: `prints/${link}`, name: link }) : null;
+    view.resolveImage = (link: string) => byFile.get(link) ?? null;
+  }
   view.render();
 
   const root: HTMLElement = view.contentEl;
@@ -428,6 +448,10 @@ export function mountTradeDetail(options: DetailOptions): any {
     heroMetrics,
     cols: box(root.querySelector(".tj-td-cols")),
     left: box(root.querySelector(".tj-td-left")),
+    right: box(root.querySelector(".tj-td-right")),
+    /** The Executions card: the page's last section, under both columns. */
+    execs: box(root.querySelector(".tj-td-execs")),
+    shot: box(root.querySelector(".tj-td-shot-main")),
     exec: execHeader
       ? { card: box(execHeader), body: box(execHeader.querySelector(".tj-td-panel-body")), rows }
       : null,

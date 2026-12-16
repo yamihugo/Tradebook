@@ -193,7 +193,8 @@ for (const theme of ["light", "dark"]) {
     assert.ok(texts.includes("+2.50R")); assert.ok(texts.includes("+4.00R"));
     assert.ok(texts.join(" ").includes("R (AVG) | R (MAX)"));
     assert.ok(!texts.includes("Gross R")); assert.ok(!texts.includes("+12.50"));
-    assert.equal(result.width, 1920);
+    assert.equal(result.width, 1440);
+    assert.equal(result.pixelRatio, 4 / 3);
     assert.ok(result.canvas.width === 3840);
     assert.deepEqual(trade, before);
   });

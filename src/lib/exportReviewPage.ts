@@ -1,23 +1,37 @@
 /**
- * The exported Trade Detail page — the one a trader reviews, in landscape.
+ * The exported Trade Detail page — the one a trader reviews, on a page.
  *
- * The picture is the live page, not a summary card: a hero bar across the full
- * width, then two columns — Execution & Risk, the executions and the written
- * review on the left, the prints on the right. The prints divide the column
- * between them and each is drawn at the size its own shape earns there, so two
- * prints are two readable charts rather than one chart and a thumbnail; when
- * they cannot all stay readable, the page gets taller instead. The frame is
- * fixed at 1920 CSS px so the composition is the same on every export; the
- * height is measured from the content and grows, because a review or a fill
+ * The picture is the live page, not a summary card: the hero bar across the full
+ * width, then two columns — Execution & Risk and the written review inside one
+ * framed workspace on the left, the prints on the right — and then Executions as
+ * its own card at the bottom, full width, exactly where the live page puts it.
+ * The prints divide the column between them and each is drawn at the size its
+ * own shape earns there, so two prints are two readable charts rather than one
+ * chart and a thumbnail; when they cannot all stay readable, the page gets
+ * taller instead.
+ *
+ * **The frame is the live page.** 1440 CSS px wide — the pane a laptop window
+ * gives Trade Detail — so the app's own 38 % / 1 fr split lands on 523 · 841 and
+ * every box below is its own value, not a guess. The picture is painted at 4/3
+ * export px per CSS px: 1920 px across at 1x, 3840 at 2x, and a body line the
+ * app draws at 12.5 px is 16.7 px in the picture. Opened and fitted to a
+ * 1440–1512 px screen that reads at 12.5–13 px — the size it was reviewed at.
+ * One base scale moves the whole page together, so no element is enlarged on its
+ * own.
+ *
+ * The height is measured from the content and grows, because a review or a fill
  * ledger that does not fit must make a longer picture rather than a cropped one.
+ * The columns row keeps the live page's own floor — the pane minus the app's
+ * chrome — so a trade carrying one print still reads as a page instead of a
+ * letterbox.
  *
  * Why a canvas and not the DOM: Obsidian gives a plugin no rasteriser, and a
  * new dependency is not allowed. So the page is measured and painted by hand —
  * but every number comes from the app it is copying:
  *
  * - **The same box.** The page's horizontal padding is the host's view padding
- *   plus the app's own main padding (12 + 20 = 32), so 1920 − 64 = 1856 px of
- *   content: exactly the width Trade Detail has in a 1920 px pane. The columns
+ *   plus the app's own main padding (12 + 20 = 32), so 1440 − 64 = 1376 px of
+ *   content: exactly the width Trade Detail has in a 1440 px pane. The columns
  *   take the live grid's 38 % / 1 fr split with its 12 px gap; cards use the
  *   live 14 × 16 padding and 12 px radius; the hero uses its 10 × 14 padding.
  *   `REVIEW_PAGE_LAYOUT` names those values, and the browser test compares them
@@ -37,42 +51,57 @@
  */
 import type { Trade } from "../types";
 import {
+  contrastRatio,
   cssColor,
   exportPageContent,
   mixColor,
   readExportTokens,
   type ExportBadge,
+  type ExportChip,
   type ExportContent,
   type ExportExecution,
   type ExportReview,
   type ExportRow,
   type ExportTone,
   type PageTokens,
+  type RGB,
   type TypeScale,
 } from "./exportContent";
 import { wrapCardText } from "./canvasText";
 import { drawReviewText, measureReviewText, reviewTextHeight } from "./reviewRichText";
 
 // The dialog and the tests both read the content model through this module, so
-// the painter's public surface is one import: the page's words and its paint.
-export { exportPageContent } from "./exportContent";
+// the painter's public surface is one import: the page's words, its paint, and
+// the two colour readings that decide whether that paint is legible.
+export { contrastRatio, exportPageContent, readExportTokens } from "./exportContent";
 
-export const REVIEW_PAGE_WIDTH = 1920;
+export const REVIEW_PAGE_WIDTH = 1440;
+/**
+ * Export pixels per live CSS pixel.
+ *
+ * Four thirds, so the frame is exactly 1920 export px across at 1x — the size
+ * the picture has always been saved at — while the page inside it is the live
+ * page's 1440. Fitted to a 1440–1512 px screen, the picture reads at the size
+ * the trade was reviewed at; it is never smaller than the pane it copied.
+ */
+export const PAGE_SCALE = 4 / 3;
+/** The picture's own width at 1x, in export px: the frame at PAGE_SCALE. */
+export const REVIEW_PAGE_PIXELS = Math.round(REVIEW_PAGE_WIDTH * PAGE_SCALE);
 /**
  * The page's own padding: the host view's 12 px plus the app main's 20 px on
- * each side, so the exported content width is the live content width at 1920.
+ * each side, so the exported content width is the live content width at 1440.
  */
 export const REVIEW_PAGE_PADDING = { top: 28, right: 32, bottom: 32, left: 32 } as const;
 
 /**
  * The live page's box, named once. The browser test reads these numbers back
- * against Trade Detail's computed styles at 1920; a change here without a change
+ * against Trade Detail's computed styles at 1440; a change here without a change
  * there is the difference the test exists to catch.
  */
 export const REVIEW_PAGE_LAYOUT = {
   /** `.tj-td-cols` gap. */
   columnGap: 12,
-  /** `.tj-td-cols` first track: minmax(520px, 38%). */
+  /** `.tj-td-cols` first track: minmax(520px, 38%). At 1440 the share wins. */
   leftColumn: { ratio: 0.38, min: 520 },
   /** `.tj-td-hero`. */
   hero: { paddingX: 14, paddingY: 10, gap: 16, radius: 12, marginBottom: 12, groupGap: 10, metricsGap: 20 },
@@ -83,6 +112,20 @@ export const REVIEW_PAGE_LAYOUT = {
   /** `.tj-td-left` / `.tj-td-right`. */
   leftGap: 12,
   rightGap: 10,
+  /**
+   * `.tj-td-cols { min-height: calc(100vh - 260px) }` — the pane minus the app's
+   * chrome — read at the 900 px window this page is calibrated for. On screen
+   * the columns row fills the window rather than shrinking to a short card; the
+   * picture keeps that floor, so a trade carrying one print still reads as a
+   * page rather than a letterbox. Content beyond it grows the page.
+   */
+  rowMin: 640,
+  /** The air between the columns row and the Executions card below it. */
+  sectionGap: 16,
+  /** `.tj-td-tagchip`: 3 × 9 padding, a 6 px radius, 6 px between chips. */
+  chip: { paddingX: 9, paddingY: 3, radius: 6, gap: 6 },
+  /** `.tj-td-two-col--equal`'s gap: Psychology and Execution / Mistakes side by side. */
+  review: { groupGap: 14 },
   /**
    * A print's stage (`.tj-td-shot-main`: 16:9, 240–500 tall) and the 10 px the
    * live thumbnail grid and the right rail both put between prints.
@@ -145,10 +188,12 @@ export interface ExportReviewLayout {
 
 export interface ExportReviewResult {
   canvas: HTMLCanvasElement;
-  /** CSS pixels — the layout frame. */
+  /** CSS pixels — the layout frame, which is the live page at 1440. */
   width: number;
   height: number;
-  /** Output multiplier: canvas pixels are CSS × scale. */
+  /** Export pixels per CSS pixel of that frame: 4/3. */
+  pixelRatio: number;
+  /** Output multiplier: canvas pixels are the frame × pixelRatio × scale. */
   scale: ExportReviewScale;
   layout: ExportReviewLayout;
   /** The resolved type ladder the painter used. */
@@ -670,6 +715,97 @@ function measureExecutionsCard(content: ExportContent, tokens: PageTokens, ctx: 
   };
 }
 
+/* ---------------------------------------------------------------- the chips */
+
+export interface ExportChipStyle {
+  /** The chip's text ink: the app's tone, mixed until it clears AA on the fill. */
+  text: RGB;
+  border: RGB;
+  fill: RGB;
+}
+
+/**
+ * The colours one review chip is painted with.
+ *
+ * The live review marks a chosen value with the app's accent and an execution
+ * mistake with its red — the separation that makes the two groups scan at a
+ * glance instead of reading as one paragraph. A picture cannot be re-themed by
+ * whoever opens it, so the text is mixed toward the page's own ink until it
+ * clears 4.5:1 on the fill it actually sits on, in either theme, rather than
+ * inheriting the live page's lighter light-theme chip.
+ */
+export function chipStyle(tokens: PageTokens, kind: ExportChip["kind"]): ExportChipStyle {
+  const { palette } = tokens;
+  const surface = palette.surface;
+  if (kind === "none") {
+    return { text: readableOn(tokens, palette.quiet, surface), border: palette.border, fill: surface };
+  }
+  const tone = kind === "mistake" ? palette.bad : palette.accent;
+  // The live light theme washes a chosen chip with 9 % of its own colour; the
+  // dark theme leaves it on the card. The text is chosen against that fill.
+  const fill = tokens.theme === "light" ? mixColor(surface, tone, 0.09) : surface;
+  return { text: readableOn(tokens, tone, fill), border: mixColor(surface, tone, 0.55), fill };
+}
+
+/** `tone` mixed toward the page's ink until it clears AA against `fill`. */
+function readableOn(tokens: PageTokens, tone: RGB, fill: RGB): RGB {
+  for (const weight of [0, 0.2, 0.35, 0.5, 0.65, 0.8]) {
+    const mixed = mixColor(tone, tokens.palette.ink, weight);
+    if (contrastRatio(mixed, fill) >= 4.5) return mixed;
+  }
+  return tokens.palette.ink;
+}
+
+const chipHeight = (tokens: PageTokens): number =>
+  Math.round(lineHeightOf(tokens.type.small, 1.3) + REVIEW_PAGE_LAYOUT.chip.paddingY * 2 + 2);
+
+interface ChipPlan {
+  rows: Array<{ chips: Array<{ chip: ExportChip; width: number }>; width: number }>;
+  height: number;
+}
+
+/** Lay the chips out in rows inside `width`, as the live row wraps them. */
+function planChips(ctx: CanvasRenderingContext2D, tokens: PageTokens, chips: ExportChip[], width: number): ChipPlan {
+  const { paddingX, gap } = REVIEW_PAGE_LAYOUT.chip;
+  const rows: ChipPlan["rows"] = [];
+  for (const chip of chips) {
+    const chipW = Math.ceil(textWidth(ctx, tokens, chip.text, tokens.type.small, 500) + paddingX * 2 + 2);
+    const row = rows[rows.length - 1];
+    if (!row) rows.push({ chips: [{ chip, width: chipW }], width: chipW });
+    else if (row.width + gap + chipW > width) rows.push({ chips: [{ chip, width: chipW }], width: chipW });
+    else {
+      row.chips.push({ chip, width: chipW });
+      row.width += gap + chipW;
+    }
+  }
+  const height = rows.length ? rows.length * chipHeight(tokens) + (rows.length - 1) * gap : 0;
+  return { rows, height };
+}
+
+function drawChips(ctx: CanvasRenderingContext2D, tokens: PageTokens, plan: ChipPlan, x: number, y: number): void {
+  const { paddingX, paddingY, radius, gap } = REVIEW_PAGE_LAYOUT.chip;
+  const height = chipHeight(tokens);
+  plan.rows.forEach((row, rowIndex) => {
+    const top = y + rowIndex * (height + gap);
+    let left = x;
+    for (const entry of row.chips) {
+      const colors = chipStyle(tokens, entry.chip.kind);
+      roundRectPath(ctx, left, top, entry.width, height, radius);
+      ctx.fillStyle = cssColor(colors.fill);
+      ctx.fill();
+      ctx.strokeStyle = cssColor(colors.border);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      put(ctx, tokens, entry.chip.text, left + 1 + paddingX, top + 1 + paddingY, {
+        size: tokens.type.small,
+        weight: 500,
+        color: cssColor(colors.text),
+      });
+      left += entry.width + gap;
+    }
+  });
+}
+
 /* ---------------------------------------------------------------- the review */
 
 interface ReviewSegment {
@@ -685,7 +821,6 @@ function measureReviewCard(review: ExportReview, tokens: PageTokens, ctx: Canvas
   const innerW = w - paddingX * 2;
   const titleH = headHeight(tokens);
   const labelH = lineHeightOf(type.label);
-  const bodyH = lineHeightOf(type.body, 1.6);
   const segments: ReviewSegment[] = [];
 
   if (review.rating > 0) {
@@ -708,23 +843,30 @@ function measureReviewCard(review: ExportReview, tokens: PageTokens, ctx: Canvas
     });
   }
 
-  const textSegment = (label: string, value: string): ReviewSegment | null => {
-    if (!value) return null;
-    const lines = wrap(ctx, tokens, value, innerW, type.body, 500);
-    if (!lines.length) return null;
-    return {
-      label,
-      height: labelH + 6 + lines.length * bodyH,
+  // The live review's two coloured groups, side by side, each a row of chips:
+  // the separation that makes a page scannable rather than a run of prose. The
+  // values are the ones the trader chose on the page, and the colour is the
+  // app's own — accent for a psychology state, red for an execution mistake.
+  const groups = [
+    { label: "Psychology", chips: review.psychologyChips },
+    { label: "Execution / Mistakes", chips: review.mistakeChips },
+  ].filter((group) => group.chips.length);
+  if (groups.length) {
+    const groupGap = REVIEW_PAGE_LAYOUT.review.groupGap;
+    const columnW = groups.length > 1 ? (innerW - groupGap) / 2 : innerW;
+    const plans = groups.map((group) => ({ ...group, layout: planChips(ctx, tokens, group.chips, columnW) }));
+    segments.push({
+      label: "the review's chips",
+      height: labelH + 6 + Math.max(...plans.map((group) => group.layout.height)),
       draw: (ctx, x, y) => {
-        put(ctx, tokens, label.toUpperCase(), x, y, { size: type.label, weight: 600, color: cssColor(palette.secondary), em: 0.08 });
-        lines.forEach((line, index) => put(ctx, tokens, line, x, y + labelH + 6 + index * bodyH, { size: type.body, weight: 500, color: cssColor(palette.ink) }));
+        plans.forEach((group, index) => {
+          const left = x + index * (columnW + groupGap);
+          put(ctx, tokens, group.label.toUpperCase(), left, y, { size: type.label, weight: 600, color: cssColor(palette.secondary), em: 0.08 });
+          drawChips(ctx, tokens, group.layout, left, y + labelH + 6);
+        });
       },
-    };
-  };
-  const psychology = textSegment("Psychology", review.psychology);
-  if (psychology) segments.push(psychology);
-  const mistakes = textSegment("Execution / Mistakes", review.mistakes);
-  if (mistakes) segments.push(mistakes);
+    });
+  }
 
   const promptSegment = (label: string, markdown: string): ReviewSegment | null => {
     const lines = measureReviewText(ctx, markdown, innerW, { bodySize: type.body, leading: type.body * 0.6, family: tokens.family });
@@ -1140,35 +1282,47 @@ export async function renderReviewPage(
 
   const hero = measureHero(content, tokens, measureCtx, contentWidth);
   const sectionWidth = Math.max(0, columns.left - 2);
-  // The left column is one framed workspace holding three sections in the
-  // live page's order, divided by hairlines: Execution & Risk, the executions,
-  // then the written review.
+  // The left column is the live page's framed workspace: Execution & Risk and
+  // the written review, divided by a hairline, in the order the page reads.
   const leftSections: Array<{ label: string; plan: CardPlan }> = [];
   const exec = visible.execution ? measureExecCard(content, tokens, measureCtx, sectionWidth) : null;
   if (exec) leftSections.push({ label: "Execution & Risk", plan: exec });
-  const fills = visible.executions ? measureExecutionsCard(content, tokens, measureCtx, sectionWidth) : null;
-  if (fills) leftSections.push({ label: "Executions", plan: fills });
   const review = visible.review ? measureReviewCard(content.review!, tokens, measureCtx, sectionWidth) : null;
   if (review) leftSections.push({ label: "Review", plan: review });
   const printsCard = visible.prints && chosen ? measurePrintsCard(prints, chosen, tokens, measureCtx, columns.right) : null;
+  // The executions are their own card under both columns, at the page's own
+  // width — where the live page puts them. They are a ledger of the fills the
+  // trade was made of, not a table hanging off Execution & Risk.
+  const fills = visible.executions ? measureExecutionsCard(content, tokens, measureCtx, contentWidth) : null;
   const leftH = leftSections.reduce((sum, section) => sum + section.plan.height, 0) + Math.max(0, leftSections.length - 1);
-  const rightH = printsCard?.height ?? 0;
-  const rowH = Math.max(leftH, rightH);
+  const rowH = Math.max(
+    leftH,
+    printsCard?.height ?? 0,
+    leftSections.length || printsCard ? REVIEW_PAGE_LAYOUT.rowMin : 0,
+  );
   const bodyTop = REVIEW_PAGE_PADDING.top + hero.height + REVIEW_PAGE_LAYOUT.hero.marginBottom;
-  const height = Math.ceil(bodyTop + rowH + REVIEW_PAGE_PADDING.bottom);
-  if (height * opts.scale > 32767) {
+  const fillsTop = bodyTop + rowH + REVIEW_PAGE_LAYOUT.sectionGap;
+  const height = Math.ceil(
+    bodyTop + rowH + (fills ? REVIEW_PAGE_LAYOUT.sectionGap + fills.height : 0) + REVIEW_PAGE_PADDING.bottom,
+  );
+  const canvasWidth = Math.round(width * PAGE_SCALE * opts.scale);
+  const canvasHeight = Math.ceil(height * PAGE_SCALE * opts.scale);
+  if (canvasHeight > 32767) {
     throw new Error("The page is taller than one picture can hold. Nothing was cut or shrunk — export a shorter review.");
   }
 
   const canvas = document.createElement("canvas");
-  canvas.width = width * opts.scale;
-  canvas.height = height * opts.scale;
+  canvas.width = canvasWidth;
+  canvas.height = canvasHeight;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is unavailable. Export cannot be rendered.");
   ctx.textBaseline = "top";
   ctx.fillStyle = cssColor(tokens.palette.page);
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.scale(opts.scale, opts.scale);
+  // One scale for the whole page: the live frame's CSS pixels become export
+  // pixels, then the trader's 1x/2x on top. Type, boxes and prints move
+  // together, so nothing here is enlarged on its own.
+  ctx.scale(PAGE_SCALE * opts.scale, PAGE_SCALE * opts.scale);
 
   const x = REVIEW_PAGE_PADDING.left;
   hero.draw(ctx, x, REVIEW_PAGE_PADDING.top, contentWidth);
@@ -1178,8 +1332,11 @@ export async function renderReviewPage(
   const sections: string[] = ["the header"];
   const leftX = x + columns.offset;
   if (leftSections.length) {
-    workspaceSurface(ctx, tokens, leftX, bodyTop, columns.left, leftH);
-    cards.push({ label: "Review workspace", x: leftX, y: bodyTop, width: columns.left, height: leftH });
+    // Both frames end on the row's own line: the two columns read as one band
+    // with the executions card beneath them, rather than a short card beside a
+    // tall one with page background in the gap.
+    workspaceSurface(ctx, tokens, leftX, bodyTop, columns.left, rowH);
+    cards.push({ label: "Review workspace", x: leftX, y: bodyTop, width: columns.left, height: rowH });
   }
   let sectionTop = bodyTop;
   leftSections.forEach((section, index) => {
@@ -1201,11 +1358,17 @@ export async function renderReviewPage(
     }
     sections.push("the prints");
   }
+  if (fills) {
+    fills.draw(ctx, x, fillsTop, contentWidth, fills.height);
+    cards.push({ label: "Executions", x, y: fillsTop, width: contentWidth, height: fills.height });
+    sections.push("Executions");
+  }
 
   const result: ExportReviewResult = {
     canvas,
     width,
     height,
+    pixelRatio: PAGE_SCALE,
     scale: opts.scale,
     layout: {
       contentWidth,

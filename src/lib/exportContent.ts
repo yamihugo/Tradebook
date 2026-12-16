@@ -95,7 +95,22 @@ export interface ExportReview {
   /** The declared state as one line, or "" when nothing was declared. */
   psychology: string;
   mistakes: string;
+  /**
+   * The same values as the chips the live review paints — one per tag the
+   * trader chose, or the single declared "nothing to record". They are built
+   * beside the two lines above from the same arrays, so the page cannot say one
+   * thing in type and another in colour.
+   */
+  psychologyChips: ExportChip[];
+  mistakeChips: ExportChip[];
   prompts: ExportPrompt[];
+}
+
+/** One chip: a chosen value, or the declaration that there was nothing. */
+export interface ExportChip {
+  text: string;
+  /** Which of the review's two groups it belongs to, and so which colour it takes. */
+  kind: "psychology" | "mistake" | "none";
 }
 
 export interface ExportContent {
@@ -219,13 +234,21 @@ export function exportPageContent(t: Trade, zone: string, opts: ExportContentOpt
   const mistakeTags = normalizeTags(mistakeTagsOf(t)).map((tag) => prose(tag)).filter(Boolean);
   const psychology = psychologyTags.length ? psychologyTags.join(" · ") : t.psychologyAcknowledged === true ? "No psychology state" : "";
   const mistakes = mistakeTags.length ? mistakeTags.join(" · ") : t.mistakesAcknowledged === true ? "No execution issue" : "";
+  // The chips are the same values one per tag, so the page paints the review's
+  // own coloured groups instead of a run of text. A declared "nothing to
+  // record" is a quiet chip of its own: the live page shows it as the same kind
+  // of control, and leaving the group blank would read as missing, not declared.
+  const chips = (tags: string[], kind: "psychology" | "mistake", declared: string, acknowledged: boolean): ExportChip[] =>
+    tags.length ? tags.map((text) => ({ text, kind })) : acknowledged ? [{ text: declared, kind: "none" }] : [];
+  const psychologyChips = chips(psychologyTags, "psychology", "No psychology state", t.psychologyAcknowledged === true);
+  const mistakeChips = chips(mistakeTags, "mistake", "No execution issue", t.mistakesAcknowledged === true);
   const prompts: ExportPrompt[] = [];
   const happened = prose(t.review_what_happened);
   if (happened) prompts.push({ label: "What happened", markdown: happened });
   const repeat = prose(t.review_repeat_change);
   if (repeat) prompts.push({ label: "What would you repeat or change?", markdown: repeat });
   const review: ExportReview | null = rating || psychology || mistakes || prompts.length
-    ? { rating, psychology, mistakes, prompts }
+    ? { rating, psychology, mistakes, psychologyChips, mistakeChips, prompts }
     : null;
 
   return {
@@ -263,7 +286,7 @@ function tradeWhen(t: Trade, dateFormat?: string): string {
 
 /* ------------------------------------------------------------------ tokens */
 
-type RGB = { r: number; g: number; b: number };
+export type RGB = { r: number; g: number; b: number };
 
 const BLACK: RGB = { r: 0, g: 0, b: 0 };
 
@@ -305,6 +328,29 @@ export function mixColor(from: RGB, toward: RGB, weight: number): RGB {
   };
 }
 
+/** WCAG relative luminance of a colour: 0 for black, 1 for white. */
+export function relativeLuminance(c: RGB): number {
+  const channel = (value: number): number => {
+    const v = value / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+}
+
+/**
+ * The WCAG contrast ratio between two opaque colours: 1 to 21, where 4.5 is AA
+ * for body text.
+ *
+ * The exported page paints its chips on a surface it knows, so the ratio can be
+ * computed and asserted instead of hoped for — a picture cannot be re-themed by
+ * the reader the way the app can.
+ */
+export function contrastRatio(a: RGB, b: RGB): number {
+  const first = relativeLuminance(a);
+  const second = relativeLuminance(b);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
 export interface Palette {
   page: RGB;
   surface: RGB;
@@ -316,6 +362,8 @@ export interface Palette {
   bad: RGB;
   mid: RGB;
   warning: RGB;
+  /** `--interactive-accent`: the colour the app marks a chosen value with. */
+  accent: RGB;
 }
 
 export interface TypeScale {
@@ -364,6 +412,7 @@ const FALLBACK_TOKENS: Record<ExportTheme, Palette> = {
     bad: { r: 0xff, g: 0x5d, b: 0x48 },
     mid: { r: 0xd9, g: 0xa4, b: 0x41 },
     warning: { r: 0xe9, g: 0x97, b: 0x3f },
+    accent: { r: 0x8a, g: 0x5c, b: 0xf5 },
   },
   light: {
     page: { r: 0xff, g: 0xff, b: 0xff },
@@ -376,6 +425,7 @@ const FALLBACK_TOKENS: Record<ExportTheme, Palette> = {
     bad: { r: 0xb3, g: 0x26, b: 0x1e },
     mid: { r: 0x80, g: 0x50, b: 0x00 },
     warning: { r: 0xec, g: 0x75, b: 0x00 },
+    accent: { r: 0x99, g: 0x74, b: 0xf6 },
   },
 };
 
@@ -469,6 +519,7 @@ export function readExportTokens(theme: ExportTheme): PageTokens {
       bad: color("--tj-tone-bad", base.bad),
       mid: color("--tj-tone-mid", base.mid),
       warning: color("--text-warning", base.warning),
+      accent: color("--interactive-accent", base.accent),
     };
     return { theme, palette, type, space: spaceScale, family };
   } catch {

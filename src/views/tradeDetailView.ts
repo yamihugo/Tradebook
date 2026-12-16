@@ -3139,8 +3139,8 @@ export class TradeDetailView extends ItemView {
 
   // ---- Export the review page as a picture (1.1.4) ----
   /**
-   * The one export surface: the Trade Detail page the trader is reading, in
-   * landscape, with the few decisions the picture actually needs.
+   * The one export surface: the Trade Detail page the trader is reading, with
+   * the few decisions the picture actually needs.
    *
    * The picture is painted by `renderReviewPage` — the same code the tests and
    * the dialog both call — so what is previewed is exactly what is saved. The
@@ -3155,7 +3155,7 @@ export class TradeDetailView extends ItemView {
    *   the picture has no privacy toggle in it, and a saved file cannot be
    *   un-masked later.
    * - **Scale** doubles the output pixels (2x by default) without changing the
-   *   composition: the frame is 1920 CSS px either way.
+   *   composition: the page is 1920 export px wide at 1x and 3840 at 2x.
    *
    * The page follows the app's own theme; there is no separate theme switch,
    * because the export is meant to be the page as it was reviewed.
@@ -3251,7 +3251,7 @@ export class TradeDetailView extends ItemView {
     optionRow(includeSection, "includePrints", "Prints", "The prints you pick below — each sized to the room it has, so two are both readable.");
     optionRow(includeSection, "includeReview", "Written review", "Self-rating, psychology, mistakes and your two prompts.");
     optionRow(includeSection, "includeExecution", "Execution & Risk", "Entry and exit, contracts, P&L, R, stop, risk, fees, session, strategy.");
-    optionRow(includeSection, "includeExecutions", "Executions", "Each fill's time, side, size, price, points and P&L, under Execution & Risk.");
+    optionRow(includeSection, "includeExecutions", "Executions", "Each fill's time, side, size, price, points and P&L, in its own card at the foot of the page.");
 
     // ── Prints on the page: every print, its capture time, one lead ----
     //
@@ -3437,7 +3437,7 @@ export class TradeDetailView extends ItemView {
     oneX.addEventListener("click", () => setScale(1));
     twoX.addEventListener("click", () => setScale(2));
 
-    leftCol.createDiv({ cls: "tj-export-hint", text: "Landscape, 1920 wide. The height follows the page — a long review makes a longer picture, never a cropped one." });
+    leftCol.createDiv({ cls: "tj-export-hint", text: "The review page, 1920 px wide at 1x. The height follows the page — a long review makes a longer picture, never a cropped one." });
 
     // ── Format: the three things a picture is for ----
     const formatSection = leftCol.createDiv({ cls: "tj-export-section" });
@@ -3505,7 +3505,7 @@ export class TradeDetailView extends ItemView {
         previewCanvas.setAttribute("aria-label", `Preview of the exported page: ${page.sections.join(", ")}.`);
         // The live preview is also the size report: what is on screen is the
         // frame that will be saved, at the chosen output scale.
-        status.setText(page.warnings.join(" ") || `${page.width} × ${Math.round(page.height)} at ${page.scale}x — ${page.canvas.width} × ${page.canvas.height} pixels.`);
+        status.setText(page.warnings.join(" ") || `${Math.round(page.width * page.pixelRatio)} × ${Math.round(page.height * page.pixelRatio)} at ${page.scale}x — ${page.canvas.width} × ${page.canvas.height} pixels.`);
         setReady(true);
       } catch (error) {
         previewCanvas.width = 1;

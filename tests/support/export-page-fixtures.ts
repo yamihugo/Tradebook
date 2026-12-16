@@ -96,6 +96,23 @@ export const PRINT_SETS = {
 } as const;
 
 /**
+ * The trade the page is judged on: MES, 29 Oct 2026, two prints.
+ *
+ * The charts are the synthetic ones above — no real print is read — but this is
+ * the shape of the trade the proportions were asked for, so the picture and the
+ * live view it copies are mounted from one trade and can be compared.
+ */
+export function sampleTwoPrints(): PrintSample {
+  // Two wide charts with different pictures in them: the same shape, so the
+  // page's own division is the one under test, but not one image twice.
+  const sample = printSet([WIDE, 1]);
+  return {
+    trade: { ...sample.trade, date: "2026-10-29", entryTime: "09:35:00", exitTime: "09:47:00" },
+    resolve: sample.resolve,
+  };
+}
+
+/**
  * The same three prints with one of them unreadable, as a moved or deleted file
  * leaves them: the slot must still be on the page, saying so.
  */

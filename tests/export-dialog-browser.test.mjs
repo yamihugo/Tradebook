@@ -181,7 +181,7 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
         { label: "Prints", checked: "true", desc: "The prints you pick below — each sized to the room it has, so two are both readable." },
         { label: "Written review", checked: "true", desc: "Self-rating, psychology, mistakes and your two prompts." },
         { label: "Execution & Risk", checked: "true", desc: "Entry and exit, contracts, P&L, R, stop, risk, fees, session, strategy." },
-        { label: "Executions", checked: "true", desc: "Each fill's time, side, size, price, points and P&L, under Execution & Risk." },
+        { label: "Executions", checked: "true", desc: "Each fill's time, side, size, price, points and P&L, in its own card at the foot of the page." },
       ]);
       // The Prints line sizes by the room available; the old promise of "the
       // main one large, the others beneath it" is gone from the dialog.
@@ -203,7 +203,7 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       assert.deepEqual(entry.initial.absent, { orientation: false, theme: false, size: false, tradeCard: false });
       assert.equal(entry.initial.preview.width, 3840, "the 2x preview is not the saved size");
       assert.ok(entry.initial.preview.height > 600);
-      assert.equal(entry.initial.preview.label, "Preview of the exported page: the header, Execution & Risk, Executions, Review, the prints.");
+      assert.equal(entry.initial.preview.label, "Preview of the exported page: the header, Execution & Risk, Review, the prints, Executions.");
       assert.equal(entry.initial.preview.prints, 3, "the preview did not draw the three prints");
       assert.match(entry.initial.status, /1920 × \d+ at 2x — 3840 × \d+ pixels/);
 
@@ -213,9 +213,9 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
         assert.equal(toggle.changed, true, `${toggle.label} off did not change the page`);
         assert.ok(!toggle.sections.includes(toggle.away), `${toggle.label} off still shows ${toggle.away}`);
       }
-      assert.equal(entry.toggles[0].sections, "Preview of the exported page: the header, Execution & Risk, Executions, Review.");
-      assert.equal(entry.toggles[1].sections, "Preview of the exported page: the header, Execution & Risk, Executions, the prints.");
-      assert.equal(entry.toggles[2].sections, "Preview of the exported page: the header, Executions, Review, the prints.");
+      assert.equal(entry.toggles[0].sections, "Preview of the exported page: the header, Execution & Risk, Review, Executions.");
+      assert.equal(entry.toggles[1].sections, "Preview of the exported page: the header, Execution & Risk, the prints, Executions.");
+      assert.equal(entry.toggles[2].sections, "Preview of the exported page: the header, Review, the prints, Executions.");
       assert.equal(entry.toggles[3].sections, "Preview of the exported page: the header, Execution & Risk, Review, the prints.");
 
       // ---- Picking the prints ----
@@ -241,7 +241,7 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       assert.match(entry.missing.status, /Print 2 could not be loaded/, "the dialog does not say which print is missing");
       // Everything off is a short, deliberate page, not a hole.
       assert.equal(entry.allOff.sections, "Preview of the exported page: the header.");
-      assert.ok(entry.allOff.height < 320, `all off left a page-shaped hole (${entry.allOff.height})`);
+      assert.ok(entry.allOff.height < 400, `all off left a page-shaped hole (${entry.allOff.height})`);
 
       // Scale: 2x by default, 1x halves the pixels and keeps the composition.
       assert.equal(entry.scale.default.pressed, "true");

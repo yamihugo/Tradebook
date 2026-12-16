@@ -1,5 +1,6 @@
-import { renderReviewPage, PRINT_FLOOR, REVIEW_PAGE_LAYOUT, REVIEW_PAGE_PADDING, REVIEW_PAGE_WIDTH, type ExportPrintCell, type ExportReviewOptions, type ExportReviewResult } from "../../src/lib/exportReviewPage";
-import { brokenPrintSet, fillsTrade, samplePrintSet, PRINT_SETS, BASE_TRADE, type PrintSample } from "./export-page-fixtures";
+import { renderReviewPage, chipStyle, PAGE_SCALE, PRINT_FLOOR, REVIEW_PAGE_LAYOUT, REVIEW_PAGE_PADDING, REVIEW_PAGE_PIXELS, REVIEW_PAGE_WIDTH, type ExportPrintCell, type ExportReviewOptions, type ExportReviewResult } from "../../src/lib/exportReviewPage";
+import { contrastRatio, cssColor, readExportTokens } from "../../src/lib/exportContent";
+import { brokenPrintSet, fillsTrade, samplePrintSet, sampleTwoPrints, PRINT_SETS, BASE_TRADE, CHART_URLS, WIDE, type PrintSample } from "./export-page-fixtures";
 import { mountTradeDetail } from "./notes-pictures-browser";
 import type { Trade } from "../../src/types";
 
@@ -85,8 +86,13 @@ export interface PictureCase {
   includeExecutions: boolean;
   includeMoney: boolean;
   scale: 1 | 2;
+  /** The live frame, in CSS px — the live page at 1440. */
   width: number;
   height: number;
+  /** The saved picture, in export px: the frame × 4/3 × scale. */
+  pixels: { width: number; height: number };
+  /** Width ÷ height of the frame, and of the picture: the page's proportions. */
+  ratio: number;
   canvasWidth: number;
   canvasHeight: number;
   sections: string[];
@@ -133,9 +139,11 @@ async function paint(key: string, settings: Partial<ExportReviewOptions>, trade:
   const images = [...capture.images];
   const canvas = result.canvas;
 
-  assert(canvas.width === result.width * result.scale, `${key}: canvas width is not CSS width × scale`);
-  assert(canvas.height === result.height * result.scale, `${key}: canvas height is not CSS height × scale`);
-  assert(result.width === 1920, `${key}: the landscape frame must be 1920 wide`);
+  assert(canvas.width === Math.round(result.width * result.pixelRatio * result.scale), `${key}: canvas width is not the frame × the export scale`);
+  assert(canvas.height === Math.ceil(result.height * result.pixelRatio * result.scale), `${key}: canvas height is not the frame × the export scale`);
+  assert(result.width === REVIEW_PAGE_WIDTH, `${key}: the page must be the live frame's width`);
+  assert(result.pixelRatio === PAGE_SCALE, `${key}: the export scale is not 4/3`);
+  assert(Math.round(result.width * result.pixelRatio) === REVIEW_PAGE_PIXELS, `${key}: 1x is not ${REVIEW_PAGE_PIXELS} px wide`);
 
   const left = REVIEW_PAGE_PADDING.left - 1;
   const right = result.width - REVIEW_PAGE_PADDING.right + 1;
@@ -179,6 +187,8 @@ async function paint(key: string, settings: Partial<ExportReviewOptions>, trade:
     scale: options.scale,
     width: result.width,
     height: result.height,
+    pixels: { width: canvas.width, height: canvas.height },
+    ratio: result.width / result.height,
     canvasWidth: canvas.width,
     canvasHeight: canvas.height,
     sections: result.sections,
@@ -207,10 +217,15 @@ function longReview(): string {
   return `${Array.from({ length: 400 }, (_, index) => words[index % words.length]).join(" ")} FINAL_WORD_OF_THE_LONG_REVIEW.`;
 }
 
-export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live: unknown; layout: unknown; frame: unknown; floor: unknown; printBox: unknown }> {
+export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live: unknown; layout: unknown; frame: unknown; floor: unknown; printBox: unknown; chips: unknown }> {
   const cases: PictureCase[] = [];
   const one = samplePrintSet("one");
   const three = samplePrintSet("three");
+
+  // The trade the page's proportions were asked for: MES, 29 Oct 2026, two
+  // prints. It is painted first, and the live view mounts the same trade.
+  const sample = sampleTwoPrints();
+  cases.push(await paint("wide-sample-two-prints", {}, sample.trade, sample.resolve));
 
   // The four states the release card asks for: one and three prints, both themes.
   for (const theme of ["dark", "light"] as const) {
@@ -250,9 +265,11 @@ export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live
   // 1x output, same composition.
   cases.push(await paint("wide-scale-one", { scale: 1 }, three.trade, three.resolve));
 
-  // 400 words in What happened: the page must grow, not clip.
-  const longTrade: Trade = { ...BASE_TRADE, screenshots: three.trade.screenshots, review_what_happened: longReview() };
-  cases.push(await paint("wide-long-review", {}, longTrade, three.resolve));
+  // 400 words in What happened: the page must grow, not clip. The trade has no
+  // prints, so the review is the tallest thing on the page and the growth is
+  // the page's own rather than a print's.
+  const longTrade: Trade = { ...fillsTrade("one"), review_what_happened: longReview() };
+  cases.push(await paint("wide-long-review", {}, longTrade, () => null));
 
   // ---- The column divides itself between the prints ----
   // One print is the live stage; two of a shape share the column; three, four
@@ -268,26 +285,72 @@ export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live
   ];
   for (const [key, set] of sets) cases.push(await paint(key, {}, set.trade, set.resolve));
 
-  return { cases, live: readLiveMetrics(), layout: REVIEW_PAGE_LAYOUT, frame: { width: REVIEW_PAGE_WIDTH, padding: REVIEW_PAGE_PADDING }, floor: PRINT_FLOOR, printBox: REVIEW_PAGE_LAYOUT.print };
+  return { cases, live: readLiveMetrics(), layout: REVIEW_PAGE_LAYOUT, frame: { width: REVIEW_PAGE_WIDTH, pixels: REVIEW_PAGE_PIXELS, scale: PAGE_SCALE, padding: REVIEW_PAGE_PADDING }, floor: PRINT_FLOOR, printBox: REVIEW_PAGE_LAYOUT.print, chips: readChipStyles() };
+}
+
+/**
+ * Every chip colour the page paints, in both themes, with the contrast it lands
+ * on. The live theme is read from the cascade; the other is the app's
+ * documented value for it.
+ */
+function readChipStyles(): unknown {
+  const out: Record<string, unknown> = {};
+  for (const theme of ["dark", "light"] as const) {
+    const tokens = readExportTokens(theme);
+    const chips = (["psychology", "mistake", "none"] as const).map((kind) => {
+      const style = chipStyle(tokens, kind);
+      return {
+        kind,
+        fill: cssColor(style.fill),
+        border: cssColor(style.border),
+        text: cssColor(style.text),
+        contrast: Math.round(contrastRatio(style.text, style.fill) * 100) / 100,
+      };
+    });
+    out[theme] = {
+      accent: cssColor(tokens.palette.accent),
+      bad: cssColor(tokens.palette.bad),
+      chips,
+    };
+  }
+  return out;
 }
 
 /* ----------------------------------------------------------- the live page */
 
 /**
- * Trade Detail mounted at a 1920 px pane: the box and type values the picture
- * claims to copy. The test compares them with the painted page's own numbers.
+ * Trade Detail mounted at the export's own frame width, carrying the same trade
+ * and the same two prints: the box, the type and the page's own proportions.
+ *
+ * `natural` is the same page with the columns row's viewport floor removed —
+ * `min-height: calc(100vh - 260px)` — so the number is the content's own rather
+ * than the size of the window the harness happens to run in. The picture has no
+ * window, so it may not be shorter than the content nor taller than the live
+ * page in a normal one; both bounds are returned and the test checks it lands
+ * between them.
  */
 function readLiveMetrics(): unknown {
-  const mounted = mountTradeDetail({ fixture: "privacy", privacy: false, rail: false, width: 1920, height: 1400 });
+  const sample = sampleTwoPrints();
+  const prints = (sample.trade.screenshots ?? []).map((shot: { file: string }) => ({ file: shot.file, url: CHART_URLS[WIDE] }));
+  const mounted = mountTradeDetail({
+    fixture: "privacy",
+    privacy: false,
+    rail: false,
+    width: REVIEW_PAGE_WIDTH,
+    height: 900,
+    trade: sample.trade,
+    prints,
+  });
   const root: HTMLElement = mounted.view.contentEl;
   const body = root.querySelector<HTMLElement>(".tj-td-body");
   const cols = root.querySelector<HTMLElement>(".tj-td-cols");
   const left = root.querySelector<HTMLElement>(".tj-td-left");
   const right = root.querySelector<HTMLElement>(".tj-td-right");
   const hero = root.querySelector<HTMLElement>(".tj-td-hero");
+  const execs = root.querySelector<HTMLElement>(".tj-td-execs");
   const panel = [...root.querySelectorAll<HTMLElement>(".tj-td-panel")]
     .find((candidate) => (candidate.querySelector(".tj-td-panel-title")?.textContent ?? "").trim() === "Execution & Risk");
-  assert(body && cols && left && right && hero && panel, "the live Trade Detail page did not mount");
+  assert(body && cols && left && right && hero && execs && panel, "the live Trade Detail page did not mount");
 
   const font = (selector: string): number => {
     const node = root.querySelector<HTMLElement>(selector);
@@ -306,6 +369,30 @@ function readLiveMetrics(): unknown {
   assert(workspace && printsPanel, "the live review workspace or prints panel did not mount");
   const workspaceStyle = getComputedStyle(workspace);
   const printsStyle = getComputedStyle(printsPanel);
+  const chips = [...root.querySelectorAll<HTMLElement>(".tj-td-tagchip")].map((chip) => {
+    const style = getComputedStyle(chip);
+    return {
+      text: (chip.textContent ?? "").trim(),
+      mistake: chip.classList.contains("is-mistake"),
+      color: style.color,
+      border: style.borderTopColor,
+    };
+  });
+
+  // The page's own shape: hero top to the Executions card's foot, across the
+  // content width — with the window's floor, and with it removed.
+  const page = () => {
+    const heroBox = box(hero);
+    const execsBox = box(execs);
+    return {
+      width: box(body).width,
+      height: Math.round((execsBox.y + execsBox.height - heroBox.y) * 100) / 100,
+    };
+  };
+  const withFloor = page();
+  cols.style.minHeight = "0";
+  const natural = page();
+  const executions = box(execs);
 
   const live = {
     pane: mounted.page,
@@ -332,6 +419,14 @@ function readLiveMetrics(): unknown {
       padding: [printsStyle.paddingTop, printsStyle.paddingRight, printsStyle.paddingBottom, printsStyle.paddingLeft].map((value) => parseFloat(value)),
       radius: parseFloat(printsStyle.borderTopLeftRadius),
     },
+    // The Executions card is the page's last section, on the page's own axis,
+    // under both columns — the placement the picture copies.
+    executions,
+    // The gap between the columns row and that card, in the live page's own box.
+    sectionGap: Math.round((executions.y - (box(cols).y + box(cols).height)) * 100) / 100,
+    content: withFloor,
+    natural,
+    chips,
     fonts: {
       heroTitle: font(".tj-td-hero-title"),
       heroKey: font(".tj-td-hero-k"),
@@ -343,6 +438,7 @@ function readLiveMetrics(): unknown {
       flipValue: font(".tj-td-flip-val"),
       reviewLabel: font(".tj-td-review-prompts .tj-td-field-label"),
       reviewText: font(".tj-td-rich-editor"),
+      tagChip: font(".tj-td-tagchip"),
     },
   };
   document.body.replaceChildren();

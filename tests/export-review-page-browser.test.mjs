@@ -9,14 +9,15 @@ import { build } from "esbuild";
 import WebSocket from "ws";
 
 /**
- * The wide review page, painted by the production renderer in real Chromium.
+ * The review page, painted by the production renderer in real Chromium.
  *
  * The unit test pins the content and the re-flow rules; this one proves the
  * page can be painted as the app would paint it: the four release states (one
  * and three prints, light and dark), each include switch off on its own and all
  * off, a 400-word review that must grow the page instead of clipping, and 1x
  * and 2x output of the same composition. It also mounts the real Trade Detail
- * view at a 1920 px pane and compares the picture's box and type with the live
+ * view at the export's own 1440 px pane — with the same trade and the same two
+ * prints — and compares the picture's box, type and proportions with the live
  * page's computed values.
  */
 
@@ -131,7 +132,7 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     }
     const response = await cdp("Runtime.evaluate", { expression: "window.ReviewPagePictures.runReviewPageCases()", awaitPromise: true, returnByValue: true, timeout: 150000 });
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
-    const { cases, live, layout, frame, floor } = response.result.value ?? {};
+    const { cases, live, layout, frame, floor, chips: chipStyles } = response.result.value ?? {};
     assert.ok(Array.isArray(cases) && cases.length >= 20, `the review page cases did not run: ${JSON.stringify({ keys: Object.keys(response.result.value ?? {}), count: cases?.length })}`);
     await writeFile(path.join(dir, "cases.json"), JSON.stringify(cases, null, 2));
     await writeFile(path.join(dir, "live.json"), JSON.stringify({ live, layout, frame }, null, 2));
@@ -143,18 +144,22 @@ test("real Chromium wide review page: states, switches, growth and the live box"
 
     const byKey = Object.fromEntries(cases.map((picture) => [picture.key, picture]));
     const textOf = (picture) => picture.text.join(" ");
+    const cardOf = (picture, label) => picture.cards.find((card) => card.label === label);
+    // The live page's own order, top to bottom: Executions is its own card at
+    // the foot of the page, under both columns, not a table inside the rail.
+    const LIVE_ORDER = ["the header", "Execution & Risk", "Review", "the prints", "Executions"];
 
     // ---- The four states the release card asks for ----
     for (const key of ["wide-one-dark", "wide-three-dark", "wide-one-light", "wide-three-light"]) {
       const picture = byKey[key];
       assert.ok(picture, `${key} was not painted`);
-      assert.equal(picture.width, 1920, `${key}: the page is not 1920 wide`);
-      assert.equal(picture.canvasWidth, 3840, `${key}: 2x output must be 3840 px wide`);
-      assert.ok(picture.height > 700, `${key}: the landscape page is shorter than any real page`);
-      assert.deepEqual(picture.sections, ["the header", "Execution & Risk", "Executions", "Review", "the prints"], `${key}: the sections are not the live page's`);
+      assert.equal(picture.width, 1440, `${key}: the page is not the live frame's 1440 wide`);
+      assert.equal(picture.pixels.width, 3840, `${key}: 2x output must be 3840 px wide`);
+      assert.ok(picture.height > 700, `${key}: the page is shorter than any real page`);
+      assert.deepEqual(picture.sections, LIVE_ORDER, `${key}: the sections are not the live page's`);
       assert.ok(textOf(picture).includes("wick."), `${key}: the review's last sentence is missing`);
       assert.ok(textOf(picture).includes("Pullback continuation"), `${key}: the strategy is missing`);
-      // The fills are on the page, under Execution & Risk and above the review.
+      // The fills are on the page, in their own card at the bottom.
       assert.ok(picture.text.includes("SIDE"), `${key}: the execution table is missing`);
       assert.deepEqual(picture.text.filter((value) => value === "TIME" || value === "PRICE").length, 2, `${key}: the execution columns are not there`);
       assert.equal(picture.warnings.length, 0, `${key}: an unexpected warning: ${picture.warnings.join(" ")}`);
@@ -183,19 +188,23 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     const noPrints = byKey["wide-no-prints"];
     assert.ok(!noPrints.sections.includes("the prints"), "prints off still painted a prints section");
     assert.equal(noPrints.images.length, 0, "prints off still drew an image");
-    assert.equal(noPrints.cards.length, 1, "prints off left a second surface behind");
-    assert.equal(noPrints.cards[0].width, 705.28, "prints off stretched the review past its readable rail");
-    closeTo(noPrints.cards[0].x, 32 + (1856 - 705.28) / 2, 0.6, "the re-flowed review is not centred under the hero");
+    // The review keeps its rail and centres; the executions card stays on the
+    // page's own axis, because it belongs to the page, not to the column.
+    const noPrintsRail = cardOf(noPrints, "Review workspace");
+    assert.equal(noPrints.cards.length, 2, "prints off did not leave the review and the executions cards");
+    closeTo(noPrintsRail.width, live.columns[0], 0.6, "prints off stretched the review past its readable rail");
+    closeTo(noPrintsRail.x, 32 + (live.bodyWidth - live.columns[0]) / 2, 0.6, "the re-flowed review is not centred under the hero");
+    assert.equal(cardOf(noPrints, "Executions").width, live.bodyWidth, "the executions card is not on the page's own width");
 
     const noReview = byKey["wide-no-review"];
     assert.ok(!noReview.sections.includes("Review"), "review off still painted a review card");
     assert.doesNotMatch(textOf(noReview), /SELF-RATING|WHAT HAPPENED|PSYCHOLOGY|EXECUTION \/ MISTAKES/, "review off still drew review content");
-    assert.equal(noReview.cards.find((card) => card.label === "Review workspace").width, 705.28, "the review column changed width with the review off");
+    closeTo(cardOf(noReview, "Review workspace").width, live.columns[0], 0.6, "the review column changed width with the review off");
 
     const noExec = byKey["wide-no-execution"];
     assert.ok(!noExec.sections.includes("Execution & Risk"), "execution off still painted the card");
     assert.doesNotMatch(textOf(noExec), /ENTRY → EXIT|GROSS P&L|CONTRACTS/, "execution off still drew execution rows");
-    assert.equal(noExec.cards.find((card) => card.label === "Review workspace").width, 705.28, "the review column changed width with execution off");
+    closeTo(cardOf(noExec, "Review workspace").width, live.columns[0], 0.6, "the review column changed width with execution off");
 
     const nothing = byKey["wide-nothing"];
     assert.deepEqual(nothing.sections, ["the header"], "all off should leave the hero alone");
@@ -207,7 +216,7 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     const printsOnly = byKey["wide-prints-only"];
     assert.deepEqual(printsOnly.sections, ["the header", "the prints"], "prints alone should not leave an empty review column");
     assert.equal(printsOnly.cards.length, 1, "prints alone still painted a review surface");
-    assert.equal(printsOnly.cards[0].width, 1856, "prints alone did not take the page width");
+    assert.equal(printsOnly.cards[0].width, live.bodyWidth, "prints alone did not take the page width");
     assert.equal(printsOnly.cards[0].x, 32, "prints alone are not on the page's left axis");
 
     const noFills = byKey["wide-no-executions"];
@@ -219,20 +228,20 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     // ---- The print list ----
     // One print chosen of three: one picture, no thumbnails, no stray slot.
     const oneOfThree = byKey["wide-print-one-of-three"];
-    assert.deepEqual(oneOfThree.sections, ["the header", "Execution & Risk", "Executions", "Review", "the prints"], "one print still paints the prints column");
+    assert.deepEqual(oneOfThree.sections, LIVE_ORDER, "one print still paints the prints column");
     assert.equal(oneOfThree.images.length, 1, "one chosen print drew more than one picture");
     assert.ok(!oneOfThree.text.some((value) => value === "Print 1" || value === "Print 3"), "a print that was left out is still on the page");
     assert.ok(oneOfThree.text.includes("Print 2"), "the chosen print lost its label");
 
     // None chosen of three: the right column closes and the review re-flows
-    // exactly as the Prints switch being off — it does not stretch to 1856.
+    // exactly as the Prints switch being off — it does not stretch to 1376.
     const none = byKey["wide-print-none"];
-    assert.deepEqual(none.sections, ["the header", "Execution & Risk", "Executions", "Review"], "no print chosen still painted a prints column");
+    assert.deepEqual(none.sections, ["the header", "Execution & Risk", "Review", "Executions"], "no print chosen still painted a prints column");
     assert.equal(none.images.length, 0, "no print chosen still drew an image");
-    assert.equal(none.cards.length, 1, "no print chosen left a surface behind");
-    assert.equal(none.cards[0].width, byKey["wide-no-prints"].cards[0].width, "no print chosen does not re-flow like prints off");
-    closeTo(none.cards[0].x, byKey["wide-no-prints"].cards[0].x, 0.01, "no print chosen is not centred like prints off");
-    assert.equal(none.height, byKey["wide-no-prints"].height, "no print chosen is not the same page as prints off");
+    assert.equal(none.cards.length, 2, "no print chosen left a surface behind");
+    assert.equal(cardOf(none, "Review workspace").width, cardOf(noPrints, "Review workspace").width, "no print chosen does not re-flow like prints off");
+    closeTo(cardOf(none, "Review workspace").x, cardOf(noPrints, "Review workspace").x, 0.01, "no print chosen is not centred like prints off");
+    assert.equal(none.height, noPrints.height, "no print chosen is not the same page as prints off");
 
     // Two chosen, the second of them the lead: the ultra-wide chart leads the
     // column, and both prints stay above the floor whichever one is main.
@@ -251,7 +260,7 @@ test("real Chromium wide review page: states, switches, growth and the live box"
 
     // ---- A print whose file is missing ----
     const missingThumb = byKey["wide-print-missing-thumb"];
-    assert.deepEqual(missingThumb.sections, ["the header", "Execution & Risk", "Executions", "Review", "the prints"], "a missing print dropped its section");
+    assert.deepEqual(missingThumb.sections, LIVE_ORDER, "a missing print dropped its section");
     assert.equal(missingThumb.images.length, 2, "the readable prints were not drawn");
     const thumbNotice = missingThumb.placedText.find((entry) => entry.text === "Print 2");
     assert.ok(thumbNotice, "the missing print has no stage on the page");
@@ -280,65 +289,74 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     };
     const rows = (picture) => new Set(picture.printStages.map((stage) => Math.round(stage.y))).size;
     const printColumn = byKey["wide-three-dark"].cards.find((card) => card.label === "Visual analysis");
+    // The prints area inside the panel: its own 1 px border and 16 px padding.
+    const printInner = printColumn.width - 2 - 32;
 
-    // One print is the live stage, exactly: a 16:9 500 px frame at this width.
+    // One print is the live stage, exactly: a 16:9 frame at this column.
     const oneWide = byKey["wide-print-one-wide"];
     assert.equal(oneWide.printStages.length, 1, "one print is one stage");
-    closeTo(oneWide.printStages[0].height, 500, 0.01, "one print's stage height");
-    closeTo(oneWide.printStages[0].imageHeight, 500, 0.01, "one print's chart height");
-    closeTo(oneWide.printStages[0].imageWidth, 500 * 1440 / 810, 0.01, "one print's chart width");
+    closeTo(oneWide.printStages[0].height, printInner * 9 / 16, 0.01, "one print's stage height");
+    closeTo(oneWide.printStages[0].imageHeight, printInner * 9 / 16, 0.01, "one print's chart height");
+    closeTo(oneWide.printStages[0].imageWidth, printInner, 0.01, "one print's chart width");
     stageFloor(oneWide);
 
-    // Two of a wide shape split the column, both readable, one row.
+    // Two of a wide shape: at the page's own width half the column is 398 px,
+    // under the 427 floor, so the rule stacks them at the column's full width.
+    // Each is 807 × 454 — bigger than the 547 × 308 two abreast used to give.
     const twoWide = byKey["wide-print-two-wide"];
     stageFloor(twoWide);
     assert.equal(twoWide.printStages.length, 2, "two prints are two stages");
-    assert.equal(rows(twoWide), 1, "two wide prints did not share a row");
-    const halfColumn = (printColumn.width - 2 - 32 - 10) / 2;
-    for (const stage of twoWide.printStages) closeTo(stage.width, halfColumn, 0.01, "two prints split the column");
-    assert.ok(twoWide.printStages[0].imageWidth > 500, "half the column is narrower than the old stage");
+    assert.equal(rows(twoWide), 2, "two wide prints did not stack above the floor");
+    for (const stage of twoWide.printStages) closeTo(stage.width, printInner, 0.01, "a stacked print takes the column");
+    assert.ok(twoWide.printStages[0].imageWidth > 500, "a stacked print is narrower than the old stage");
 
-    // Two portrait prints: the same split, and the page is taller rather than
-    // either chart being shrunk to fit the short page the wide pair makes.
+    // Two portrait prints: the same rule, taller charts, a taller page.
     const twoPortrait = byKey["wide-print-two-portrait"];
     stageFloor(twoPortrait);
     assert.equal(twoPortrait.printStages.length, 2, "two prints are two stages");
-    assert.equal(rows(twoPortrait), 1, "two portrait prints did not share a row");
+    assert.equal(rows(twoPortrait), 2, "two portrait prints did not stack");
     assert.ok(twoPortrait.printStages[0].imageHeight > 2 * twoWide.printStages[0].imageHeight, "a portrait print is not taller than a wide one at the same width");
     assert.ok(twoPortrait.height > twoWide.height, "the portrait pair did not make a taller page");
 
-    // Four and six: a grid whose cells keep the floor, and the page grows by a
-    // row each time instead of the prints getting smaller.
+    // Four and six: one row per print, and the page grows by a row each time
+    // instead of any print going under the floor.
     const four = byKey["wide-print-four"];
     stageFloor(four);
     assert.equal(four.printStages.length, 4);
-    assert.equal(rows(four), 2, "four prints are a 2 × 2 grid");
+    assert.equal(rows(four), 4, "four prints are four rows at this width");
     const six = byKey["wide-print-six"];
     stageFloor(six);
     assert.equal(six.printStages.length, 6);
-    assert.equal(rows(six), 3, "six prints are three rows");
+    assert.equal(rows(six), 6, "six prints are six rows");
     assert.ok(six.height > four.height, `six prints did not grow the page (${six.height} vs ${four.height})`);
 
-    // Four 8:3 strips cannot sit two to a row above the floor: each takes the
-    // whole column and the page is four rows tall rather than four strips.
+    // Four 8:3 strips: each takes the whole column and the page is four rows
+    // tall rather than four strips.
     const fourUltra = byKey["wide-print-four-ultra"];
     stageFloor(fourUltra);
     assert.equal(fourUltra.printStages.length, 4);
     assert.equal(rows(fourUltra), 4, "the ultra-wide prints were not stacked one to a row");
     for (const stage of fourUltra.printStages) closeTo(stage.width, fourUltra.printStages[0].width, 0.01, "a stacked print does not take the column");
-    assert.ok(fourUltra.height > four.height * 1.5, `the page did not grow for the stacked prints (${fourUltra.height} vs ${four.height})`);
+    assert.ok(fourUltra.height < four.height, "four strips did not make a shorter page than four wide charts");
 
-    // Nothing in the left column moves because of what the prints do.
-    const leftBox = (picture) => picture.cards.find((card) => card.label === "Review workspace");
+    // The left column's frame is the row's height, on the page's axis: the two
+    // columns start and end together, and the executions card begins below both.
+    const leftBox = (picture) => cardOf(picture, "Review workspace");
     for (const key of ["wide-print-one-wide", "wide-print-two-wide", "wide-print-two-portrait", "wide-print-four", "wide-print-six", "wide-print-four-ultra"]) {
-      assert.deepEqual(leftBox(byKey[key]), leftBox(byKey["wide-three-dark"]), `${key}: the left column moved with the prints`);
+      const left = leftBox(byKey[key]);
+      const right = cardOf(byKey[key], "Visual analysis");
+      assert.equal(left.x, 32, `${key}: the left column left the page's axis`);
+      closeTo(left.width, live.columns[0], 0.6, `${key}: the left column changed width with the prints`);
+      assert.equal(left.y, right.y, `${key}: the two columns do not start on the same line`);
+      assert.equal(left.height, right.height, `${key}: the two columns do not end on the same line`);
+      assert.ok(cardOf(byKey[key], "Executions").y > left.y + left.height, `${key}: the executions card runs into the review`);
     }
 
     // ---- The fill ledger ----
     const oneFill = byKey["wide-one-fill"];
     const eightFills = byKey["wide-eight-fills"];
     for (const [key, picture] of [["wide-one-fill", oneFill], ["wide-eight-fills", eightFills]]) {
-      assert.deepEqual(picture.sections, ["the header", "Execution & Risk", "Executions", "Review"], `${key}: the fill list is not between the card and the review`);
+      assert.deepEqual(picture.sections, ["the header", "Execution & Risk", "Review", "Executions"], `${key}: the fill list is not its own card at the foot of the page`);
       assert.ok(picture.text.includes("SIDE"), `${key}: the fill list has no columns`);
     }
     // One fill is one row, and it is the trade's own fill, not a header alone.
@@ -362,21 +380,93 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     // ---- Output scale ----
     const oneX = byKey["wide-scale-one"];
     assert.equal(oneX.canvasWidth, 1920, "1x output is not 1920 wide");
-    assert.equal(oneX.canvasHeight, oneX.height, "1x output is not 1 pixel per CSS pixel");
-    assert.equal(byKey["wide-three-dark"].canvasHeight, byKey["wide-three-dark"].height * 2, "2x output is not twice the CSS height");
+    assert.equal(oneX.canvasHeight, Math.ceil(oneX.height * 4 / 3), "1x output is not the frame at 4/3");
+    assert.equal(byKey["wide-three-dark"].canvasHeight, Math.ceil(byKey["wide-three-dark"].height * 4 / 3 * 2), "2x output is not twice the 1x height");
 
     // ---- 400 words in What happened: the page grows, nothing is clipped ----
     const long = byKey["wide-long-review"];
+    const short = byKey["wide-one-fill"];
     const longLeft = long.cards.find((card) => card.label === "Review workspace");
-    const baseLeft = byKey["wide-three-dark"].cards.find((card) => card.label === "Review workspace");
-    assert.ok(longLeft.height >= baseLeft.height + 300, `the long review did not grow its column (${longLeft.height} vs ${baseLeft.height})`);
+    const shortLeft = short.cards.find((card) => card.label === "Review workspace");
+    assert.ok(longLeft.height >= shortLeft.height + 300, `the long review did not grow its column (${longLeft.height} vs ${shortLeft.height})`);
     assert.ok(long.height >= longLeft.y + longLeft.height, `the page cut the review column short (${long.height} < ${longLeft.y + longLeft.height})`);
+    assert.ok(long.height > short.height + 300, `the long review did not make a longer page (${long.height} vs ${short.height})`);
     assert.ok(textOf(long).includes("FINAL_WORD_OF_THE_LONG_REVIEW."), "the long review's last word is missing");
     assert.ok(!long.text.some((value) => value.endsWith("\u2026")), "the long review was shortened with an ellipsis");
 
-    // ---- The picture's box and type against the live page at 1920 ----
-    closeTo(live.bodyWidth, 1856, 0.6, "live content width");
+    // ---- The page's proportions against the live view for the same trade ----
+    //
+    // Both are mounted at the export's own width from the same trade and the
+    // same two prints. The live columns row carries the pane's own floor
+    // (`calc(100vh - 260px)`), which a picture has no window for, so the page is
+    // measured with that floor and without it; the picture must be the live
+    // page's own shape, not the 1.84 strip the 1920 frame used to make.
+    const page = byKey["wide-sample-two-prints"];
+    assert.ok(page, "the sample trade was not painted");
+    assert.equal(page.sections.length, 5, "the sample page is not the live page's five sections");
+    assert.deepEqual(page.sections, LIVE_ORDER, "the sample page is not in the live page's order");
+    const liveRatio = live.natural.width / live.natural.height;
+    const pageRatio = page.width / page.height;
+    assert.ok(
+      Math.abs(pageRatio - liveRatio) / liveRatio < 0.15,
+      `the page is not the live page's shape: ${pageRatio.toFixed(3)} against the live ${liveRatio.toFixed(3)}`,
+    );
+    assert.ok(pageRatio < 1.5, `the page is still a strip (${pageRatio.toFixed(2)} : 1)`);
+    assert.ok(page.height > page.width * 0.5, `the page is shorter than a page (${page.width}×${page.height})`);
+    // The executions card is the live page's: its own frame, the page's own
+    // axis, the full content width, under both columns with the live 16 px of
+    // air above it.
+    const fillsCard = cardOf(page, "Executions");
+    const rowBottom = Math.max(...["Review workspace", "Visual analysis"].map((label) => cardOf(page, label).y + cardOf(page, label).height));
+    assert.ok(fillsCard, "the executions are not their own card");
+    assert.equal(fillsCard.x, live.executions.x, "the executions card is not on the live page's axis");
+    assert.equal(fillsCard.width, live.bodyWidth, "the executions card is not the live page's width");
+    assert.equal(fillsCard.y - rowBottom, live.sectionGap, "the air above the executions card is not the live page's");
+    assert.equal(fillsCard.y + fillsCard.height, page.height - 32, "the executions card is not the page's last section");
+    for (const column of ["Review workspace", "Visual analysis"]) {
+      assert.ok(cardOf(page, column).y + cardOf(page, column).height <= fillsCard.y, `the ${column} card runs under the executions card`);
+    }
+
+    // ---- The two coloured tag groups ----
+    //
+    // The live review paints its chosen values as chips: the accent for
+    // psychology, the red for execution mistakes. The picture paints the same
+    // groups in the same colours, and the text of every chip clears AA on the
+    // fill it sits on — a saved picture cannot be re-themed by the reader.
+    assert.equal(live.fonts.tagChip, page.type.small, "the live chip's type is not the size the picture paints");
+    assert.equal(live.chips.length, 5, "the live review's chips did not mount");
+    assert.equal(live.chips.filter((chip) => !chip.mistake).length, 4, "the live psychology group is not four chips");
+    assert.equal(live.chips.filter((chip) => chip.mistake).length, 1, "the live mistakes group is not one chip");
+    for (const theme of ["dark", "light"]) {
+      const group = chipStyles[theme];
+      assert.ok(group, `the ${theme} chip colours were not computed`);
+      const psychology = group.chips.find((chip) => chip.kind === "psychology");
+      const mistake = group.chips.find((chip) => chip.kind === "mistake");
+      for (const chip of group.chips) {
+        assert.ok(chip.contrast >= 4.5, `${theme} ${chip.kind} chip text is ${chip.contrast}:1, under AA`);
+      }
+      // The psychology chip is the accent's own hue and the mistake chip the
+      // red's: the app's colour language, carried into the picture.
+      const accent = channels(group.accent);
+      const bad = channels(group.bad);
+      const near = (rgb, tone) => {
+        const mix = channels(rgb);
+        return mix.reduce((gap, value, index) => gap + Math.abs(value - tone[index]), 0) < 220;
+      };
+      assert.ok(near(psychology.text, accent) || near(psychology.border, accent), `the ${theme} psychology chip is not the accent's colour`);
+      assert.ok(near(mistake.text, bad) || near(mistake.border, bad), `the ${theme} mistake chip is not the red's colour`);
+      assert.notEqual(psychology.text, mistake.text, `the ${theme} groups share one colour`);
+    }
+    const tagChips = page.placedText.filter((entry) => entry.text === "Focused" || entry.text === "Entered early");
+    assert.equal(tagChips.length, 2, "the review's tag values are not on the page");
+    for (const chip of tagChips) assert.equal(chip.size, page.type.small, `${chip.text} is not drawn at the chip type size`);
+
+    // ---- The picture's box and type against the live page at 1440 ----
+    closeTo(live.bodyWidth, 1376, 0.6, "live content width");
     assert.deepEqual(frame.padding, { top: 28, right: 32, bottom: 32, left: 32 });
+    assert.equal(frame.width, 1440, "the frame is not the live pane's width");
+    assert.equal(frame.scale, 4 / 3, "the picture is not painted at 4/3");
+    assert.equal(frame.pixels, 1920, "1x is not 1920 export px wide");
     const exec = byKey["wide-three-dark"].cards.find((card) => card.label === "Review workspace");
     const prints = byKey["wide-three-dark"].cards.find((card) => card.label === "Visual analysis");
     assert.ok(exec && prints, "the two columns were not reported");
@@ -385,6 +475,8 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     closeTo(live.columnGap, layout.columnGap, 0.01, "live column gap");
     closeTo(live.leftGap, layout.leftGap, 0.01, "live left stack gap");
     closeTo(live.rightGap, layout.rightGap, 0.01, "live right stack gap");
+    assert.equal(layout.rowMin, 640, "the columns row's floor is not the live pane minus its chrome");
+    assert.equal(layout.sectionGap, live.sectionGap, "the executions card's own gap");
 
     assert.deepEqual(live.hero.padding, [10, 14, 10, 14], "live hero padding");
     assert.equal(layout.hero.paddingX, 14);

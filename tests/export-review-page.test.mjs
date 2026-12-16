@@ -67,34 +67,42 @@ const options = (overrides = {}) => ({
 const content = (tradeOverrides = {}, optionOverrides = {}) =>
   page.exportPageContent({ ...TRADE, ...tradeOverrides }, "America/New_York", options(optionOverrides));
 
-test("the landscape frame is 1920 wide and its content is the live content at 1920", () => {
-  assert.equal(page.REVIEW_PAGE_WIDTH, 1920);
+test("the frame is the live page at 1440, painted at 4/3", () => {
+  // The layout frame is Trade Detail's own pane at 1440 CSS px — the width a
+  // laptop window gives it — so every box in the picture is the app's.
+  assert.equal(page.REVIEW_PAGE_WIDTH, 1440);
+  assert.equal(page.REVIEW_PAGE_PIXELS, 1920);
+  assert.equal(page.PAGE_SCALE, 4 / 3);
   // 32 px a side is the host view's 12 px plus the app main's 20 px, so the
-  // picture's content box is the width Trade Detail has in a 1920 px pane.
+  // picture's content box is the width Trade Detail has in a 1440 px pane.
   assert.deepEqual(page.REVIEW_PAGE_PADDING, { top: 28, right: 32, bottom: 32, left: 32 });
-  assert.equal(1920 - page.REVIEW_PAGE_PADDING.left - page.REVIEW_PAGE_PADDING.right, 1856);
+  assert.equal(1440 - page.REVIEW_PAGE_PADDING.left - page.REVIEW_PAGE_PADDING.right, 1376);
   assert.equal(page.REVIEW_PAGE_LAYOUT.columnGap, 12);
   assert.equal(page.REVIEW_PAGE_LAYOUT.leftColumn.ratio, 0.38);
   assert.equal(page.REVIEW_PAGE_LAYOUT.leftColumn.min, 520);
+  // The columns row's own floor is the live pane minus the app's chrome, and
+  // the executions card's gap is the live card's margin.
+  assert.equal(page.REVIEW_PAGE_LAYOUT.rowMin, 640);
+  assert.equal(page.REVIEW_PAGE_LAYOUT.sectionGap, 16);
 });
 
 test("the two columns are the live grid's split, and a missing side re-flows", () => {
-  const both = page.columnWidths(1856, true, true);
-  assert.equal(both.left, 1856 * 0.38);
-  assert.equal(both.right, 1856 - 12 - both.left);
+  const both = page.columnWidths(1376, true, true);
+  assert.equal(both.left, 1376 * 0.38);
+  assert.equal(both.right, 1376 - 12 - both.left);
   assert.equal(both.gap, 12);
   assert.equal(both.offset, 0);
 
   // Prints off: the review keeps its readable rail width and centres under the
-  // hero — a deliberate reading column, not a hole and not a 1856 px paragraph.
-  const alone = page.columnWidths(1856, true, false);
-  assert.equal(alone.left, 1856 * 0.38);
-  assert.equal(alone.offset, (1856 - alone.left) / 2);
+  // hero — a deliberate reading column, not a hole and not a 1376 px paragraph.
+  const alone = page.columnWidths(1376, true, false);
+  assert.equal(alone.left, 1376 * 0.38);
+  assert.equal(alone.offset, (1376 - alone.left) / 2);
   assert.equal(alone.right, 0);
   // Execution and review off: the prints take the whole width.
-  assert.deepEqual(page.columnWidths(1856, false, true), { left: 0, right: 1856, gap: 0, offset: 0 });
+  assert.deepEqual(page.columnWidths(1376, false, true), { left: 0, right: 1376, gap: 0, offset: 0 });
   // Everything off: the hero stands alone.
-  assert.deepEqual(page.columnWidths(1856, false, false), { left: 0, right: 0, gap: 0, offset: 0 });
+  assert.deepEqual(page.columnWidths(1376, false, false), { left: 0, right: 0, gap: 0, offset: 0 });
 
   // The 520 px floor is the live CSS minmax() floor.
   assert.equal(page.columnWidths(1000, true, true).left, 520);
@@ -233,9 +241,21 @@ test("the review is the trader's words, in the order the page prints them", () =
   assert.deepEqual(out.review.prompts.map((prompt) => prompt.label), ["What happened", "What would you repeat or change?"]);
   assert.equal(out.review.prompts[0].markdown, "Held the range and reclaimed the high.");
 
+  // The same values as the chips the live review paints: one per tag, in the
+  // group it belongs to, so the picture can colour them instead of printing a
+  // run of text.
+  assert.deepEqual(out.review.psychologyChips, [
+    { text: "Focused", kind: "psychology" },
+    { text: "Patient", kind: "psychology" },
+  ]);
+  assert.deepEqual(out.review.mistakeChips, [{ text: "Entered early", kind: "mistake" }]);
+
   const none = content({ psychology_tags: [], mistake_tags: [], psychologyAcknowledged: true, mistakesAcknowledged: true });
   assert.equal(none.review.psychology, "No psychology state");
   assert.equal(none.review.mistakes, "No execution issue");
+  // A declared "nothing to record" is its own quiet chip, not a blank group.
+  assert.deepEqual(none.review.psychologyChips, [{ text: "No psychology state", kind: "none" }]);
+  assert.deepEqual(none.review.mistakeChips, [{ text: "No execution issue", kind: "none" }]);
 
   const silent = content({
     psychology_tags: [], mistake_tags: [], rating: 0,
@@ -243,6 +263,34 @@ test("the review is the trader's words, in the order the page prints them", () =
   });
   assert.equal(silent.review, null, "a review with nothing in it must not be given a card");
 });
+
+test("the two chip groups wear the app's own colours and clear AA in both themes", () => {
+  for (const theme of ["dark", "light"]) {
+    const tokens = page.readExportTokens(theme);
+    const psychology = page.chipStyle(tokens, "psychology");
+    const mistake = page.chipStyle(tokens, "mistake");
+    const none = page.chipStyle(tokens, "none");
+    // The app's language: accent for a psychology state, red for an execution
+    // mistake, the quiet ink for a declared "nothing to record".
+    assert.deepEqual(psychology.border, mix(tokens.palette.surface, tokens.palette.accent, 0.55));
+    assert.deepEqual(mistake.border, mix(tokens.palette.surface, tokens.palette.bad, 0.55));
+    for (const [label, style] of [["psychology", psychology], ["mistake", mistake], ["none", none]]) {
+      const ratio = page.contrastRatio(style.text, style.fill);
+      assert.ok(ratio >= 4.5, `the ${theme} ${label} chip reads at ${ratio.toFixed(2)}:1, under AA`);
+    }
+    // The two groups are told apart by colour, not only by their label.
+    assert.notDeepEqual(psychology.text, mistake.text, `the ${theme} groups share one ink`);
+  }
+});
+
+/** `weight` of `toward` mixed into `from`: the painter's own mix, for the test. */
+function mix(from, toward, weight) {
+  return {
+    r: Math.round(from.r + (toward.r - from.r) * weight),
+    g: Math.round(from.g + (toward.g - from.g) * weight),
+    b: Math.round(from.b + (toward.b - from.b) * weight),
+  };
+}
 
 test("header badges are direction, setup and the review state", () => {
   const out = content();
@@ -268,9 +316,9 @@ test("the header says when, in the app's own date format", () => {
 
 /* ------------------------------------------------------------ the print floor */
 
-// The right column at 1920: 1856 of content, the live 38 % rail, a 12 px gap,
+// The right column at 1440: 1376 of content, the live 38 % rail, a 12 px gap,
 // and the panel's own 1 px border and 16 px padding either side.
-const RIGHT_COLUMN = 1856 - 12 - 1856 * 0.38;
+const RIGHT_COLUMN = 1376 - 12 - 1376 * 0.38;
 const PRINTS_INNER = RIGHT_COLUMN - 2 - 32;
 const WIDE_SHAPE = 1440 / 810;
 const PORTRAIT_SHAPE = 640 / 1000;
@@ -296,7 +344,10 @@ test("the floor is the live stage's own smallest frame, 427 × 240", () => {
   // itself shows is the size the export used to give a thumbnail, not a chart.
   assert.deepEqual(page.PRINT_FLOOR, { width: 427, height: 240 });
   near(page.PRINT_FLOOR.width, page.PRINT_FLOOR.height * 16 / 9, 1, "the floor's width is the stage's 16:9 width");
-  assert.equal(page.printStageHeight(PRINTS_INNER), 500, "the stage's max-height at 1920");
+  // One print is the stage's own arithmetic: 16:9 at the column's width, never
+  // under 240 and never over 500.
+  near(page.printStageHeight(PRINTS_INNER), PRINTS_INNER * 9 / 16, 0.01, "the stage is 16:9 at the page's column");
+  assert.equal(page.printStageHeight(1200), 500, "the stage's max-height in a wide column");
   assert.equal(page.printStageHeight(400), 240, "the stage's min-height in a narrow column");
 });
 
@@ -308,93 +359,98 @@ test("one print is the full column, exactly as the live stage is", () => {
   assert.equal(cell.x, 0);
   assert.equal(cell.y, 0);
   assert.equal(cell.width, PRINTS_INNER);
-  assert.equal(cell.height, 500);
-  assert.equal(cell.imageHeight, 500);
-  near(cell.imageWidth, 500 * WIDE_SHAPE, 0.01, "the one print keeps its own shape inside the stage");
-  assert.equal(one.height, 500);
+  near(cell.height, PRINTS_INNER * 9 / 16, 0.01, "the stage is 16:9 at the column's width");
+  near(cell.imageWidth, PRINTS_INNER, 0.01, "the one print fills the stage's width");
+  near(cell.imageHeight, cell.height, 0.01, "the one print keeps its own shape inside the stage");
   assert.ok(one.fits);
 });
 
-test("two prints of a wide shape take half the column each, both readable", () => {
-  const two = grid([WIDE_SHAPE, WIDE_SHAPE]);
-  assert.equal(two.columns, 2);
-  assert.equal(two.cells.length, 2);
-  const cellW = (PRINTS_INNER - PRINT_GAP) / 2;
-  for (const cell of two.cells) {
+test("two prints that fit side by side share a row; at the page's width they do not", () => {
+  // The rule is unchanged: as many prints side by side as still leave each at
+  // the readable floor. In a column wide enough for two that is half each...
+  const roomy = grid([WIDE_SHAPE, WIDE_SHAPE], 1000);
+  assert.equal(roomy.columns, 2);
+  const cellW = (1000 - PRINT_GAP) / 2;
+  for (const cell of roomy.cells) {
     near(cell.width, cellW, 0.01, "half the column");
     near(cell.height, cellW / WIDE_SHAPE, 0.01, "the frame keeps 16:9");
     assert.equal(cell.y, 0, "the two prints share one row");
   }
-  assert.ok(two.cells[1].x > two.cells[0].x, "the second print is beside the first");
-  assertAtFloor(two.cells, "two wide");
-  assert.ok(two.fits);
-  // Half the column is still four times the old thumbnail's 110 px tile.
-  assert.ok(cellW > 4 * 110);
+  assert.ok(roomy.cells[1].x > roomy.cells[0].x, "the second print is beside the first");
+  assertAtFloor(roomy.cells, "two wide, roomy");
+  assert.ok(roomy.fits);
+
+  // ...and at the page's own column it is not: half is 398 px, under the 427
+  // floor, so the pair stacks at the column's full width instead of being
+  // drawn too small to read.
+  const pageColumn = grid([WIDE_SHAPE, WIDE_SHAPE]);
+  assert.equal(pageColumn.columns, 1);
+  assert.equal(pageColumn.cells.length, 2);
+  assert.ok((PRINTS_INNER - PRINT_GAP) / 2 < page.PRINT_FLOOR.width, "half the column is above the floor — the fixture no longer tests the rule");
+  for (const cell of pageColumn.cells) assert.equal(cell.width, PRINTS_INNER);
+  assert.ok(pageColumn.cells[1].y > pageColumn.cells[0].y, "the second print sits under the first");
+  assertAtFloor(pageColumn.cells, "two stacked");
+  assert.ok(pageColumn.fits);
 });
 
-test("two prints that cannot share a row are stacked, each at the column's width", () => {
-  // An 8:3 chart at half the column would be 205 px tall — under the floor — so
+test("a chart that cannot reach the floor beside another gets its own row", () => {
+  // An 8:3 chart at half the column is 151 px tall — far under the floor — so
   // the pair stacks instead of one of them becoming a strip nobody can read.
-  const two = grid([ULTRA_SHAPE, WIDE_SHAPE]);
+  const two = grid([ULTRA_SHAPE, WIDE_SHAPE], 1000);
   assert.equal(two.columns, 1);
   assert.equal(two.cells.length, 2);
   const [ultra, wide] = two.cells;
-  assert.equal(ultra.width, PRINTS_INNER);
-  near(ultra.height, PRINTS_INNER / ULTRA_SHAPE, 0.01, "the ultra-wide fills the column");
+  assert.equal(ultra.width, 1000);
+  near(ultra.height, 1000 / ULTRA_SHAPE, 0.01, "the ultra-wide fills the column");
   assert.ok(wide.y > ultra.y, "the second print sits under the first");
-  assert.equal(wide.width, PRINTS_INNER);
-  assertAtFloor(two.cells, "two stacked");
+  assertAtFloor(two.cells, "two stacked, roomy");
   assert.ok(two.fits);
 });
 
-test("three prints are a grid whose every cell keeps the floor", () => {
+test("three prints are one per row at the page's column, every cell at the floor", () => {
   const three = grid([WIDE_SHAPE, PORTRAIT_SHAPE, ULTRA_SHAPE]);
   assert.equal(three.cells.length, 3);
-  assert.equal(three.columns, 2);
-  const [wide, portrait, ultra] = three.cells;
-  assert.equal(wide.y, portrait.y, "the first two share a row");
+  assert.equal(three.columns, 1);
+  assert.equal(new Set(three.cells.map((cell) => cell.y)).size, 3, "three prints are three rows");
   // Every stage hugs its own chart, as the live stage does once it takes the
-  // image's aspect ratio; the row is as tall as the tallest chart in it.
-  near(portrait.height, portrait.width / PORTRAIT_SHAPE, 0.01, "the portrait stage hugs its chart");
-  near(wide.height, wide.width / WIDE_SHAPE, 0.01, "the wide stage hugs its chart");
-  assert.equal(wide.imageHeight, wide.height, "the wide chart fills its own stage");
-  assert.ok(three.height >= portrait.height, "the column is shorter than its tallest stage");
-  assert.ok(ultra.y > wide.y, "the third print gets a row of its own");
-  assert.equal(ultra.width, PRINTS_INNER);
+  // image's aspect ratio.
+  const shapes = [WIDE_SHAPE, PORTRAIT_SHAPE, ULTRA_SHAPE];
+  for (const [index, cell] of three.cells.entries()) {
+    assert.equal(cell.width, PRINTS_INNER);
+    near(cell.height, cell.width / shapes[index], 0.01, "the stage hugs its chart");
+  }
   assertAtFloor(three.cells, "three");
   assert.ok(three.fits);
 });
 
-test("four prints keep the floor as a 2 × 2 grid, and the column grows rather than shrinks", () => {
+test("four and six prints grow the page by a row rather than shrinking a chart", () => {
   const four = grid(Array(4).fill(WIDE_SHAPE));
-  assert.equal(four.columns, 2);
-  assert.equal(new Set(four.cells.map((cell) => cell.y)).size, 2, "four prints are two rows");
+  assert.equal(four.columns, 1);
+  assert.equal(new Set(four.cells.map((cell) => cell.y)).size, 4, "four prints are four rows");
   assertAtFloor(four.cells, "four wide");
-  const rowH = four.cells[0].height;
-  near(four.height, rowH * 2 + PRINT_GAP, 0.01, "the grid is two rows and their gap");
 
   const six = grid(Array(6).fill(WIDE_SHAPE));
-  assert.equal(new Set(six.cells.map((cell) => cell.y)).size, 3, "six prints are three rows");
+  assert.equal(new Set(six.cells.map((cell) => cell.y)).size, 6, "six prints are six rows");
   assert.ok(six.height > four.height, "a print was squeezed instead of the column growing");
   assertAtFloor(six.cells, "six wide");
 });
 
-test("a shape that cannot reach the floor beside another gets its own row, and the page grows", () => {
-  // Four 8:3 charts: two-up would be 205 px tall each, so all four go full width
-  // and the column is four rows tall. Nothing is drawn under the floor.
+test("eight-to-three strips are one per row, and a shorter chart makes a shorter row", () => {
   const ultra = grid(Array(4).fill(ULTRA_SHAPE));
   assert.equal(ultra.columns, 1);
   assert.equal(new Set(ultra.cells.map((cell) => cell.y)).size, 4);
   assertAtFloor(ultra.cells, "four ultra-wide");
   const wide = grid(Array(4).fill(WIDE_SHAPE));
-  assert.ok(ultra.height > wide.height * 2, "the column did not grow for the wider shapes");
+  assert.ok(ultra.height < wide.height, "the strips did not make the shorter column");
 });
 
 test("prints alone take the page width, so more of them fit in a row", () => {
-  const alone = grid(Array(4).fill(WIDE_SHAPE), 1856 - 2 - 32);
-  assert.equal(alone.columns, 4);
+  const alone = grid(Array(4).fill(WIDE_SHAPE), 1376 - 2 - 32);
+  // Three across at 1342 px leaves each 440, above the floor; the fourth takes
+  // the second row rather than all four going five hundred px under it.
+  assert.equal(alone.columns, 3);
   assertAtFloor(alone.cells, "four alone");
-  assert.equal(new Set(alone.cells.map((cell) => cell.y)).size, 1);
+  assert.equal(new Set(alone.cells.map((cell) => cell.y)).size, 2);
 });
 
 test("a trade with no result says so with the product's dash, never a zero", () => {
