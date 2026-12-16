@@ -133,8 +133,15 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
     const setUnreadable = opened.setUnreadable;
 
     const canvas = (): HTMLCanvasElement => panel.querySelector<HTMLCanvasElement>(".tj-export-wide-preview canvas")!;
-    const includeRows = (): HTMLElement[] => [...panel.querySelectorAll<HTMLElement>(".tj-export-option[role=checkbox]")];
-    const rowByLabel = (label: string): HTMLElement | undefined => includeRows().find((row) => row.getAttribute("aria-label") === label);
+    // One tick for the whole dialog: the include rows, the print rows and the
+    // money row are all the app's native checkbox. The tests read the control
+    // itself, not a drawn stand-in.
+    const includeRows = (root: HTMLElement = panel): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(".tj-export-option")];
+    const tickOf = (root: HTMLElement | null | undefined): HTMLInputElement | null =>
+      root ? root.querySelector<HTMLInputElement>("input.tj-export-check") : null;
+    const rowIn = (root: HTMLElement, label: string): HTMLElement | undefined =>
+      includeRows(root).find((row) => tickOf(row)?.getAttribute("aria-label") === label);
+    const rowByLabel = (label: string): HTMLElement | undefined => rowIn(panel, label);
     const scaleButton = (text: string): HTMLElement | undefined =>
       [...panel.querySelectorAll<HTMLElement>('[aria-label="Export scale"] button')].find((entry) => textOf(entry) === text);
     const height = (): number => canvas().height;
@@ -146,20 +153,20 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
       checked: string | null;
       main: { pressed: string | null; disabled: boolean } | null;
     }> => printRows(root).map((row) => {
-      const pick = field(row, "button.tj-export-print-pick");
+      const pick = tickOf(row);
       const main = field(row, "button.tj-export-main") as HTMLButtonElement | null;
       return {
         name: textOf(field(row, ".tj-export-option-label")),
         captured: textOf(field(row, ".tj-export-option-desc")),
         thumb: Boolean(field(row, ".tj-export-print-thumb")),
-        checked: pick?.getAttribute("aria-checked") ?? null,
+        checked: pick ? String(pick.checked) : null,
         main: main ? { pressed: main.getAttribute("aria-pressed"), disabled: main.disabled } : null,
       };
     });
     const printRow = (name: string): HTMLElement | undefined =>
       printRows().find((candidate) => textOf(field(candidate, ".tj-export-option-label")) === name);
     const pickPrint = (name: string): void => {
-      (field(printRow(name), "button.tj-export-print-pick") as HTMLButtonElement | null)?.click();
+      tickOf(printRow(name))?.click();
     };
     const mainPrint = (name: string): void => {
       (field(printRow(name), "button.tj-export-main") as HTMLButtonElement | null)?.click();
@@ -184,15 +191,15 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
         aria: entry.getAttribute("aria-label"),
       })),
       includes: includeRows().slice(0, 4).map((row) => ({
-        label: row.getAttribute("aria-label"),
-        checked: row.getAttribute("aria-checked"),
+        label: tickOf(row)?.getAttribute("aria-label"),
+        checked: String(tickOf(row)?.checked),
         desc: textOf(row.querySelector(".tj-export-option-desc") ?? null),
       })),
       printHelp: textOf(field(panel, ".tj-export-print-help")),
       prints: printState(),
       money: {
-        checked: rowByLabel("Include money in the picture")?.getAttribute("aria-checked"),
-        disabled: rowByLabel("Include money in the picture")?.getAttribute("aria-disabled"),
+        checked: String(tickOf(rowByLabel("Include money in the picture"))?.checked),
+        disabled: String(tickOf(rowByLabel("Include money in the picture"))?.disabled),
         help: textOf(rowByLabel("Include money in the picture")?.querySelector(".tj-export-option-desc") ?? null),
       },
       scale: [...panel.querySelectorAll<HTMLElement>('[aria-label="Export scale"] button')].find((entry) => entry.getAttribute("aria-pressed") === "true")?.textContent,
@@ -288,7 +295,7 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
     // Everything off: the page must still be a page, not a hole.
     for (const label of ["Prints", "Written review", "Execution & Risk", "Executions"]) {
       const row = rowByLabel(label);
-      if (row?.getAttribute("aria-checked") === "true") row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      if (tickOf(row)?.checked) row?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     }
     await waitFor(() => previewSections(panel).endsWith("the header."), "the hero-only preview");
     await sleep(250);
@@ -297,7 +304,7 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
     // Restore the four switches.
     for (const label of ["Prints", "Written review", "Execution & Risk", "Executions"]) {
       const row = rowByLabel(label);
-      if (row?.getAttribute("aria-checked") === "false") row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      if (tickOf(row)?.checked === false) row?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     }
     await waitFor(() => previewSections(panel).includes("the prints"), "the restored preview");
     await sleep(200);
@@ -318,15 +325,15 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
     const beforeMoney = canvas().toDataURL();
     const moneyMark = frames.length;
     // A locked switch paints nothing, so only an operable one owes a new page.
-    const moneyLocked = moneyRow?.getAttribute("aria-disabled") === "true";
+    const moneyLocked = tickOf(moneyRow)?.disabled === true;
     moneyRow?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     if (moneyLocked) await sleep(200);
     else await waitFor(() => frames.length > moneyMark, "the money preview");
     await sleep(150);
     const money = {
       before: initial.money.checked,
-      after: moneyRow?.getAttribute("aria-checked"),
-      disabled: moneyRow?.getAttribute("aria-disabled"),
+      after: String(tickOf(moneyRow)?.checked),
+      disabled: String(tickOf(moneyRow)?.disabled),
       help: textOf(moneyRow?.querySelector(".tj-export-option-desc") ?? null),
       pictureChanged: canvas().toDataURL() !== beforeMoney,
     };
@@ -353,11 +360,11 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
       sections: previewSections(reopenedPanel),
       drawn: lastFrame(),
       height: reopenedPanel.querySelector<HTMLCanvasElement>(".tj-export-wide-preview canvas")!.height,
-      money: field(reopenedPanel, '.tj-export-option[aria-label="Include money in the picture"]')?.getAttribute("aria-checked"),
+      money: String(tickOf(rowIn(reopenedPanel, "Include money in the picture"))?.checked),
       scale: [...reopenedPanel.querySelectorAll<HTMLElement>('[aria-label="Export scale"] button')].find((entry) => entry.getAttribute("aria-pressed") === "true")?.textContent,
-      includes: [...reopenedPanel.querySelectorAll<HTMLElement>(".tj-export-option[role=checkbox]")].slice(0, 4).map((row) => ({
-        label: row.getAttribute("aria-label"),
-        checked: row.getAttribute("aria-checked"),
+      includes: includeRows(reopenedPanel).slice(0, 4).map((row) => ({
+        label: tickOf(row)?.getAttribute("aria-label"),
+        checked: String(tickOf(row)?.checked),
       })),
     };
     setUnreadable(null);

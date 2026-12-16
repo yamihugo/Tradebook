@@ -12699,24 +12699,37 @@ body.theme-light .tj-app .tj-pcal-cell.is-other:focus-visible { border-style: so
 .tj-tl-colside-lbl { font-size: var(--tj-fs-label); letter-spacing: 0.12em; text-transform: uppercase; color: var(--tj-fg-3); font-weight: var(--tj-w-medium); }
 
 /* ── Export Panel ── */
+/* One surface, one tick, one rhythm.
+   The dialog is a body-portalled Obsidian surface, not a `.tj-app` page, so it
+   carries its own copy of the app's scale: `--tj-sp-*` for the rhythm,
+   `.tj-td-panel-title`'s treatment for the section headings, and the host's own
+   checkbox — the one the Trade Log's filter rows and the review checklist use —
+   for every tick in the dialog. Sections are separated by space, never by a
+   frame drawn inside another frame. */
 .tj-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,0.6);
   z-index: 1000; display: flex; justify-content: center; align-items: center;
 }
 .tj-export-panel {
   color: var(--text-normal); background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border); border-radius: 16px; padding: 24px;
+  border: 1px solid var(--background-modifier-border); border-radius: 16px; padding: var(--tj-sp-5);
   width: min(94vw, 1380px); height: min(90vh, 900px); max-height: 90vh;
   overflow: hidden; display: flex; flex-direction: column;
 }
+/* A portalled surface has to bring its own Light ramp, the way the Import modal
+   does: `--tj-fg-3` from `:root` is a dark-theme grey and goes thin on white. */
+body.theme-light .tj-export-panel {
+  --tj-fg-1: var(--text-normal);
+  --tj-fg-2: var(--text-muted);
+  --tj-fg-3: color-mix(in srgb, var(--text-normal) 72%, var(--background-primary));
+  --tj-tone-mid: #805000;
+}
 .tj-export-header {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
-  padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--background-modifier-border); flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--tj-sp-3);
+  padding-bottom: var(--tj-sp-3); margin-bottom: var(--tj-sp-4); border-bottom: 1px solid var(--background-modifier-border); flex: 0 0 auto;
 }
 .tj-export-title { font-size: var(--tj-fs-head); font-weight: var(--tj-w-bold); margin: 0; }
-.tj-export-config { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 24px; margin-left: auto; }
-.tj-export-preset-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.tj-export-control-label { margin-right: 4px; font-size: var(--tj-fs-small); color: var(--text-muted); }
+.tj-export-preset-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tj-sp-1); }
 /* Match TradeBook's transparent segment/ghost controls, even under Obsidian's native button skin. */
 .tj-export-panel button { appearance: none; background: transparent !important; box-shadow: none !important; font-family: inherit; }
 button.tj-export-preset {
@@ -12725,77 +12738,78 @@ button.tj-export-preset {
 }
 button.tj-export-preset:hover { color: var(--text-normal) !important; border-bottom-color: var(--text-muted) !important; }
 button.tj-export-preset.is-active { color: var(--text-normal) !important; border-bottom-color: var(--text-normal) !important; }
-.tj-export-panel button:focus-visible, .tj-export-option:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
-.tj-export-body { display: flex; gap: 24px; align-items: stretch; min-height: 0; flex: 1 1 auto; }
-.tj-export-left { flex: 0 0 330px; min-width: 0; overflow-y: auto; padding-right: 4px; }
+.tj-export-panel button:focus-visible, .tj-export-panel input:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.tj-export-body { display: flex; gap: var(--tj-sp-5); align-items: stretch; min-height: 0; flex: 1 1 auto; }
+.tj-export-left { flex: 0 0 320px; min-width: 0; overflow-y: auto; padding-right: var(--tj-sp-1); }
 .tj-export-right { flex: 1 1 0%; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.tj-export-preview-label { color: var(--text-muted); font-size: var(--tj-fs-small); margin-bottom: 6px; }
+.tj-export-preview-label { color: var(--tj-fg-3); font-size: var(--tj-fs-small); margin-bottom: var(--tj-sp-2); }
 .tj-export-preview-wrap {
   border-radius: 10px; overflow: auto; border: 1px solid var(--background-modifier-border); background: var(--background-secondary);
   flex: 1 1 0%; min-height: 0; display: flex; align-items: center; justify-content: center;
 }
 .tj-export-preview-wrap canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; }
-.tj-export-print-section { margin: 0 0 14px; padding: 0 0 10px; border-bottom: 1px solid var(--background-modifier-border); }
-.tj-export-print-help { font-size: var(--tj-fs-small); color: var(--text-muted); margin: 4px 0 8px; }
-button.tj-export-print-row {
-  display: flex; align-items: center; gap: 9px; padding: 7px 8px !important; width: 100%; height: auto;
-  border: 0 !important; color: var(--text-normal) !important; text-align: left; border-radius: 6px; cursor: pointer;
-}
-button.tj-export-print-row:hover { color: var(--text-normal) !important; }
-button.tj-export-print-row:focus-visible { outline-offset: -2px; }
-.tj-export-radio { width: 16px; height: 16px; flex: 0 0 16px; border: 1.5px solid var(--background-modifier-border); border-radius: 50%; display: grid; place-items: center; }
-.tj-export-print-row.on .tj-export-radio { border-color: var(--interactive-accent); }
-.tj-export-print-row.on .tj-export-radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--interactive-accent); }
-.tj-export-print-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tj-fs-small); }
-/* The print list: one row per print, its capture time, and the Main control. */
-.tj-export-print-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--background-modifier-border); }
-.tj-export-print-row:last-child { border-bottom: none; }
-button.tj-export-print-pick {
-  display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; min-height: 44px;
-  padding: 6px 4px !important; border: 0 !important; border-radius: 6px; background: transparent !important;
-  box-shadow: none !important; text-align: left; color: var(--text-normal) !important; cursor: pointer;
-}
-button.tj-export-print-pick:hover:not(:disabled) { background: var(--background-modifier-hover) !important; }
-button.tj-export-print-pick:disabled { cursor: default; opacity: 0.55; }
-button.tj-export-print-pick.on .tj-export-checkbox { background: var(--interactive-accent, #6c5ce7); border-color: var(--interactive-accent, #6c5ce7); }
-button.tj-export-print-pick.on .tj-export-checkbox svg { opacity: 1; }
-.tj-export-print-pick .tj-export-option-text { flex: 1 1 auto; min-width: 0; }
-.tj-export-print-pick .tj-export-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tj-export-print-thumb {
-  width: 56px; height: 38px; flex: 0 0 auto; object-fit: cover; border-radius: 4px;
-  border: 1px solid var(--background-modifier-border); background: var(--background-primary);
-}
-.tj-export-print-thumb.is-empty { display: grid; place-items: center; color: var(--text-faint); border-style: dashed; }
-.tj-export-print-row.is-off .tj-export-print-thumb { opacity: 0.5; }
-.tj-export-print-row.is-off .tj-export-option-label { color: var(--text-muted); }
-button.tj-export-main {
-  flex: 0 0 auto; min-height: 24px; padding: 2px 10px !important; border-radius: 999px;
-  border: 1px solid var(--background-modifier-border) !important; background: transparent !important;
-  box-shadow: none !important; color: var(--text-muted) !important;
-  font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium); cursor: pointer;
-}
-button.tj-export-main:hover:not(:disabled) { color: var(--text-normal) !important; border-color: var(--text-muted) !important; }
-button.tj-export-main.is-lead { color: var(--interactive-accent) !important; border-color: var(--interactive-accent) !important; }
-button.tj-export-main:disabled { opacity: 0.4; cursor: not-allowed; }
-button.tj-export-print-pick:focus-visible, button.tj-export-main:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
-.tj-export-toggle-all { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.tj-export-toggle-label { font-size: var(--tj-fs-body); font-weight: var(--tj-w-medium); }
-button.tj-export-toggle-btn { border: 0 !important; padding: 4px 0 !important; color: var(--text-muted) !important; font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium); cursor: pointer; }
-button.tj-export-toggle-btn:hover { color: var(--text-normal) !important; text-decoration: underline; }
-.tj-export-section { margin-bottom: 14px; }
+
+/* Sections — the app's eyebrow heading and the 4px spacing scale. A section is
+   space, not a box: no rule between rows, no card around a card. */
+.tj-export-section, .tj-export-print-section { margin: 0 0 var(--tj-sp-5); }
 .tj-export-section:last-child { margin-bottom: 0; }
-.tj-export-section-title { font-size: var(--tj-fs-label); font-weight: var(--tj-w-medium); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 6px; }
-.tj-export-option { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--background-modifier-border); cursor: pointer; }
-.tj-export-option:last-child { border-bottom: none; }
-.tj-export-option:focus-visible { outline-offset: -2px; }
-.tj-export-checkbox { width: 18px; height: 18px; border-radius: 4px; border: 1.5px solid var(--background-modifier-border); background: transparent; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.tj-export-option.on .tj-export-checkbox { background: var(--interactive-accent, #6c5ce7); border-color: var(--interactive-accent, #6c5ce7); }
-.tj-export-checkbox svg { width: 12px; height: 12px; stroke: var(--text-on-accent, white); stroke-width: 2.5; fill: none; opacity: 0; }
-.tj-export-option.on .tj-export-checkbox svg { opacity: 1; }
-.tj-export-option-text { display: flex; flex-direction: column; }
+.tj-export-section-title {
+  font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium);
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--tj-fg-3);
+  margin: 0 0 var(--tj-sp-2);
+}
+.tj-export-print-help { font-size: var(--tj-fs-small); color: var(--tj-fg-3); margin: 0 0 var(--tj-sp-2); line-height: 1.5; }
+
+/* The one selection idiom: the host's checkbox, tinted with the accent — the
+   same control `.tj-tl-bulk-tag-option input` and `.tj-td-context-label input`
+   use. 16px, no drawn square, and no second kind of tick anywhere. */
+.tj-export-check {
+  width: 16px; height: 16px; margin: 1px 0 0; flex: 0 0 16px;
+  accent-color: var(--interactive-accent); cursor: pointer;
+}
+.tj-export-check:disabled { cursor: default; }
+.tj-export-option { display: flex; align-items: flex-start; gap: var(--tj-sp-2); padding: var(--tj-sp-2) 0; cursor: pointer; }
+.tj-export-option.is-locked { cursor: default; opacity: 0.7; }
+.tj-export-option-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .tj-export-option-label { font-size: var(--tj-fs-body); color: var(--text-normal); font-weight: var(--tj-w-medium); }
-.tj-export-option-desc { font-size: var(--tj-fs-small); color: var(--text-muted); margin-top: 1px; }
-.tj-export-btn-row { display: flex; gap: 8px; margin-top: 16px; }
+.tj-export-option-desc { font-size: var(--tj-fs-small); color: var(--tj-fg-3); line-height: 1.45; }
+
+/* Print rows — one fixed height, so three prints never move the list; the
+   thumbnail wears the app's own image frame (`.tj-print-group-film-thumb`: one
+   quiet border, 5px radius); title, number and capture time in the app's quiet
+   type. */
+.tj-export-print-row { display: flex; align-items: center; gap: var(--tj-sp-2); height: 54px; }
+.tj-export-print-thumb {
+  width: 64px; height: 42px; flex: 0 0 auto; object-fit: contain;
+  border: 1px solid var(--background-modifier-border); border-radius: 5px; background: var(--background-primary);
+}
+.tj-export-print-thumb.is-empty {
+  display: grid; place-items: center; color: var(--tj-fg-3);
+  border-style: dashed; font-size: var(--tj-fs-small);
+}
+.tj-export-print-text { flex: 1 1 auto; }
+.tj-export-print-text .tj-export-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tj-export-print-row.is-off .tj-export-print-thumb { opacity: 0.45; }
+.tj-export-print-row.is-off .tj-export-option-label { color: var(--tj-fg-2); font-weight: var(--tj-w-regular); }
+
+/* "Main" is a mark, not a second action: the review rating's loose star
+   (`.tj-td-star`) — no border, no fill, no pill. Hollow while the print only
+   sits on the page; filled, in the mid tone, for the print the picture sizes
+   largest. The tip says the rule, so the star is never guessed at. */
+button.tj-export-main {
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px;
+  flex: 0 0 auto; min-width: 62px; padding: 0 !important;
+  border: 0 !important; background: transparent !important; box-shadow: none !important;
+  color: var(--tj-fg-3) !important; font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium); cursor: pointer;
+}
+.tj-export-main-glyph { line-height: 1; font-size: var(--tj-fs-body); }
+button.tj-export-main:hover:not(:disabled) { color: var(--text-normal) !important; }
+button.tj-export-main:hover:not(:disabled) .tj-export-main-glyph { color: var(--tj-tone-mid); }
+button.tj-export-main.is-lead,
+button.tj-export-main.is-lead .tj-export-main-glyph { color: var(--tj-tone-mid) !important; }
+button.tj-export-main:disabled { opacity: 0.4; cursor: default; }
+
+.tj-export-btn-row { display: flex; gap: var(--tj-sp-2); margin-top: var(--tj-sp-3); }
 button.tj-export-btn {
   flex: 1; padding: 8px 10px !important; border-radius: 7px; border: 1px solid var(--background-modifier-border) !important;
   color: var(--text-normal) !important; font-size: var(--tj-fs-small); font-weight: var(--tj-w-medium); cursor: pointer;
@@ -12805,11 +12819,11 @@ button.tj-export-btn:hover { border-color: var(--text-muted) !important; }
 button.tj-export-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 button.tj-export-btn--accent { border-color: var(--interactive-accent) !important; color: var(--interactive-accent) !important; }
 .tj-export-btn svg { width: 14px; height: 14px; }
-.tj-export-hint { font-size: var(--tj-fs-small); color: var(--text-muted); margin-top: 8px; line-height: 1.5; }
+.tj-export-hint { font-size: var(--tj-fs-small); color: var(--tj-fg-3); margin: 0 0 var(--tj-sp-5); line-height: 1.5; }
 .tj-export-preview-wrap[data-theme="dark"] { background: #191919; border-color: #424242; }
 .tj-export-preview-wrap[data-theme="light"] { background: #ffffff; border-color: #d6d6d2; }
 .tj-export-preview-wrap[data-expanded="true"] { align-items: flex-start; }
-.tj-export-status { margin-top: 12px; font-size: var(--tj-fs-small); line-height: 1.5; color: var(--text-normal); }
+.tj-export-status { margin: var(--tj-sp-3) 0 0; font-size: var(--tj-fs-small); line-height: 1.5; color: var(--text-normal); }
 .tj-export-status:empty { display: none; }
 
 /* ---- The review-page export: a landscape page needs the room ---- */
@@ -12817,20 +12831,17 @@ button.tj-export-btn--accent { border-color: var(--interactive-accent) !importan
    wide; the preview keeps the whole frame at the pane's width and scrolls
    vertically, so a growing page is read rather than cropped into a thumbnail. */
 .tj-export-wide-panel { width: min(96vw, 1560px); }
-.tj-export-wide-panel .tj-export-left { flex-basis: 300px; }
-.tj-export-wide-preview {
-  align-items: flex-start; justify-content: flex-start; overflow-y: auto; padding: 12px;
-}
+.tj-export-wide-panel .tj-export-left { flex-basis: 340px; }
+.tj-export-wide-preview { align-items: flex-start; justify-content: flex-start; overflow-y: auto; padding: var(--tj-sp-3); }
 .tj-export-wide-preview canvas {
   width: 100%; height: auto; max-width: none; max-height: none; display: block;
   border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 /* Privacy mode owns the money switch: it stays readable, but it does not move. */
-.tj-export-option.is-locked { cursor: not-allowed; opacity: 0.6; }
+.tj-export-option.is-locked .tj-export-option-label { color: var(--tj-fg-2); }
 
 @media (max-width: 700px) {
   .tj-export-panel { overflow-x: auto; }
-  .tj-export-config { justify-content: flex-start; margin-left: 0; gap: 14px; }
   .tj-export-body { min-width: 640px; }
   .tj-export-left { flex-basis: 280px; }
 }

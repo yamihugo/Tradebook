@@ -3222,30 +3222,39 @@ export class TradeDetailView extends ItemView {
     includeSection.createDiv({ cls: "tj-export-section-title", text: "Include" });
 
     type IncludeKey = "includePrints" | "includeReview" | "includeExecution" | "includeExecutions";
+    /*
+     * One tick for the whole dialog: a real checkbox, painted by the host.
+     *
+     * The app has exactly one selection mark — the native checkbox the Trade
+     * Log's filter rows (`.tj-tl-bulk-tag-option input`) and the review's
+     * "Relevant context unavailable" line (`.tj-td-context-label input`) both
+     * use, tinted with `accent-color: var(--interactive-accent)`. The dialog
+     * used to draw its own filled square here and its own checkmark in the
+     * prints list, so one screen showed two kinds of tick. It does not any
+     * more: every row is this same input.
+     */
     const optionRow = (host: HTMLElement, key: IncludeKey, label: string, desc: string): void => {
-      const row = host.createDiv({
-        cls: "tj-export-option" + (choice[key] ? " on" : ""),
-        attr: { role: "checkbox", "aria-checked": String(choice[key]), tabindex: "0", "aria-label": label },
+      const row = host.createDiv({ cls: "tj-export-option" });
+      const input = row.createEl("input", {
+        cls: "tj-export-check",
+        attr: { type: "checkbox", "aria-label": label },
       });
-      const box = row.createDiv({ cls: "tj-export-checkbox" });
-      box.setAttribute("aria-hidden", "true");
+      input.checked = choice[key];
       const text = row.createDiv({ cls: "tj-export-option-text" });
       text.createDiv({ cls: "tj-export-option-label", text: label });
       text.createDiv({ cls: "tj-export-option-desc", text: desc });
-      const toggle = (): void => {
-        choice[key] = !choice[key];
-        row.toggleClass("on", choice[key]);
-        row.setAttribute("aria-checked", String(choice[key]));
+      const commit = (): void => {
+        choice[key] = input.checked;
         syncOptions();
         paintPrintRows();
         schedulePreview();
       };
-      row.addEventListener("click", toggle);
-      row.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        event.stopPropagation();
-        toggle();
+      // The input owns the tick and the keyboard; the row is only a bigger
+      // target, so a click on the label text forwards to the one control.
+      input.addEventListener("change", commit);
+      row.addEventListener("click", (event) => {
+        if (event.target === input) return;
+        input.click();
       });
     };
     optionRow(includeSection, "includePrints", "Prints", "The prints you pick below — each sized to the room it has, so two are both readable.");
@@ -3273,7 +3282,7 @@ export class TradeDetailView extends ItemView {
       index: number;
       file: string;
       row: HTMLElement;
-      pick: HTMLButtonElement;
+      pick: HTMLInputElement;
       main: HTMLButtonElement;
     }
     const printControls: PrintControl[] = [];
@@ -3297,8 +3306,7 @@ export class TradeDetailView extends ItemView {
       for (const control of printControls) {
         const on = included(control.file);
         const isLead = !!lead && lead.file === control.file;
-        control.pick.toggleClass("on", on);
-        control.pick.setAttribute("aria-checked", String(on));
+        control.pick.checked = on;
         // A print that is off the page cannot lead it, and with the
         // Prints switch off the whole list is inert — but the choices stay, so
         // turning prints back on restores exactly what the trader picked.
@@ -3308,6 +3316,7 @@ export class TradeDetailView extends ItemView {
         control.main.setAttribute("aria-disabled", String(!choice.includePrints || !on));
         control.main.toggleClass("is-lead", isLead);
         control.main.setAttribute("aria-pressed", String(isLead));
+        control.main.querySelector(".tj-export-main-glyph")?.setText(isLead ? "★" : "☆");
         control.row.toggleClass("is-off", !on);
       }
       printHelp.setText(
@@ -3319,27 +3328,26 @@ export class TradeDetailView extends ItemView {
               ? "No print is chosen, so the prints column closes and the review stands on its own."
               : kept.length === 1
                 ? "One print on the page. Tick another to add it."
-                : "Choose which prints go on the page; Main marks the one that leads.",
+                : "Choose which prints go on the page; the starred Main print is the one sized largest.",
       );
     };
 
     entries.forEach((entry, index) => {
       const file = entry.entry.file;
       const row = printSection.createDiv({ cls: "tj-export-print-row" });
-      const pick = row.createEl("button", {
-        cls: "tj-export-print-pick" + (included(file) ? " on" : ""),
-        attr: { type: "button", role: "checkbox", "aria-checked": String(included(file)), "aria-label": `Print ${index + 1}` },
+      const pick = row.createEl("input", {
+        cls: "tj-export-check",
+        attr: { type: "checkbox", "aria-label": `Print ${index + 1}` },
       });
-      const box = pick.createSpan({ cls: "tj-export-checkbox", attr: { "aria-hidden": "true" } });
-      setIcon(box, "check");
+      pick.checked = included(file);
       const source = this.resolveImage(file);
       if (source) {
-        pick.createEl("img", { cls: "tj-export-print-thumb", attr: { src: source, alt: "", loading: "lazy" } });
+        row.createEl("img", { cls: "tj-export-print-thumb", attr: { src: source, alt: "", loading: "lazy" } });
       } else {
-        const missing = pick.createSpan({ cls: "tj-export-print-thumb is-empty", attr: { "aria-hidden": "true" } });
+        const missing = row.createSpan({ cls: "tj-export-print-thumb is-empty", attr: { "aria-hidden": "true" } });
         missing.setText("?");
       }
-      const text = pick.createSpan({ cls: "tj-export-option-text" });
+      const text = row.createDiv({ cls: "tj-export-option-text tj-export-print-text" });
       text.createSpan({ cls: "tj-export-option-label", text: `Print ${index + 1}` });
       const captured = this.printCapturedAt(file);
       text.createSpan({
@@ -3349,10 +3357,24 @@ export class TradeDetailView extends ItemView {
         text: captured || (source ? "No capture time recorded." : "The file is missing or unreadable."),
       });
 
+      /*
+       * "Main" is a mark, not a second action.
+       *
+       * The review's self-rating already says "chosen" with one loose star —
+       * no frame, no fill (`.tj-td-star`). This is that same star: hollow while
+       * a print only sits on the page, filled for the one that leads, which is
+       * also the print sized largest. The tip says the rule in words, so the
+       * star never has to be guessed at.
+       */
       const main = row.createEl("button", {
         cls: "tj-export-main",
-        text: "Main",
         attr: { type: "button", "aria-label": `Main print ${index + 1}`, "aria-pressed": "false" },
+      });
+      main.createSpan({ cls: "tj-export-main-glyph", attr: { "aria-hidden": "true" }, text: "☆" });
+      main.createSpan({ cls: "tj-export-main-word", text: "Main" });
+      attachTip(main, {
+        title: "Main print",
+        sub: "The print the picture sizes largest. One of the chosen prints leads.",
       });
 
       pick.addEventListener("click", () => {
@@ -3380,23 +3402,21 @@ export class TradeDetailView extends ItemView {
     const moneySection = leftCol.createDiv({ cls: "tj-export-section" });
     moneySection.createDiv({ cls: "tj-export-section-title", text: "Money" });
     const moneyRow = moneySection.createDiv({
-      cls: "tj-export-option" + (opts.includeMoney ? " on" : "") + (privacy ? " is-locked" : ""),
-      attr: {
-        role: "checkbox",
-        "aria-checked": String(opts.includeMoney),
-        "aria-disabled": String(privacy),
-        tabindex: "0",
-        "aria-label": "Include money in the picture",
-      },
+      cls: "tj-export-option" + (privacy ? " is-locked" : ""),
     });
-    const moneyBox = moneyRow.createDiv({ cls: "tj-export-checkbox" });
-    moneyBox.setAttribute("aria-hidden", "true");
+    // Same native tick as every other row in the dialog; privacy mode takes the
+    // control itself (a disabled input), not just its look.
+    const moneyInput = moneyRow.createEl("input", {
+      cls: "tj-export-check",
+      attr: { type: "checkbox", "aria-label": "Include money in the picture" },
+    });
+    moneyInput.checked = opts.includeMoney;
+    moneyInput.disabled = privacy;
     const moneyText = moneyRow.createDiv({ cls: "tj-export-option-text" });
     moneyText.createDiv({ cls: "tj-export-option-label", text: "Include money" });
     const moneyHelp = moneyText.createDiv({ cls: "tj-export-option-desc" });
     const paintMoney = (): void => {
-      moneyRow.toggleClass("on", opts.includeMoney);
-      moneyRow.setAttribute("aria-checked", String(opts.includeMoney));
+      moneyInput.checked = opts.includeMoney;
       moneyHelp.setText(
         privacy
           ? "Privacy mode is on, so dollars stay hidden. A saved picture cannot be un-masked later."
@@ -3412,12 +3432,10 @@ export class TradeDetailView extends ItemView {
       paintMoney();
       schedulePreview();
     };
-    moneyRow.addEventListener("click", toggleMoney);
-    moneyRow.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      event.stopPropagation();
-      toggleMoney();
+    moneyInput.addEventListener("change", toggleMoney);
+    moneyRow.addEventListener("click", (event) => {
+      if (event.target === moneyInput || privacy) return;
+      moneyInput.click();
     });
 
     // ── Scale: the same composition, more pixels ----

@@ -197,7 +197,7 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       assert.deepEqual(entry.initial.prints.map((print) => print.checked), ["true", "true", "true"], "every print starts on");
       assert.deepEqual(entry.initial.prints.map((print) => print.main.pressed), ["true", "false", "false"], "the first print leads until one is chosen");
       assert.ok(entry.initial.prints.every((print) => print.main.disabled === false), "a Main control is disabled on an included print");
-      assert.equal(entry.initial.printHelp, "Choose which prints go on the page; Main marks the one that leads.");
+      assert.equal(entry.initial.printHelp, "Choose which prints go on the page; the starred Main print is the one sized largest.");
 
       assert.equal(entry.initial.scale, "2x");
       assert.deepEqual(entry.initial.absent, { orientation: false, theme: false, size: false, tradeCard: false });
