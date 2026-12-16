@@ -1,4 +1,4 @@
-import { renderReviewPage, chipStyle, PAGE_SCALE, PRINT_FLOOR, REVIEW_PAGE_LAYOUT, REVIEW_PAGE_PADDING, REVIEW_PAGE_PIXELS, REVIEW_PAGE_WIDTH, type ExportPrintCell, type ExportReviewOptions, type ExportReviewResult } from "../../src/lib/exportReviewPage";
+import { renderReviewPage, chipStyle, EXPORT_PIXELS_PER_CSS, PRINT_FLOOR, REVIEW_PAGE_LAYOUT, REVIEW_PAGE_PADDING, REVIEW_PAGE_WIDTH, type ExportPrintCell, type ExportReviewOptions, type ExportReviewResult } from "../../src/lib/exportReviewPage";
 import { contrastRatio, cssColor, readExportTokens } from "../../src/lib/exportContent";
 import { brokenPrintSet, fillsTrade, samplePrintSet, sampleTwoPrints, PRINT_SETS, BASE_TRADE, CHART_URLS, WIDE, type PrintSample } from "./export-page-fixtures";
 import { mountTradeDetail } from "./notes-pictures-browser";
@@ -55,15 +55,18 @@ CanvasRenderingContext2D.prototype.fillText = function (text: string, x: number,
 const originalDrawImage = CanvasRenderingContext2D.prototype.drawImage;
 CanvasRenderingContext2D.prototype.drawImage = function (...args: unknown[]) {
   const source = args[0];
-  if (source instanceof HTMLImageElement && args.length === 5) {
-    const values = args as unknown as [HTMLImageElement, number, number, number, number];
+  // A print is drawn from its own pixel grid: source rect, then the box on the
+  // page. Record the box, and the ratio the file was drawn at.
+  if (source instanceof HTMLImageElement && (args.length === 5 || args.length === 9)) {
+    const values = args as unknown as number[];
+    const [w, h] = args.length === 9 ? [values[7], values[8]] : [values[3], values[4]];
     capture.images.push({
       sourceRatio: source.naturalWidth / source.naturalHeight,
-      drawnRatio: values[3] / values[4],
-      x: values[1],
-      y: values[2],
-      w: values[3],
-      h: values[4],
+      drawnRatio: w / h,
+      x: args.length === 9 ? values[5] : values[1],
+      y: args.length === 9 ? values[6] : values[2],
+      w,
+      h,
     });
   }
   return (originalDrawImage as (...values: unknown[]) => void).apply(this, args);
@@ -85,11 +88,10 @@ export interface PictureCase {
   includeExecution: boolean;
   includeExecutions: boolean;
   includeMoney: boolean;
-  scale: 1 | 2;
   /** The live frame, in CSS px — the live page at 1440. */
   width: number;
   height: number;
-  /** The saved picture, in export px: the frame × 4/3 × scale. */
+  /** The saved picture, in export px: the frame × 8/3, the one quality. */
   pixels: { width: number; height: number };
   /** Width ÷ height of the frame, and of the picture: the page's proportions. */
   ratio: number;
@@ -105,6 +107,14 @@ export interface PictureCase {
   placedText: PaintedText[];
   images: PaintedImage[];
   background: string;
+  /**
+   * The device rows the first card's top border covers, sampled at its middle.
+   *
+   * A 1 px border painted on thirds of a pixel spreads over four rows in two
+   * greys; on the picture's own grid it is exactly three rows of one colour,
+   * with the page above it and the card's own surface below.
+   */
+  edge: { rows: string[]; above: string; below: string };
   png: string;
   /** What the save buttons would get from this canvas. */
   formats: { png: number; jpg: number; jpgType: string };
@@ -119,7 +129,6 @@ const BASE_OPTIONS: ExportReviewOptions = {
   includeExecution: true,
   includeExecutions: true,
   primaryPrint: 0,
-  scale: 2,
   dateFormat: "D MMM YYYY",
 };
 
@@ -128,6 +137,26 @@ function pixel(page: HTMLCanvasElement, x: number, y: number): string {
   if (!ctx) return "";
   const data = ctx.getImageData(x, y, 1, 1).data;
   return `rgb(${data[0]}, ${data[1]}, ${data[2]})`;
+}
+
+/**
+ * The rows a card's top border actually inks, read off the painted pixels.
+ *
+ * The card's box is known in frame coordinates; the rows between the page above
+ * it and its own surface below are the border. Every row in between that is
+ * neither is ink, and a crisp 1 px border is a run of equal rows, not a gradient.
+ */
+function borderRows(page: HTMLCanvasElement, box: { x: number; y: number; width: number }): { rows: string[]; above: string; below: string } {
+  const x = Math.round((box.x + box.width / 2) * EXPORT_PIXELS_PER_CSS);
+  const top = Math.round(box.y * EXPORT_PIXELS_PER_CSS);
+  const above = pixel(page, x, top - 8);
+  const below = pixel(page, x, top + 10);
+  const rows: string[] = [];
+  for (let offset = -8; offset <= 10; offset += 1) {
+    const colour = pixel(page, x, top + offset);
+    if (colour !== above && colour !== below) rows.push(colour);
+  }
+  return { rows, above, below };
 }
 
 async function paint(key: string, settings: Partial<ExportReviewOptions>, trade: Trade, resolve: (index: number) => string | null): Promise<PictureCase> {
@@ -139,11 +168,11 @@ async function paint(key: string, settings: Partial<ExportReviewOptions>, trade:
   const images = [...capture.images];
   const canvas = result.canvas;
 
-  assert(canvas.width === Math.round(result.width * result.pixelRatio * result.scale), `${key}: canvas width is not the frame × the export scale`);
-  assert(canvas.height === Math.ceil(result.height * result.pixelRatio * result.scale), `${key}: canvas height is not the frame × the export scale`);
+  assert(canvas.width === Math.round(result.width * result.pixelRatio), `${key}: canvas width is not the frame × the export scale`);
+  assert(canvas.height === Math.ceil(result.height * result.pixelRatio), `${key}: canvas height is not the frame × the export scale`);
   assert(result.width === REVIEW_PAGE_WIDTH, `${key}: the page must be the live frame's width`);
-  assert(result.pixelRatio === PAGE_SCALE, `${key}: the export scale is not 4/3`);
-  assert(Math.round(result.width * result.pixelRatio) === REVIEW_PAGE_PIXELS, `${key}: 1x is not ${REVIEW_PAGE_PIXELS} px wide`);
+  assert(result.pixelRatio === EXPORT_PIXELS_PER_CSS, `${key}: the picture is not painted at 8/3`);
+  assert(canvas.width >= 2880, `${key}: the saved picture is only ${canvas.width} px wide`);
 
   const left = REVIEW_PAGE_PADDING.left - 1;
   const right = result.width - REVIEW_PAGE_PADDING.right + 1;
@@ -184,7 +213,6 @@ async function paint(key: string, settings: Partial<ExportReviewOptions>, trade:
     includeExecution: options.includeExecution,
     includeExecutions: options.includeExecutions,
     includeMoney: options.includeMoney,
-    scale: options.scale,
     width: result.width,
     height: result.height,
     pixels: { width: canvas.width, height: canvas.height },
@@ -199,6 +227,7 @@ async function paint(key: string, settings: Partial<ExportReviewOptions>, trade:
     placedText: texts,
     images,
     background: pixel(canvas, 2, 2),
+    edge: result.layout.cards.length ? borderRows(canvas, result.layout.cards[0]) : { rows: [], above: "", below: "" },
     png: canvas.toDataURL("image/png"),
     formats: { png: pngBlob?.size ?? 0, jpg: jpgBlob?.size ?? 0, jpgType: jpgBlob?.type ?? "" },
     warnings: result.warnings,
@@ -262,9 +291,6 @@ export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live
   // A different chosen print: the portrait chart becomes the large one.
   cases.push(await paint("wide-chosen-second", { primaryPrint: 1 }, three.trade, three.resolve));
 
-  // 1x output, same composition.
-  cases.push(await paint("wide-scale-one", { scale: 1 }, three.trade, three.resolve));
-
   // 400 words in What happened: the page must grow, not clip. The trade has no
   // prints, so the review is the tallest thing on the page and the growth is
   // the page's own rather than a print's.
@@ -285,7 +311,7 @@ export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live
   ];
   for (const [key, set] of sets) cases.push(await paint(key, {}, set.trade, set.resolve));
 
-  return { cases, live: readLiveMetrics(), layout: REVIEW_PAGE_LAYOUT, frame: { width: REVIEW_PAGE_WIDTH, pixels: REVIEW_PAGE_PIXELS, scale: PAGE_SCALE, padding: REVIEW_PAGE_PADDING }, floor: PRINT_FLOOR, printBox: REVIEW_PAGE_LAYOUT.print, chips: readChipStyles() };
+  return { cases, live: readLiveMetrics(), layout: REVIEW_PAGE_LAYOUT, frame: { width: REVIEW_PAGE_WIDTH, pixels: Math.round(REVIEW_PAGE_WIDTH * EXPORT_PIXELS_PER_CSS), scale: EXPORT_PIXELS_PER_CSS, padding: REVIEW_PAGE_PADDING }, floor: PRINT_FLOOR, printBox: REVIEW_PAGE_LAYOUT.print, chips: readChipStyles() };
 }
 
 /**

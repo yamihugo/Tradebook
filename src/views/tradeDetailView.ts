@@ -3154,8 +3154,10 @@ export class TradeDetailView extends ItemView {
    * - **Money** starts hidden, always, and privacy mode owns it while it is on:
    *   the picture has no privacy toggle in it, and a saved file cannot be
    *   un-masked later.
-   * - **Scale** doubles the output pixels (2x by default) without changing the
-   *   composition: the page is 1920 export px wide at 1x and 3840 at 2x.
+   *
+   * There is no size or scale switch. The picture is painted once, at the one
+   * quality that survives being zoomed into or printed — 3840 px across — and
+   * the dialog reports those pixels rather than asking about them.
    *
    * The page follows the app's own theme; there is no separate theme switch,
    * because the export is meant to be the page as it was reviewed.
@@ -3183,7 +3185,6 @@ export class TradeDetailView extends ItemView {
       // the values the dialog opens with.
       primaryPrint: reading,
       printIndices: entries.map((_, index) => index),
-      scale: 2,
       dateFormat: this.plugin.settings.dateFormat,
     };
 
@@ -3195,6 +3196,7 @@ export class TradeDetailView extends ItemView {
     const close = (): void => {
       window.clearTimeout(previewTimer);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
       overlay.remove();
       previousFocus?.focus();
     };
@@ -3438,24 +3440,13 @@ export class TradeDetailView extends ItemView {
       moneyInput.click();
     });
 
-    // ── Scale: the same composition, more pixels ----
-    const scaleSection = leftCol.createDiv({ cls: "tj-export-section" });
-    scaleSection.createDiv({ cls: "tj-export-section-title", text: "Scale" });
-    const scaleRow = scaleSection.createDiv({ cls: "tj-export-preset-row", attr: { role: "group", "aria-label": "Export scale" } });
-    const oneX = scaleRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "1x", attr: { type: "button", "aria-pressed": String(opts.scale === 1) } });
-    const twoX = scaleRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "2x", attr: { type: "button", "aria-pressed": String(opts.scale === 2) } });
-    const setScale = (scale: 1 | 2): void => {
-      opts.scale = scale;
-      oneX.toggleClass("is-active", scale === 1);
-      twoX.toggleClass("is-active", scale === 2);
-      oneX.setAttribute("aria-pressed", String(scale === 1));
-      twoX.setAttribute("aria-pressed", String(scale === 2));
-      schedulePreview();
-    };
-    oneX.addEventListener("click", () => setScale(1));
-    twoX.addEventListener("click", () => setScale(2));
-
-    leftCol.createDiv({ cls: "tj-export-hint", text: "The review page, 1920 px wide at 1x. The height follows the page — a long review makes a longer picture, never a cropped one." });
+    // ── Quality: one number, said once ----
+    //
+    // There used to be a 1x / 2x switch here. A trader does not choose the
+    // pixels of a picture they save once and read at whatever size their screen
+    // gives it, so the page is always painted at the quality that survives a
+    // zoom or a print, and the dialog simply says how big that is.
+    leftCol.createDiv({ cls: "tj-export-hint", text: "Saved at 3840 px across — the review page at print quality. The height follows the page: a long review makes a longer picture, never a cropped one." });
 
     // ── Format: the three things a picture is for ----
     const formatSection = leftCol.createDiv({ cls: "tj-export-section" });
@@ -3478,7 +3469,6 @@ export class TradeDetailView extends ItemView {
     previewLabel.setText("Preview");
     const previewWrap = rightCol.createDiv({ cls: "tj-export-preview-wrap tj-export-wide-preview" });
     const previewCanvas = previewWrap.createEl("canvas");
-    previewCanvas.setCssStyles({ width: "100%", height: "auto" });
 
     const skip = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 0));
     let job: { key: string; promise: Promise<Awaited<ReturnType<typeof renderReviewPage>>> } | null = null;
@@ -3506,6 +3496,39 @@ export class TradeDetailView extends ItemView {
       window.clearTimeout(previewTimer);
       previewTimer = window.setTimeout(() => { void paintPreview(); }, 120);
     };
+    // The preview is sized to the box it is shown in, so a changed box wants a
+    // fresh paint rather than a stretched copy of the old one.
+    const onResize = (): void => { schedulePreview(); };
+    window.addEventListener("resize", onResize);
+
+    /**
+     * The preview at the size it is shown.
+     *
+     * The saved picture is 8/3 the live page and the panel is far narrower than
+     * that, so the preview used to be a 3840 px canvas squeezed by CSS — a
+     * downscale the browser performs with whatever filter it has to hand, which
+     * is what made a sharp file look soft before it was even saved. Here the
+     * canvas keeps a backing store for the box it actually occupies (times the
+     * display's own pixel ratio) and the page is copied into it once with
+     * smoothing at `high`: one clean downsample, and no painted pixel is then
+     * scaled again by the layout.
+     */
+    const paintPreviewBitmap = (page: Awaited<ReturnType<typeof renderReviewPage>>): void => {
+      const style = window.getComputedStyle(previewWrap);
+      const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const cssWidth = Math.max(1, Math.floor(previewWrap.clientWidth - padding));
+      const cssHeight = Math.max(1, Math.round(cssWidth * page.canvas.height / page.canvas.width));
+      const ratio = window.devicePixelRatio || 1;
+      previewCanvas.setCssStyles({ width: `${cssWidth}px`, height: `${cssHeight}px` });
+      previewCanvas.width = Math.round(cssWidth * ratio);
+      previewCanvas.height = Math.round(cssHeight * ratio);
+      const ctx = previewCanvas.getContext("2d");
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+      ctx.drawImage(page.canvas, 0, 0, previewCanvas.width, previewCanvas.height);
+    };
     const setReady = (ready: boolean): void => { [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = !ready; }); };
     const paintPreview = async (): Promise<void> => {
       const key = selectionKey();
@@ -3514,16 +3537,12 @@ export class TradeDetailView extends ItemView {
       try {
         const page = await result();
         if (!overlay.isConnected || key !== selectionKey()) return;
-        previewCanvas.width = page.canvas.width;
-        previewCanvas.height = page.canvas.height;
-        const ctx = previewCanvas.getContext("2d");
-        ctx?.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-        ctx?.drawImage(page.canvas, 0, 0);
+        paintPreviewBitmap(page);
         previewWrap.dataset.theme = opts.theme;
         previewCanvas.setAttribute("aria-label", `Preview of the exported page: ${page.sections.join(", ")}.`);
-        // The live preview is also the size report: what is on screen is the
-        // frame that will be saved, at the chosen output scale.
-        status.setText(page.warnings.join(" ") || `${Math.round(page.width * page.pixelRatio)} × ${Math.round(page.height * page.pixelRatio)} at ${page.scale}x — ${page.canvas.width} × ${page.canvas.height} pixels.`);
+        // The status is the size report: the file's own pixels, since there is
+        // no scale left to choose between.
+        status.setText(page.warnings.join(" ") || `${page.canvas.width} × ${page.canvas.height} pixels.`);
         setReady(true);
       } catch (error) {
         previewCanvas.width = 1;
@@ -3541,10 +3560,17 @@ export class TradeDetailView extends ItemView {
     const doExport = async (format: "png" | "jpg" | "clip"): Promise<void> => {
       let page;
       try { page = await result(); } catch (error) { new Notice(error instanceof Error ? error.message : "Export failed"); return; }
+      // PNG is lossless and stays lossless. A JPG is the format for a chat app
+      // or a print shop, so it is encoded at 0.95 — high enough that the page's
+      // hairlines and 10 px labels survive the DCT instead of ringing around
+      // every edge; below that the picture is smaller and worse, which is not a
+      // trade this dialog offers.
       const mime = format === "jpg" ? "image/jpeg" : "image/png";
-      const blob = await new Promise<Blob | null>((resolve) => page.canvas.toBlob(resolve, mime, 0.92));
+      const blob = await new Promise<Blob | null>((resolve) => page.canvas.toBlob(resolve, mime, 0.95));
       if (!blob) { new Notice("Export failed"); return; }
       if (format === "clip") {
+        // The clipboard takes the same PNG the download would: the bitmap on the
+        // canvas, at the same 3840 px, not a re-encode of a re-encode.
         try {
           await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
           new Notice("Copied to clipboard!");

@@ -59,7 +59,6 @@ const options = (overrides = {}) => ({
   includeExecution: true,
   includeExecutions: true,
   primaryPrint: 0,
-  scale: 2,
   dateFormat: "D MMM YYYY",
   ...overrides,
 });
@@ -67,12 +66,20 @@ const options = (overrides = {}) => ({
 const content = (tradeOverrides = {}, optionOverrides = {}) =>
   page.exportPageContent({ ...TRADE, ...tradeOverrides }, "America/New_York", options(optionOverrides));
 
-test("the frame is the live page at 1440, painted at 4/3", () => {
+test("the frame is the live page at 1440, and there is one quality", () => {
   // The layout frame is Trade Detail's own pane at 1440 CSS px — the width a
   // laptop window gives it — so every box in the picture is the app's.
   assert.equal(page.REVIEW_PAGE_WIDTH, 1440);
   assert.equal(page.REVIEW_PAGE_PIXELS, 1920);
   assert.equal(page.PAGE_SCALE, 4 / 3);
+  // One quality, and it is the good one: twice the frame's own pixels, so the
+  // saved picture is 3840 px across whatever the page holds. There is no 1x to
+  // choose, and an options object without a scale is a complete one.
+  assert.equal(page.EXPORT_SCALE, 2);
+  assert.equal(page.EXPORT_PIXELS_PER_CSS, 8 / 3);
+  assert.equal(Math.round(page.REVIEW_PAGE_WIDTH * page.EXPORT_PIXELS_PER_CSS), 3840);
+  assert.ok(Math.round(page.REVIEW_PAGE_WIDTH * page.EXPORT_PIXELS_PER_CSS) >= 2880, "the picture is narrower than a print-ready page");
+  assert.ok(!("scale" in options()), "the options still carry a scale choice");
   // 32 px a side is the host view's 12 px plus the app main's 20 px, so the
   // picture's content box is the width Trade Detail has in a 1440 px pane.
   assert.deepEqual(page.REVIEW_PAGE_PADDING, { top: 28, right: 32, bottom: 32, left: 32 });

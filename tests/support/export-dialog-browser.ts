@@ -49,10 +49,12 @@ const frames: Array<{ prints: number; source: string }> = [];
 const originalDrawImage = CanvasRenderingContext2D.prototype.drawImage;
 CanvasRenderingContext2D.prototype.drawImage = function (...args: unknown[]) {
   const source = args[0];
-  if (source instanceof HTMLImageElement && args.length === 5) {
+  if (source instanceof HTMLImageElement && (args.length === 5 || args.length === 9)) {
     const count = (printsPerPage.get(this.canvas) ?? 0) + 1;
     printsPerPage.set(this.canvas, count);
-  } else if (source instanceof HTMLCanvasElement && args.length === 3) {
+  } else if (source instanceof HTMLCanvasElement) {
+    // The preview copies the painted page into its own box: one draw, at the
+    // box's size, with the page's own canvas as the source.
     frames.push({ prints: printsPerPage.get(source) ?? 0, source: `${source.width}×${source.height}` });
   }
   return (originalDrawImage as (...values: unknown[]) => void).apply(this, args);
@@ -142,8 +144,6 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
     const rowIn = (root: HTMLElement, label: string): HTMLElement | undefined =>
       includeRows(root).find((row) => tickOf(row)?.getAttribute("aria-label") === label);
     const rowByLabel = (label: string): HTMLElement | undefined => rowIn(panel, label);
-    const scaleButton = (text: string): HTMLElement | undefined =>
-      [...panel.querySelectorAll<HTMLElement>('[aria-label="Export scale"] button')].find((entry) => textOf(entry) === text);
     const height = (): number => canvas().height;
     const printRows = (root: HTMLElement = panel): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(".tj-export-print-row")];
     const printState = (root: HTMLElement = panel): Array<{
@@ -202,16 +202,24 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
         disabled: String(tickOf(rowByLabel("Include money in the picture"))?.disabled),
         help: textOf(rowByLabel("Include money in the picture")?.querySelector(".tj-export-option-desc") ?? null),
       },
-      scale: [...panel.querySelectorAll<HTMLElement>('[aria-label="Export scale"] button')].find((entry) => entry.getAttribute("aria-pressed") === "true")?.textContent,
-      // Nothing else is offered: no orientation, theme or size control, and no
-      // old card wording.
+      // Nothing else is offered: no orientation, theme, size or scale control,
+      // and no old card wording.
       absent: {
         orientation: Boolean(field(panel, '[aria-label="Orientation"]')),
         theme: Boolean(field(panel, '[aria-label="Theme"]')),
         size: [...panel.querySelectorAll("button")].some((entry) => ["A4", "Story", "Vertical", "Horizontal"].includes(textOf(entry))),
+        scale: Boolean(field(panel, '[aria-label="Export scale"]')) || [...panel.querySelectorAll("button")].some((entry) => ["1x", "2x"].includes(textOf(entry))),
         tradeCard: /trade card/i.test(textOf(panel)),
       },
-      preview: { width: canvas().width, height: height(), label: previewSections(panel), prints: lastFrame() },
+      preview: {
+        width: canvas().width,
+        height: height(),
+        cssWidth: parseFloat(canvas().style.width) || 0,
+        cssHeight: parseFloat(canvas().style.height) || 0,
+        ratio: window.devicePixelRatio || 1,
+        label: previewSections(panel),
+        prints: lastFrame(),
+      },
       status: textOf(field(panel, ".tj-export-status")),
       sections: previewSections(panel),
       height: height(),
@@ -309,13 +317,23 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
     await waitFor(() => previewSections(panel).includes("the prints"), "the restored preview");
     await sleep(200);
 
-    // Scale: 2x is the default; 1x halves the pixels, not the composition.
-    const scaleOne = { pressed: scaleButton("2x")?.getAttribute("aria-pressed"), width: canvas().width, height: height() };
-    scaleButton("1x")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await waitFor(() => canvas().width === 1920, "1x output");
-    const atOne = { pressed: scaleButton("1x")?.getAttribute("aria-pressed"), width: canvas().width, height: height() };
-    scaleButton("2x")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await waitFor(() => canvas().width === 3840, "2x output");
+    // One quality: the picture the renderer paints is one size, whatever the
+    // dialog does, and no control offers another. A section switch re-flows the
+    // height of the page, never its width or its scale.
+    const savedSize = (): string => {
+      const match = /(\d+) × (\d+) pixels\.$/.exec(textOf(field(panel, ".tj-export-status")));
+      return match ? `${match[1]}×${match[2]}` : textOf(field(panel, ".tj-export-status"));
+    };
+    const quality = {
+      saved: savedSize(),
+      scaleControls: panel.querySelectorAll('[aria-label="Export scale"]').length,
+      scaleButtons: [...panel.querySelectorAll("button")].filter((entry) => ["1x", "2x"].includes(textOf(entry))).length,
+      hint: textOf(field(panel, ".tj-export-hint")),
+      // The preview is the box it is shown in, not the file's 3840 px squeezed
+      // by CSS: its backing store is its own CSS box times the display ratio.
+      previewRatio: canvas().width / (parseFloat(canvas().style.width) || 1),
+      previewBox: { width: parseFloat(canvas().style.width) || 0, height: parseFloat(canvas().style.height) || 0 },
+    };
 
     // Money: off by default in both privacy states; operable only when privacy
     // mode is off, and turning it on changes the picture. The wait is a new
@@ -361,7 +379,6 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
       drawn: lastFrame(),
       height: reopenedPanel.querySelector<HTMLCanvasElement>(".tj-export-wide-preview canvas")!.height,
       money: String(tickOf(rowIn(reopenedPanel, "Include money in the picture"))?.checked),
-      scale: [...reopenedPanel.querySelectorAll<HTMLElement>('[aria-label="Export scale"] button')].find((entry) => entry.getAttribute("aria-pressed") === "true")?.textContent,
       includes: includeRows(reopenedPanel).slice(0, 4).map((row) => ({
         label: tickOf(row)?.getAttribute("aria-label"),
         checked: String(tickOf(row)?.checked),
@@ -387,7 +404,7 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
       none,
       missing,
       allOff,
-      scale: { default: scaleOne, one: atOne, back: canvas().width },
+      quality,
       money,
       closed,
       beforeClose,

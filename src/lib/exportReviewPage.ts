@@ -88,6 +88,18 @@ export const PAGE_SCALE = 4 / 3;
 /** The picture's own width at 1x, in export px: the frame at PAGE_SCALE. */
 export const REVIEW_PAGE_PIXELS = Math.round(REVIEW_PAGE_WIDTH * PAGE_SCALE);
 /**
+ * One quality, and it is the good one.
+ *
+ * The page is painted at twice the frame's own pixels — 8/3 export px per live
+ * CSS px, 3840 across — and there is nothing to choose: a saved picture is read
+ * at whatever size the reader opens it, so the file carries the pixels for the
+ * reading rather than the size of the dialog that made it. Type and rules are
+ * painted *at* that scale, never drawn small and stretched up afterwards.
+ */
+export const EXPORT_SCALE = 2;
+/** Export pixels per live CSS pixel of the frame: PAGE_SCALE × EXPORT_SCALE. */
+export const EXPORT_PIXELS_PER_CSS = PAGE_SCALE * EXPORT_SCALE;
+/**
  * The page's own padding: the host view's 12 px plus the app main's 20 px on
  * each side, so the exported content width is the live content width at 1440.
  */
@@ -133,8 +145,6 @@ export const REVIEW_PAGE_LAYOUT = {
   print: { radius: 8, badgeRadius: 5, gap: 10, stageMin: 240, stageMax: 500 },
 } as const;
 
-export type ExportReviewScale = 1 | 2;
-
 export interface ExportReviewOptions {
   theme: "dark" | "light";
   /** Explicit permission to show dollars. Off is the product's mask. */
@@ -156,7 +166,6 @@ export interface ExportReviewOptions {
    * which re-flows exactly as the Prints switch being off.
    */
   printIndices?: number[];
-  scale: ExportReviewScale;
   dateFormat?: string;
 }
 
@@ -191,10 +200,11 @@ export interface ExportReviewResult {
   /** CSS pixels — the layout frame, which is the live page at 1440. */
   width: number;
   height: number;
-  /** Export pixels per CSS pixel of that frame: 4/3. */
+  /**
+   * Export pixels per CSS pixel of that frame: 8/3. One number, because there
+   * is one quality — `canvas.width` is this frame's width times it.
+   */
   pixelRatio: number;
-  /** Output multiplier: canvas pixels are the frame × pixelRatio × scale. */
-  scale: ExportReviewScale;
   layout: ExportReviewLayout;
   /** The resolved type ladder the painter used. */
   type: TypeScale;
@@ -206,6 +216,40 @@ export interface ExportReviewResult {
 /* ------------------------------------------------------------------ helpers */
 
 type Canvas2D = CanvasRenderingContext2D & { letterSpacing?: string };
+
+/**
+ * The picture's own pixel grid.
+ *
+ * The page is painted at 8/3 device px per CSS px, so a coordinate that is a
+ * whole CSS number lands on thirds of a pixel. A rule centred there covers two
+ * rows at 60% and 40% ink — the grey hairline a browser paints at 150% zoom —
+ * and 10 px type starting on a third of a row leaves a soft cap. Every rule,
+ * box edge and text origin is therefore placed on a whole device pixel: a 1 px
+ * border stays one border, small type stays as dark as the app's, and the only
+ * soft thing left on the page is what is genuinely soft — an enlarged print.
+ */
+const snapPixels = (value: number): number => Math.round(value * EXPORT_PIXELS_PER_CSS) / EXPORT_PIXELS_PER_CSS;
+
+/** A 1 CSS px rule, grown to the whole number of device pixels it sits on. */
+const RULE_PIXELS = Math.max(1, Math.round(EXPORT_PIXELS_PER_CSS));
+const RULE_WIDTH = RULE_PIXELS / EXPORT_PIXELS_PER_CSS;
+
+/**
+ * A frame box whose 1 px stroke lands on whole device pixels.
+ *
+ * A stroke straddles its path, so the path is put half a device pixel along
+ * when the rule is an odd number of pixels wide: the ink then begins and ends
+ * on a pixel boundary instead of trailing off into a neighbour.
+ */
+function crispBox(x: number, y: number, w: number, h: number): { x: number; y: number; w: number; h: number } {
+  const centre = RULE_PIXELS % 2 === 1 ? 0.5 : 0;
+  return {
+    x: (Math.round(x * EXPORT_PIXELS_PER_CSS) + centre) / EXPORT_PIXELS_PER_CSS,
+    y: (Math.round(y * EXPORT_PIXELS_PER_CSS) + centre) / EXPORT_PIXELS_PER_CSS,
+    w: Math.round(w * EXPORT_PIXELS_PER_CSS) / EXPORT_PIXELS_PER_CSS,
+    h: Math.round(h * EXPORT_PIXELS_PER_CSS) / EXPORT_PIXELS_PER_CSS,
+  };
+}
 
 const lineHeightOf = (size: number, factor = 1.3): number => Math.round(size * factor * 100) / 100;
 
@@ -245,7 +289,9 @@ function put(ctx: CanvasRenderingContext2D, tokens: PageTokens, value: string, x
   ctx.fillStyle = ink.color;
   ctx.textAlign = ink.align ?? "left";
   ctx.textBaseline = "top";
-  ctx.fillText(value, x, y);
+  // On the device grid: a word starting on a third of a row leaves a grey cap
+  // and a 10 px label reads as if it were a 9 px one smeared.
+  ctx.fillText(value, snapPixels(x), snapPixels(y));
   const width = ctx.measureText(value).width;
   resetSpacing(ctx);
   return width;
@@ -270,13 +316,25 @@ function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
   }
 }
 
-function cardSurface(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number): void {
-  roundRectPath(ctx, x, y, w, h, REVIEW_PAGE_LAYOUT.card.radius);
-  ctx.fillStyle = cssColor(tokens.palette.surface);
+/**
+ * A rounded surface with a 1 px edge that lands on whole device pixels.
+ *
+ * The fill and the stroke are two paths because they want two grids: the ink
+ * wants its centre on a pixel boundary, the wash wants to start at one.
+ */
+function surface(ctx: CanvasRenderingContext2D, fill: string, border: string, x: number, y: number, w: number, h: number, radius: number): void {
+  roundRectPath(ctx, snapPixels(x), snapPixels(y), snapPixels(w), snapPixels(h), radius);
+  ctx.fillStyle = fill;
   ctx.fill();
-  ctx.strokeStyle = cssColor(tokens.palette.border);
-  ctx.lineWidth = 1;
+  const edge = crispBox(x, y, w, h);
+  roundRectPath(ctx, edge.x, edge.y, edge.w, edge.h, radius);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = RULE_WIDTH;
   ctx.stroke();
+}
+
+function cardSurface(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number): void {
+  surface(ctx, cssColor(tokens.palette.surface), cssColor(tokens.palette.border), x, y, w, h, REVIEW_PAGE_LAYOUT.card.radius);
 }
 
 /**
@@ -288,22 +346,22 @@ function cardSurface(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: numbe
  * the cards inside are sections of it rather than boxes stacked with air.
  */
 function workspaceSurface(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number): void {
-  roundRectPath(ctx, x, y, w, h, REVIEW_PAGE_LAYOUT.workspace.radius);
   // The panels inside are tinted 12% of the surface over the page; the frame
   // itself is the page's own background.
-  ctx.fillStyle = cssColor(mixColor(tokens.palette.page, tokens.palette.surface, 0.12));
-  ctx.fill();
-  ctx.strokeStyle = cssColor(tokens.palette.border);
-  ctx.lineWidth = 1;
-  ctx.stroke();
+  surface(ctx, cssColor(mixColor(tokens.palette.page, tokens.palette.surface, 0.12)), cssColor(tokens.palette.border), x, y, w, h, REVIEW_PAGE_LAYOUT.workspace.radius);
 }
 
 function hairline(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number): void {
+  // The rule's top edge is put on a whole device row and its width is the whole
+  // number of rows a 1 CSS px border has here, so the divider is 3 solid rows
+  // rather than 3 rows fading into their neighbours.
+  const top = Math.round(y * EXPORT_PIXELS_PER_CSS);
+  const centre = (top + RULE_PIXELS / 2) / EXPORT_PIXELS_PER_CSS;
   ctx.beginPath();
-  ctx.moveTo(x, Math.round(y) + 0.5);
-  ctx.lineTo(x + w, Math.round(y) + 0.5);
+  ctx.moveTo(snapPixels(x), centre);
+  ctx.lineTo(snapPixels(x + w), centre);
   ctx.strokeStyle = cssColor(tokens.palette.border);
-  ctx.lineWidth = 1;
+  ctx.lineWidth = RULE_WIDTH;
   ctx.stroke();
 }
 
@@ -430,12 +488,7 @@ function measureHero(content: ExportContent, tokens: PageTokens, ctx: CanvasRend
         } else {
           const badge = badgePlans[entry.badgeIndex!];
           const colors = badgeColors(tokens, badge.badge);
-          roundRectPath(ctx, left, entryTop, badge.width, badge.height, 5);
-          ctx.fillStyle = colors.fill;
-          ctx.fill();
-          ctx.strokeStyle = colors.border;
-          ctx.lineWidth = 1;
-          ctx.stroke();
+          surface(ctx, colors.fill, colors.border, left, entryTop, badge.width, badge.height, 5);
           put(ctx, tokens, badge.label, left + badge.width / 2, entryTop + 1 + 3, {
             size: type.label,
             weight: 700,
@@ -790,12 +843,7 @@ function drawChips(ctx: CanvasRenderingContext2D, tokens: PageTokens, plan: Chip
     let left = x;
     for (const entry of row.chips) {
       const colors = chipStyle(tokens, entry.chip.kind);
-      roundRectPath(ctx, left, top, entry.width, height, radius);
-      ctx.fillStyle = cssColor(colors.fill);
-      ctx.fill();
-      ctx.strokeStyle = cssColor(colors.border);
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      surface(ctx, cssColor(colors.fill), cssColor(colors.border), left, top, entry.width, height, radius);
       put(ctx, tokens, entry.chip.text, left + 1 + paddingX, top + 1 + paddingY, {
         size: tokens.type.small,
         weight: 500,
@@ -1066,11 +1114,20 @@ function printAspect(print: ExportReviewPrint): number {
   return image.naturalWidth / image.naturalHeight;
 }
 
+/**
+ * The largest box of the print's own aspect that fits the stage, on whole
+ * device pixels.
+ *
+ * The stage is the trader's reading size — two prints must both stay readable —
+ * so the picture does not second-guess it by shrinking a chart into a letterbox
+ * when its file holds fewer pixels: a 3:2 picture in a 16:9 stage is centred in
+ * the stage, and a chart that *is* the stage's shape fills it.
+ */
 function contain(image: HTMLImageElement, x: number, y: number, w: number, h: number): { x: number; y: number; w: number; h: number } {
   const scale = Math.min(w / image.naturalWidth, h / image.naturalHeight);
   const drawnW = image.naturalWidth * scale;
   const drawnH = image.naturalHeight * scale;
-  return { x: x + (w - drawnW) / 2, y: y + (h - drawnH) / 2, w: drawnW, h: drawnH };
+  return { x: snapPixels(x + (w - drawnW) / 2), y: snapPixels(y + (h - drawnH) / 2), w: drawnW, h: drawnH };
 }
 
 /**
@@ -1096,22 +1153,39 @@ function drawPrintPlaceholder(ctx: CanvasRenderingContext2D, tokens: PageTokens,
 }
 
 function drawPrintFrame(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number, print: ExportReviewPrint, radius: number): void {
-  roundRectPath(ctx, x, y, w, h, radius);
+  // The stage's own frame is a border like any other, so it is drawn on the
+  // picture's pixel grid rather than on thirds of one.
+  const stage = crispBox(x, y, w, h);
+  roundRectPath(ctx, snapPixels(x), snapPixels(y), snapPixels(w), snapPixels(h), radius);
   ctx.fillStyle = cssColor(tokens.palette.page);
   ctx.fill();
   ctx.save();
-  roundRectPath(ctx, x, y, w, h, radius);
+  roundRectPath(ctx, snapPixels(x), snapPixels(y), snapPixels(w), snapPixels(h), radius);
   ctx.clip();
   if (!print.image) {
     drawPrintPlaceholder(ctx, tokens, x, y, w, h);
   } else {
+    /*
+     * The print's own pixels, sampled once.
+     *
+     * The source rectangle is the whole file at its natural size — not a
+     * pre-shrunk copy, and not the element's on-screen box — so a capture
+     * bigger than its stage is downsampled from full resolution, and the
+     * smoothing set on the context (`high`) is what makes that a clean filter
+     * rather than the nearest-neighbour hatching a canvas gets by default. Where
+     * a file holds *fewer* pixels than the stage, the stage wins: the chart is
+     * the trade's evidence and shrinking it into a letterbox would cost more
+     * reading than the upscale costs sharpness. Nothing is ever resampled
+     * twice, and the copy lands on whole device pixels.
+     */
     const box = contain(print.image, x, y, w, h);
-    ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
+    const image = print.image;
+    ctx.drawImage(image, 0, 0, image.naturalWidth, image.naturalHeight, box.x, box.y, box.w, box.h);
   }
   ctx.restore();
-  roundRectPath(ctx, x, y, w, h, radius);
+  roundRectPath(ctx, stage.x, stage.y, stage.w, stage.h, radius);
   ctx.strokeStyle = cssColor(tokens.palette.border);
-  ctx.lineWidth = 1;
+  ctx.lineWidth = RULE_WIDTH;
   ctx.stroke();
 }
 
@@ -1305,8 +1379,8 @@ export async function renderReviewPage(
   const height = Math.ceil(
     bodyTop + rowH + (fills ? REVIEW_PAGE_LAYOUT.sectionGap + fills.height : 0) + REVIEW_PAGE_PADDING.bottom,
   );
-  const canvasWidth = Math.round(width * PAGE_SCALE * opts.scale);
-  const canvasHeight = Math.ceil(height * PAGE_SCALE * opts.scale);
+  const canvasWidth = Math.round(width * EXPORT_PIXELS_PER_CSS);
+  const canvasHeight = Math.ceil(height * EXPORT_PIXELS_PER_CSS);
   if (canvasHeight > 32767) {
     throw new Error("The page is taller than one picture can hold. Nothing was cut or shrunk — export a shorter review.");
   }
@@ -1317,12 +1391,18 @@ export async function renderReviewPage(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is unavailable. Export cannot be rendered.");
   ctx.textBaseline = "top";
+  // A print is drawn from its file's own pixels, so wherever the stage is
+  // smaller than the file that copy is a downscale — `high` is what makes it a
+  // clean one instead of the nearest-neighbour hatching a canvas gets for free.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = cssColor(tokens.palette.page);
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   // One scale for the whole page: the live frame's CSS pixels become export
-  // pixels, then the trader's 1x/2x on top. Type, boxes and prints move
-  // together, so nothing here is enlarged on its own.
-  ctx.scale(PAGE_SCALE * opts.scale, PAGE_SCALE * opts.scale);
+  // pixels at 8/3, and it is the same number everywhere. Type, boxes and prints
+  // move together, so nothing here is enlarged on its own — and nothing is
+  // painted small to be stretched up by a viewer afterwards.
+  ctx.scale(EXPORT_PIXELS_PER_CSS, EXPORT_PIXELS_PER_CSS);
 
   const x = REVIEW_PAGE_PADDING.left;
   hero.draw(ctx, x, REVIEW_PAGE_PADDING.top, contentWidth);
@@ -1371,8 +1451,7 @@ export async function renderReviewPage(
     canvas,
     width,
     height,
-    pixelRatio: PAGE_SCALE,
-    scale: opts.scale,
+    pixelRatio: EXPORT_PIXELS_PER_CSS,
     layout: {
       contentWidth,
       columnGap: columns.gap,

@@ -185,7 +185,7 @@ for (const theme of ["light", "dark"]) {
     const trade = fixture(), before = structuredClone(trade);
     const result = await api.renderReviewPage(trade, {
       theme, includeMoney: true, includePrints: false, includeReview: true, includeExecution: true, includeExecutions: true,
-      primaryPrint: 0, scale: 2, dateFormat: "YYYY-MM-DD",
+      primaryPrint: 0, dateFormat: "YYYY-MM-DD",
     }, "UTC", () => null);
     const texts = painted.map(p => p.text);
     assert.ok(texts.includes("MAX POINTS")); assert.ok(texts.includes("+20.00 pts"));
@@ -194,8 +194,9 @@ for (const theme of ["light", "dark"]) {
     assert.ok(texts.join(" ").includes("R (AVG) | R (MAX)"));
     assert.ok(!texts.includes("Gross R")); assert.ok(!texts.includes("+12.50"));
     assert.equal(result.width, 1440);
-    assert.equal(result.pixelRatio, 4 / 3);
-    assert.ok(result.canvas.width === 3840);
+    assert.equal(result.pixelRatio, 8 / 3);
+    assert.ok(result.canvas.width === 3840, `the picture is ${result.canvas.width} px wide, not 3840`);
+    assert.ok(result.canvas.width >= 2880, "the saved picture is narrower than a print-ready page");
     assert.deepEqual(trade, before);
   });
 }

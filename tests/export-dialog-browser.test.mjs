@@ -199,13 +199,16 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       assert.ok(entry.initial.prints.every((print) => print.main.disabled === false), "a Main control is disabled on an included print");
       assert.equal(entry.initial.printHelp, "Choose which prints go on the page; the starred Main print is the one sized largest.");
 
-      assert.equal(entry.initial.scale, "2x");
-      assert.deepEqual(entry.initial.absent, { orientation: false, theme: false, size: false, tradeCard: false });
-      assert.equal(entry.initial.preview.width, 3840, "the 2x preview is not the saved size");
-      assert.ok(entry.initial.preview.height > 600);
+      assert.deepEqual(entry.initial.absent, { orientation: false, theme: false, size: false, scale: false, tradeCard: false });
+      // One quality: the preview canvas is the box it is shown in — its backing
+      // store is that box × the display ratio, so no painted pixel is scaled by
+      // CSS — and the status reports the file's own 3840 px.
+      assert.equal(entry.initial.preview.width, Math.round(entry.initial.preview.cssWidth * entry.initial.preview.ratio), "the preview is not backed by the box it is shown in");
+      assert.ok(entry.initial.preview.cssWidth > 400, `the preview is ${entry.initial.preview.cssWidth}px wide`);
+      assert.ok(Math.abs(entry.initial.preview.cssWidth / entry.initial.preview.cssHeight - entry.initial.preview.width / entry.initial.preview.height) < 0.02, "the preview is not the page's shape");
       assert.equal(entry.initial.preview.label, "Preview of the exported page: the header, Execution & Risk, Review, the prints, Executions.");
       assert.equal(entry.initial.preview.prints, 3, "the preview did not draw the three prints");
-      assert.match(entry.initial.status, /1920 × \d+ at 2x — 3840 × \d+ pixels/);
+      assert.match(entry.initial.status, /^3840 × \d+ pixels\.$/, "the dialog does not report the picture's own pixels");
 
       // Each switch removes its section and re-flows the page.
       assert.deepEqual(entry.toggles.map((toggle) => toggle.label), ["Prints", "Written review", "Execution & Risk", "Executions"]);
@@ -243,13 +246,12 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       assert.equal(entry.allOff.sections, "Preview of the exported page: the header.");
       assert.ok(entry.allOff.height < 400, `all off left a page-shaped hole (${entry.allOff.height})`);
 
-      // Scale: 2x by default, 1x halves the pixels and keeps the composition.
-      assert.equal(entry.scale.default.pressed, "true");
-      assert.equal(entry.scale.default.width, 3840);
-      assert.equal(entry.scale.one.pressed, "true");
-      assert.equal(entry.scale.one.width, 1920);
-      assert.equal(entry.scale.one.height, entry.scale.default.height / 2);
-      assert.equal(entry.scale.back, 3840);
+      // ---- One quality, no switch to change it ----
+      assert.equal(entry.quality.scaleControls, 0, "the dialog still offers an export scale");
+      assert.equal(entry.quality.scaleButtons, 0, "1x/2x is still on the screen");
+      assert.match(entry.quality.saved, /^3840×\d+$/, `the saved picture is not 3840 px wide (${entry.quality.saved})`);
+      assert.doesNotMatch(entry.quality.hint, /1x/i, "the hint still talks about a 1x size");
+      assert.equal(entry.quality.previewRatio, entry.initial.preview.ratio, "the preview backing store is not its box × the display ratio");
 
       // ---- Remembered for the session, and only for the session ----
       assert.deepEqual(entry.beforeClose.map((print) => print.checked), ["true", "true", "false"]);
@@ -261,7 +263,6 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       assert.ok(entry.reopened.sections.includes("the prints"));
       // Money is never carried over: the picture is always explicit about it.
       assert.equal(entry.reopened.money, "false", "money must not be remembered on");
-      assert.equal(entry.reopened.scale, "2x", "the scale is not remembered either");
       assert.deepEqual(entry.reopened.includes.map((row) => row.checked), ["true", "true", "true", "true"]);
       // The print whose file is gone says so on its own row.
       assert.match(entry.reopened.prints[2].captured, /missing or unreadable/, "the print row does not say its file is gone");

@@ -14,8 +14,9 @@ import WebSocket from "ws";
  * The unit test pins the content and the re-flow rules; this one proves the
  * page can be painted as the app would paint it: the four release states (one
  * and three prints, light and dark), each include switch off on its own and all
- * off, a 400-word review that must grow the page instead of clipping, and 1x
- * and 2x output of the same composition. It also mounts the real Trade Detail
+ * off, a 400-word review that must grow the page instead of clipping, and one
+ * quality — 3840 px across — for every one of them. It also mounts the real
+ * Trade Detail
  * view at the export's own 1440 px pane — with the same trade and the same two
  * prints — and compares the picture's box, type and proportions with the live
  * page's computed values.
@@ -154,7 +155,7 @@ test("real Chromium wide review page: states, switches, growth and the live box"
       const picture = byKey[key];
       assert.ok(picture, `${key} was not painted`);
       assert.equal(picture.width, 1440, `${key}: the page is not the live frame's 1440 wide`);
-      assert.equal(picture.pixels.width, 3840, `${key}: 2x output must be 3840 px wide`);
+      assert.equal(picture.pixels.width, 3840, `${key}: the picture must be 3840 px wide`);
       assert.ok(picture.height > 700, `${key}: the page is shorter than any real page`);
       assert.deepEqual(picture.sections, LIVE_ORDER, `${key}: the sections are not the live page's`);
       assert.ok(textOf(picture).includes("wick."), `${key}: the review's last sentence is missing`);
@@ -377,11 +378,33 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     assert.ok(textOf(masked).includes("\u2022\u2022\u2022\u2022"), "the masked page shows no mask");
     assert.doesNotMatch(textOf(masked), /[$€£¥]\s?\d/, "the masked page shows a dollar figure");
 
-    // ---- Output scale ----
-    const oneX = byKey["wide-scale-one"];
-    assert.equal(oneX.canvasWidth, 1920, "1x output is not 1920 wide");
-    assert.equal(oneX.canvasHeight, Math.ceil(oneX.height * 4 / 3), "1x output is not the frame at 4/3");
-    assert.equal(byKey["wide-three-dark"].canvasHeight, Math.ceil(byKey["wide-three-dark"].height * 4 / 3 * 2), "2x output is not twice the 1x height");
+    // ---- One quality: 3840 px across, always ----
+    // The picture used to come in 1920 or 3840 depending on a switch. There is
+    // one now, and the file is wide enough to be read at 100% without the type
+    // going soft: every case is the frame at 8/3, and the MES two-print page —
+    // the trade the proportions were asked for — is 3840 × its own height.
+    const sample = byKey["wide-sample-two-prints"];
+    assert.equal(sample.canvasWidth, 3840, "the MES two-print page is not 3840 px wide");
+    assert.ok(sample.canvasWidth >= 2880, "the saved picture is narrower than a print-ready page");
+    assert.equal(sample.canvasHeight, Math.ceil(sample.height * 8 / 3), "the picture is not the frame at 8/3");
+    assert.ok(sample.formats.png > 100000, `the PNG is suspiciously small (${sample.formats.png} bytes)`);
+    // Every case is the same width whatever is on the page.
+    for (const picture of cases) {
+      assert.equal(picture.canvasWidth, 3840, `${picture.key} is ${picture.canvasWidth} px wide`);
+    }
+
+    // ---- Crisp, not merely big ----
+    // The rule under the hero is a border like any other, so it is proof by
+    // pixel: a 1 px border painted on thirds of a device pixel spreads over
+    // four rows in two greys, and one painted on the grid is exactly three rows
+    // of the same colour, with the page above and the card's surface below.
+    for (const key of ["wide-sample-two-prints", "wide-three-dark", "wide-three-light"]) {
+      const picture = byKey[key];
+      assert.equal(picture.edge.rows.length, 3, `${key}: the card's top border is ${picture.edge.rows.length} device rows, not 3`);
+      assert.equal(new Set(picture.edge.rows).size, 1, `${key}: the card's top border is ${new Set(picture.edge.rows).size} greys, not one colour`);
+      assert.notEqual(picture.edge.rows[0], picture.edge.above, `${key}: the border is not above the card's surface`);
+      assert.notEqual(picture.edge.rows[0], picture.edge.below, `${key}: the border does not sit on the card's fill`);
+    }
 
     // ---- 400 words in What happened: the page grows, nothing is clipped ----
     const long = byKey["wide-long-review"];
@@ -465,8 +488,8 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     closeTo(live.bodyWidth, 1376, 0.6, "live content width");
     assert.deepEqual(frame.padding, { top: 28, right: 32, bottom: 32, left: 32 });
     assert.equal(frame.width, 1440, "the frame is not the live pane's width");
-    assert.equal(frame.scale, 4 / 3, "the picture is not painted at 4/3");
-    assert.equal(frame.pixels, 1920, "1x is not 1920 export px wide");
+    assert.equal(frame.scale, 8 / 3, "the picture is not painted at 8/3");
+    assert.equal(frame.pixels, 3840, "the saved picture is not 3840 export px wide");
     const exec = byKey["wide-three-dark"].cards.find((card) => card.label === "Review workspace");
     const prints = byKey["wide-three-dark"].cards.find((card) => card.label === "Visual analysis");
     assert.ok(exec && prints, "the two columns were not reported");

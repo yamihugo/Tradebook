@@ -12729,15 +12729,8 @@ body.theme-light .tj-export-panel {
   padding-bottom: var(--tj-sp-3); margin-bottom: var(--tj-sp-4); border-bottom: 1px solid var(--background-modifier-border); flex: 0 0 auto;
 }
 .tj-export-title { font-size: var(--tj-fs-head); font-weight: var(--tj-w-bold); margin: 0; }
-.tj-export-preset-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tj-sp-1); }
 /* Match TradeBook's transparent segment/ghost controls, even under Obsidian's native button skin. */
 .tj-export-panel button { appearance: none; background: transparent !important; box-shadow: none !important; font-family: inherit; }
-button.tj-export-preset {
-  border: 1px solid transparent !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important;
-  padding: 4px 8px 3px !important; color: var(--text-muted) !important; font-size: var(--tj-fs-body); cursor: pointer;
-}
-button.tj-export-preset:hover { color: var(--text-normal) !important; border-bottom-color: var(--text-muted) !important; }
-button.tj-export-preset.is-active { color: var(--text-normal) !important; border-bottom-color: var(--text-normal) !important; }
 .tj-export-panel button:focus-visible, .tj-export-panel input:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 .tj-export-body { display: flex; gap: var(--tj-sp-5); align-items: stretch; min-height: 0; flex: 1 1 auto; }
 .tj-export-left { flex: 0 0 320px; min-width: 0; overflow-y: auto; padding-right: var(--tj-sp-1); }
@@ -12833,8 +12826,10 @@ button.tj-export-btn--accent { border-color: var(--interactive-accent) !importan
 .tj-export-wide-panel { width: min(96vw, 1560px); }
 .tj-export-wide-panel .tj-export-left { flex-basis: 340px; }
 .tj-export-wide-preview { align-items: flex-start; justify-content: flex-start; overflow-y: auto; padding: var(--tj-sp-3); }
+/* The preview canvas carries its box in its own width/height (a backing store
+   for the box it is shown in), so nothing here may scale it again. */
 .tj-export-wide-preview canvas {
-  width: 100%; height: auto; max-width: none; max-height: none; display: block;
+  width: auto; height: auto; max-width: none; max-height: none; display: block;
   border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 /* Privacy mode owns the money switch: it stays readable, but it does not move. */
