@@ -9,17 +9,19 @@ import { build } from "esbuild";
 import WebSocket from "ws";
 
 /**
- * The export dialog around the page: the one promise a picture cannot show.
+ * The export dialog around the page: what it offers, and what it promises.
  *
- * When privacy mode is on, the export starts masked, the switch is off, and the
- * dialog says a saved picture cannot be un-masked later. This runs the real
- * Trade Detail view in Chromium, opens the real dialog and reads the live DOM.
+ * This runs the real Trade Detail view in Chromium, opens the real dialog and
+ * reads the live DOM: the controls as a trader reads them, the per-print list
+ * with its capture times and its one Main control, each switch and each choice
+ * re-flowing the preview, a print whose file is gone saying so, privacy mode
+ * owning the money switch, and the choices surviving a close and reopen.
  */
 
 const root = path.resolve(import.meta.dirname, "..");
 const available = chromiumAvailable();
 
-test("real Chromium export dialog: privacy starts off and says what a picture cannot undo", { timeout: 120000, skip: available ? false : "Chromium is required for the dialog test" }, async () => {
+test("real Chromium export dialog: pick the prints, read the controls, keep the promise", { timeout: 240000, skip: available ? false : "Chromium is required for the dialog test" }, async () => {
   const dir = process.env.EXPORT_DIALOG_ARTIFACTS || await mkdtemp(path.join(tmpdir(), "export-dialog-"));
   await mkdir(dir, { recursive: true });
   const profile = await mkdtemp(path.join(tmpdir(), "export-dialog-chromium-"));
@@ -141,10 +143,19 @@ test("real Chromium export dialog: privacy starts off and says what a picture ca
       if (ready.result.value) break;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    const response = await cdp("Runtime.evaluate", { expression: "window.ExportDialog.runDialogCases()", awaitPromise: true, returnByValue: true, timeout: 90000 });
+    const response = await cdp("Runtime.evaluate", { expression: "window.ExportDialog.runDialogCases()", awaitPromise: true, returnByValue: true, timeout: 180000 });
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
     const { cases } = response.result.value;
     await writeFile(path.join(dir, "dialog.json"), JSON.stringify(cases, null, 2));
+
+    // Photograph the dialog itself: the controls as a trader reads them can only
+    // be checked by eye, and this is the same DOM the assertions just read.
+    if (process.env.EXPORT_DIALOG_ARTIFACTS) {
+      await cdp("Runtime.evaluate", { expression: "window.ExportDialog.openDialogForPicture()", awaitPromise: true, returnByValue: true, timeout: 60000 });
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      const shot = await cdp("Page.captureScreenshot", { format: "png" });
+      await writeFile(path.join(dir, "dialog.png"), Buffer.from(String(shot.data), "base64"));
+    }
 
     const masked = cases.find((entry) => entry.privacy);
     const open = cases.find((entry) => !entry.privacy);
@@ -153,6 +164,7 @@ test("real Chromium export dialog: privacy starts off and says what a picture ca
     assert.ok(masked.pageStillThere, "closing the dialog must leave the trade page alone");
 
     for (const entry of [masked, open]) {
+      const where = entry.privacy ? "privacy on" : "privacy off";
       assert.equal(entry.initial.title, "Export review page");
       assert.equal(entry.initial.role, "dialog");
       assert.equal(entry.initial.modal, "true");
@@ -164,29 +176,67 @@ test("real Chromium export dialog: privacy starts off and says what a picture ca
         { label: "JPG", aria: "Download JPG" },
         { label: "Copy", aria: "Copy image" },
       ]);
+      // The switches, as they read on screen.
       assert.deepEqual(entry.initial.includes, [
         { label: "Prints", checked: "true" },
         { label: "Written review", checked: "true" },
         { label: "Execution & Risk", checked: "true" },
+        { label: "Executions", checked: "true" },
       ]);
+      // The print list: every print, by name and capture time, all on, one Main.
+      assert.deepEqual(entry.initial.prints.map((print) => print.name), ["Print 1", "Print 2", "Print 3"], where);
+      assert.deepEqual(
+        entry.initial.prints.map((print) => print.captured),
+        ["Captured 2026-12-04, 10:12", "Captured 2026-12-04, 10:26", "Captured 2026-12-04, 10:41"],
+        where,
+      );
+      assert.ok(entry.initial.prints.every((print) => print.thumb), "a print row has no thumbnail");
+      assert.deepEqual(entry.initial.prints.map((print) => print.checked), ["true", "true", "true"], "every print starts on");
+      assert.deepEqual(entry.initial.prints.map((print) => print.main.pressed), ["true", "false", "false"], "the first print leads until one is chosen");
+      assert.ok(entry.initial.prints.every((print) => print.main.disabled === false), "a Main control is disabled on an included print");
+      assert.equal(entry.initial.printHelp, "Choose which prints go on the page; Main marks the large one.");
+
       assert.equal(entry.initial.scale, "2x");
       assert.deepEqual(entry.initial.absent, { orientation: false, theme: false, size: false, tradeCard: false });
       assert.equal(entry.initial.preview.width, 3840, "the 2x preview is not the saved size");
       assert.ok(entry.initial.preview.height > 600);
-      assert.equal(entry.initial.preview.label, "Preview of the exported page: the header, Execution & Risk, Review, the prints.");
+      assert.equal(entry.initial.preview.label, "Preview of the exported page: the header, Execution & Risk, Executions, Review, the prints.");
+      assert.equal(entry.initial.preview.prints, 3, "the preview did not draw the three prints");
       assert.match(entry.initial.status, /1920 × \d+ at 2x — 3840 × \d+ pixels/);
 
-      // Each include switch removes its section and re-flows the page.
-      assert.deepEqual(entry.toggles.map((toggle) => toggle.label), ["Prints", "Written review", "Execution & Risk"]);
+      // Each switch removes its section and re-flows the page.
+      assert.deepEqual(entry.toggles.map((toggle) => toggle.label), ["Prints", "Written review", "Execution & Risk", "Executions"]);
       for (const toggle of entry.toggles) {
         assert.equal(toggle.changed, true, `${toggle.label} off did not change the page`);
         assert.ok(!toggle.sections.includes(toggle.away), `${toggle.label} off still shows ${toggle.away}`);
       }
-      assert.equal(entry.toggles[0].sections, "Preview of the exported page: the header, Execution & Risk, Review.");
-      assert.equal(entry.toggles[1].sections, "Preview of the exported page: the header, Execution & Risk, the prints.");
-      assert.equal(entry.toggles[2].sections, "Preview of the exported page: the header, Review, the prints.");
+      assert.equal(entry.toggles[0].sections, "Preview of the exported page: the header, Execution & Risk, Executions, Review.");
+      assert.equal(entry.toggles[1].sections, "Preview of the exported page: the header, Execution & Risk, Executions, the prints.");
+      assert.equal(entry.toggles[2].sections, "Preview of the exported page: the header, Executions, Review, the prints.");
+      assert.equal(entry.toggles[3].sections, "Preview of the exported page: the header, Execution & Risk, Review, the prints.");
 
-      // All three off is a short, deliberate page, not a hole.
+      // ---- Picking the prints ----
+      // One of three: only that print is drawn, and it is the large one.
+      assert.deepEqual(entry.oneOfThree.prints.map((print) => print.checked), ["false", "true", "false"], where);
+      assert.equal(entry.oneOfThree.drawn, 1, "one chosen print did not draw one print");
+      assert.ok(entry.oneOfThree.sections.includes("the prints"), "one chosen print closed the prints column");
+      // All three: three prints again.
+      assert.equal(entry.allThree.drawn, 3, "three chosen prints did not draw three prints");
+      // Two with the second set as the main print.
+      assert.deepEqual(entry.twoSecondLead.prints.map((print) => print.main.pressed), ["false", "true", "false"], where);
+      assert.equal(entry.twoSecondLead.drawn, 2, "two chosen prints did not draw two prints");
+      assert.deepEqual(entry.twoSecondLead.prints.map((print) => print.checked), ["true", "true", "false"], where);
+      // None chosen: the right column closes and the page is exactly the page
+      // that "Prints off" produces.
+      assert.equal(entry.none.drawn, 0, "no print chosen still drew a print");
+      assert.ok(!entry.none.sections.includes("the prints"), "no print chosen left the prints column open");
+      assert.equal(entry.none.height, entry.printsOffHeight, "no print chosen is not the same page as prints off");
+      assert.equal(entry.none.prints.filter((print) => print.checked === "true").length, 0);
+      // A print whose file is gone: the render survives and says which one.
+      assert.equal(entry.missing.drawn, 1, "a missing print took the readable one with it");
+      assert.ok(entry.missing.sections.includes("the prints"), "a missing print dropped the prints column");
+      assert.match(entry.missing.status, /Print 2 could not be loaded/, "the dialog does not say which print is missing");
+      // Everything off is a short, deliberate page, not a hole.
       assert.equal(entry.allOff.sections, "Preview of the exported page: the header.");
       assert.ok(entry.allOff.height < 320, `all off left a page-shaped hole (${entry.allOff.height})`);
 
@@ -197,6 +247,21 @@ test("real Chromium export dialog: privacy starts off and says what a picture ca
       assert.equal(entry.scale.one.width, 1920);
       assert.equal(entry.scale.one.height, entry.scale.default.height / 2);
       assert.equal(entry.scale.back, 3840);
+
+      // ---- Remembered for the session, and only for the session ----
+      assert.deepEqual(entry.beforeClose.map((print) => print.checked), ["true", "true", "false"]);
+      assert.deepEqual(entry.beforeClose.map((print) => print.main.pressed), ["false", "true", "false"]);
+      assert.deepEqual(entry.reopened.prints.map((print) => print.name), ["Print 1", "Print 2", "Print 3"]);
+      assert.deepEqual(entry.reopened.prints.map((print) => print.checked), ["true", "true", "false"], "the print choice was not remembered");
+      assert.deepEqual(entry.reopened.prints.map((print) => print.main.pressed), ["false", "true", "false"], "the main print was not remembered");
+      assert.equal(entry.reopened.drawn, 2, "the reopened preview does not match the remembered choice");
+      assert.ok(entry.reopened.sections.includes("the prints"));
+      // Money is never carried over: the picture is always explicit about it.
+      assert.equal(entry.reopened.money, "false", "money must not be remembered on");
+      assert.equal(entry.reopened.scale, "2x", "the scale is not remembered either");
+      assert.deepEqual(entry.reopened.includes.map((row) => row.checked), ["true", "true", "true", "true"]);
+      // The print whose file is gone says so on its own row.
+      assert.match(entry.reopened.prints[2].captured, /missing or unreadable/, "the print row does not say its file is gone");
     }
 
     // Privacy on: masked by default, the switch cannot move, and it says why.
@@ -218,7 +283,22 @@ test("real Chromium export dialog: privacy starts off and says what a picture ca
     assert.match(open.money.help, /readable in the picture/);
     assert.equal(open.money.pictureChanged, true, "including money must change the picture");
 
-    console.log(`Real Chromium: export dialog opened from the head button in both privacy states; only format, includes, money and scale offered; each switch re-flowed the preview; ${masked.initial.preview.width} × ${masked.initial.preview.height} preview at 2x. Artifacts: ${dir}`);
+    console.log(JSON.stringify({
+      controls: masked.initial.includes,
+      prints: masked.initial.prints,
+      sections: masked.initial.preview.label,
+      states: {
+        oneOfThree: { drawn: masked.oneOfThree.drawn, sections: masked.oneOfThree.sections },
+        allThree: { drawn: masked.allThree.drawn },
+        twoSecondLead: { drawn: masked.twoSecondLead.drawn, main: masked.twoSecondLead.prints.map((print) => print.main.pressed) },
+        none: { drawn: masked.none.drawn, height: masked.none.height, printsOffHeight: masked.printsOffHeight },
+        missing: masked.missing.status,
+        allOff: masked.allOff,
+      },
+      remembered: { beforeClose: masked.beforeClose.map((print) => [print.checked, print.main.pressed]), reopened: masked.reopened.prints.map((print) => [print.checked, print.main.pressed]) },
+      preview: `${masked.initial.preview.width} × ${masked.initial.preview.height}`,
+    }, null, 2));
+    console.log(`Real Chromium: export dialog opened from the head button in both privacy states; ${masked.initial.prints.length} prints listed with their capture times and one Main; each switch and each print choice re-flowed the preview; a missing print said so; the choice survived a reopen. Artifacts: ${dir}`);
   } finally {
     socket?.close();
     child.kill("SIGTERM");

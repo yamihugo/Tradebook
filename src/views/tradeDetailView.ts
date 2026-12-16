@@ -5,7 +5,7 @@ import { hasRecordedCosts } from "../lib/costs";
 import type { ExecutionEditCandidate } from "../lib/executionEdits";
 import { applyExecutionEdits } from "../lib/executionEdits";
 import { renderAppShell } from "../ui";
-import { fmtMoney, fmtMoney2, fmtMoneyAbs, fmtPrice, zoneShortLabel } from "../tz";
+import { fmtMoney, fmtMoney2, fmtMoneyAbs, fmtPrice, toZone, zoneShortLabel } from "../tz";
 import { formatDate, mountDateField, parseDateInput } from "../lib/dates";
 import { legBaseKey } from "../lib/copy";
 import { confirmAction } from "../lib/confirm";
@@ -41,7 +41,7 @@ import {
 } from "../lib/printGroupAttach";
 import { type PrintGroup } from "../lib/printGroup";
 import { attachTip } from "../lib/tip";
-import { fillIndex, fillLabel, fillSet, FillSet, isBreakEven, maxExitPoints, toneClass, tradePoints } from "../lib/fills";
+import { fillIndex, fillLabel, fillPoints, fillSet, FillSet, isBreakEven, maxExitPoints, toneClass, tradePoints } from "../lib/fills";
 import { maxExitR } from "../lib/risk";
 import { knownFuturesSpec } from "../futures";
 import { sessionOf } from "../lib/sessions";
@@ -59,6 +59,48 @@ import { parsePlannedNumber, reviewStatus, planDifferences, type ReviewCheckKey,
 export const TRADE_DETAIL_VIEW_TYPE = "tradebook-trade-detail-view";
 
 import { renderReviewPage, type ExportReviewOptions } from "../lib/exportReviewPage";
+
+/**
+ * The export dialog's choices, remembered for this app session only.
+ *
+ * What goes on one picture is a decision about that picture, not a property of
+ * the trade: a trader who shares one masked page must not have changed every
+ * later export, and a note is not a place to keep a UI preference. So this
+ * lives in memory, keyed by the trade, and dies with the session — nothing here
+ * is written to settings or to the trade note.
+ *
+ * The three things it does *not* remember are deliberate: money always starts
+ * hidden (a saved picture cannot be un-masked later, so it is never carried
+ * over), scale always starts at 2x, and the theme always follows the app.
+ */
+interface ExportChoice {
+  /** Print files the trader left out. Everything else is on, including new prints. */
+  hidden: string[];
+  /** The file the trader made the main print; null means "the first one left on". */
+  lead: string | null;
+  includePrints: boolean;
+  includeReview: boolean;
+  includeExecution: boolean;
+  includeExecutions: boolean;
+}
+
+const exportChoices = new Map<string, ExportChoice>();
+
+/** The session's choice for a trade, or a fresh all-on choice. */
+function exportChoiceFor(id: string, lead: string | null): ExportChoice {
+  const found = exportChoices.get(id);
+  if (found) return found;
+  const fresh: ExportChoice = {
+    hidden: [],
+    lead,
+    includePrints: true,
+    includeReview: true,
+    includeExecution: true,
+    includeExecutions: true,
+  };
+  exportChoices.set(id, fresh);
+  return fresh;
+}
 
 function reviewStateHint(state: ReviewState): string {
   switch (state) {
@@ -1998,16 +2040,10 @@ export class TradeDetailView extends ItemView {
       row.createEl("td", { cls: "r", text: `${f.qty}`, attr: { "data-execution-field": "qty" } });
       row.createEl("td", { cls: "r", text: fmtPrice(f.price), attr: { "data-execution-field": "price" } });
       const be = isExit && set.explicit && isBreakEven(f, set.avgEntry, pointValue);
-      // Exit points use that fill's matched-lot gross P&L, divided by its own
-      // contracts and point value. This keeps scale-ins and break-even exits
-      // from being replaced by a best-price estimate or an averaged entry.
-      const points = be
-        ? 0
-        : isExit && Number.isFinite(f.pnl) && pointValue > 0 && f.qty > 0
-        ? (f.pnl as number) / (pointValue * f.qty)
-        : !set.explicit && isExit && set.avgEntry > 0
-        ? t.direction === "long" ? f.price - set.avgEntry : set.avgEntry - f.price
-        : NaN;
+      // The fill's own matched-lot points, from the one rule the export shares
+      // (`fillPoints`): scale-ins and break-even exits are never replaced by an
+      // averaged entry or a best-price estimate.
+      const points = fillPoints(f, set, pointValue, t.direction);
       row.createEl("td", { cls: "r", text: Number.isFinite(points) ? `${points >= 0 ? "+" : ""}${points.toFixed(2)}` : "—" });
       const pnlCell = row.createEl("td", { cls: "r tj-tbl-pnl" });
       if (!Number.isFinite(f.pnl)) pnlCell.setText("—");
@@ -3084,6 +3120,23 @@ export class TradeDetailView extends ItemView {
     try { return this.app.vault.getResourcePath(file); } catch { return null; }
   }
 
+  /**
+   * When a print was captured: the vault file's own creation time, written in
+   * the app's date format and the trader's time zone — the same stamp the rest
+   * of the app reads, not a second clock invented for the dialog. A print whose
+   * file cannot be resolved has no time to show, and gets an empty string so
+   * the caller can say the more useful thing instead.
+   */
+  printCapturedAt(link: string): string {
+    const file = this.resolveImageFile(link);
+    const created = file?.stat?.ctime;
+    if (!Number.isFinite(created)) return "";
+    const wall = toZone(new Date(created as number), this.plugin.settings.timeZone);
+    const day = formatDate(wall.date, this.plugin.settings.dateFormat);
+    const clock = (wall.time || "").slice(0, 5);
+    return [`Captured ${day}`, clock].filter(Boolean).join(", ");
+  }
+
   // ---- Export the review page as a picture (1.1.4) ----
   /**
    * The one export surface: the Trade Detail page the trader is reading, in
@@ -3114,15 +3167,22 @@ export class TradeDetailView extends ItemView {
     const appTheme = document.body.classList.contains("theme-light") ? "light" : "dark";
     const privacy = privacyOn(this.plugin.settings);
     const entries = this.resolveScreenshotEntries(t);
+    // The print the trader was reading is the lead until they name another one.
+    const reading = entries.length ? Math.max(0, Math.min(this._activePrint, entries.length - 1)) : 0;
+    const choice = exportChoiceFor(t.id, entries[reading]?.entry.file ?? null);
     const opts: ExportReviewOptions = {
       theme: appTheme,
       // Off, not "whatever privacy mode says": the picture is explicit about
       // money, and an export is the one surface that cannot be un-shared.
       includeMoney: false,
-      includePrints: true,
-      includeReview: true,
-      includeExecution: true,
-      primaryPrint: entries.length ? Math.max(0, Math.min(this._activePrint, entries.length - 1)) : 0,
+      includePrints: choice.includePrints,
+      includeReview: choice.includeReview,
+      includeExecution: choice.includeExecution,
+      includeExecutions: choice.includeExecutions,
+      // The lead and the kept prints are decided with the list below; these are
+      // the values the dialog opens with.
+      primaryPrint: reading,
+      printIndices: entries.map((_, index) => index),
       scale: 2,
       dateFormat: this.plugin.settings.dateFormat,
     };
@@ -3157,15 +3217,15 @@ export class TradeDetailView extends ItemView {
     const leftCol = body.createDiv({ cls: "tj-export-left" });
     const rightCol = body.createDiv({ cls: "tj-export-right" });
 
-    // ── Include: the three sections the picture can leave out ----
+    // ── Include: the sections the picture can leave out ----
     const includeSection = leftCol.createDiv({ cls: "tj-export-section" });
     includeSection.createDiv({ cls: "tj-export-section-title", text: "Include" });
 
-    type IncludeKey = "includePrints" | "includeReview" | "includeExecution";
+    type IncludeKey = "includePrints" | "includeReview" | "includeExecution" | "includeExecutions";
     const optionRow = (host: HTMLElement, key: IncludeKey, label: string, desc: string): void => {
       const row = host.createDiv({
-        cls: "tj-export-option" + (opts[key] ? " on" : ""),
-        attr: { role: "checkbox", "aria-checked": String(opts[key]), tabindex: "0", "aria-label": label },
+        cls: "tj-export-option" + (choice[key] ? " on" : ""),
+        attr: { role: "checkbox", "aria-checked": String(choice[key]), tabindex: "0", "aria-label": label },
       });
       const box = row.createDiv({ cls: "tj-export-checkbox" });
       box.setAttribute("aria-hidden", "true");
@@ -3173,9 +3233,11 @@ export class TradeDetailView extends ItemView {
       text.createDiv({ cls: "tj-export-option-label", text: label });
       text.createDiv({ cls: "tj-export-option-desc", text: desc });
       const toggle = (): void => {
-        opts[key] = !opts[key];
-        row.toggleClass("on", opts[key]);
-        row.setAttribute("aria-checked", String(opts[key]));
+        choice[key] = !choice[key];
+        row.toggleClass("on", choice[key]);
+        row.setAttribute("aria-checked", String(choice[key]));
+        syncOptions();
+        paintPrintRows();
         schedulePreview();
       };
       row.addEventListener("click", toggle);
@@ -3186,9 +3248,131 @@ export class TradeDetailView extends ItemView {
         toggle();
       });
     };
-    optionRow(includeSection, "includePrints", "Prints", "The chosen print large, the others beneath it.");
+    optionRow(includeSection, "includePrints", "Prints", "The prints you pick below — the main one large, the others beneath it.");
     optionRow(includeSection, "includeReview", "Written review", "Self-rating, psychology, mistakes and your two prompts.");
     optionRow(includeSection, "includeExecution", "Execution & Risk", "Entry and exit, contracts, P&L, R, stop, risk, fees, session, strategy.");
+    optionRow(includeSection, "includeExecutions", "Executions", "Each fill's time, side, size, price, points and P&L, under Execution & Risk.");
+
+    // ── Prints on the page: every print, its capture time, one main ----
+    //
+    // The list is the trade's own prints in the note's order. Each row decides
+    // whether that print is in the picture; the "Main" control decides which of
+    // the included ones is the large one at the top of the right column. With
+    // nothing included the right column collapses and the page re-flows exactly
+    // as the Prints switch being off.
+    const printSection = leftCol.createDiv({
+      cls: "tj-export-print-section",
+      attr: { role: "group", "aria-label": "Prints on the page" },
+    });
+    printSection.createDiv({ cls: "tj-export-section-title", text: "Prints on the page" });
+    const printHelp = printSection.createDiv({ cls: "tj-export-print-help" });
+
+    interface PrintControl {
+      index: number;
+      file: string;
+      row: HTMLElement;
+      pick: HTMLButtonElement;
+      main: HTMLButtonElement;
+    }
+    const printControls: PrintControl[] = [];
+    const included = (file: string): boolean => !choice.hidden.includes(file);
+
+    /** The options the painter is given, from the list above. */
+    const syncOptions = (): void => {
+      const kept = printControls.filter((control) => included(control.file));
+      opts.includePrints = choice.includePrints;
+      opts.includeReview = choice.includeReview;
+      opts.includeExecution = choice.includeExecution;
+      opts.includeExecutions = choice.includeExecutions;
+      opts.printIndices = kept.map((control) => control.index);
+      const lead = kept.find((control) => control.file === choice.lead) ?? kept[0];
+      opts.primaryPrint = lead ? lead.index : 0;
+    };
+
+    const paintPrintRows = (): void => {
+      const kept = printControls.filter((control) => included(control.file));
+      const lead = kept.find((control) => control.file === choice.lead) ?? kept[0];
+      for (const control of printControls) {
+        const on = included(control.file);
+        const isLead = !!lead && lead.file === control.file;
+        control.pick.toggleClass("on", on);
+        control.pick.setAttribute("aria-checked", String(on));
+        // A print that is off the page cannot be the large one, and with the
+        // Prints switch off the whole list is inert — but the choices stay, so
+        // turning prints back on restores exactly what the trader picked.
+        control.pick.disabled = !choice.includePrints;
+        control.pick.setAttribute("aria-disabled", String(!choice.includePrints));
+        control.main.disabled = !choice.includePrints || !on;
+        control.main.setAttribute("aria-disabled", String(!choice.includePrints || !on));
+        control.main.toggleClass("is-lead", isLead);
+        control.main.setAttribute("aria-pressed", String(isLead));
+        control.row.toggleClass("is-off", !on);
+      }
+      printHelp.setText(
+        !printControls.length
+          ? "This trade has no prints yet."
+          : !choice.includePrints
+            ? "Prints are left out of this picture. Turn Prints back on to choose them."
+            : !kept.length
+              ? "No print is chosen, so the prints column closes and the review stands on its own."
+              : kept.length === 1
+                ? "One print on the page. Tick another to add it."
+                : "Choose which prints go on the page; Main marks the large one.",
+      );
+    };
+
+    entries.forEach((entry, index) => {
+      const file = entry.entry.file;
+      const row = printSection.createDiv({ cls: "tj-export-print-row" });
+      const pick = row.createEl("button", {
+        cls: "tj-export-print-pick" + (included(file) ? " on" : ""),
+        attr: { type: "button", role: "checkbox", "aria-checked": String(included(file)), "aria-label": `Print ${index + 1}` },
+      });
+      const box = pick.createSpan({ cls: "tj-export-checkbox", attr: { "aria-hidden": "true" } });
+      setIcon(box, "check");
+      const source = this.resolveImage(file);
+      if (source) {
+        pick.createEl("img", { cls: "tj-export-print-thumb", attr: { src: source, alt: "", loading: "lazy" } });
+      } else {
+        const missing = pick.createSpan({ cls: "tj-export-print-thumb is-empty", attr: { "aria-hidden": "true" } });
+        missing.setText("?");
+      }
+      const text = pick.createSpan({ cls: "tj-export-option-text" });
+      text.createSpan({ cls: "tj-export-option-label", text: `Print ${index + 1}` });
+      const captured = this.printCapturedAt(file);
+      text.createSpan({
+        cls: "tj-export-option-desc",
+        // A print with no resolvable file has no capture time to show, and the
+        // one thing worth saying instead is why it cannot be drawn.
+        text: captured || (source ? "No capture time recorded." : "The file is missing or unreadable."),
+      });
+
+      const main = row.createEl("button", {
+        cls: "tj-export-main",
+        text: "Main",
+        attr: { type: "button", "aria-label": `Main print ${index + 1}`, "aria-pressed": "false" },
+      });
+
+      pick.addEventListener("click", () => {
+        const next = !included(file);
+        choice.hidden = choice.hidden.filter((name) => name !== file);
+        if (!next) choice.hidden.push(file);
+        paintPrintRows();
+        syncOptions();
+        schedulePreview();
+      });
+      main.addEventListener("click", () => {
+        if (!included(file)) return;
+        choice.lead = file;
+        paintPrintRows();
+        syncOptions();
+        schedulePreview();
+      });
+
+      printControls.push({ index, file, row, pick, main });
+    });
+    syncOptions();
+    paintPrintRows();
 
     // ── Money: off by default, and privacy mode owns it ----
     const moneySection = leftCol.createDiv({ cls: "tj-export-section" });

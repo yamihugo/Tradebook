@@ -132,7 +132,7 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     const response = await cdp("Runtime.evaluate", { expression: "window.ReviewPagePictures.runReviewPageCases()", awaitPromise: true, returnByValue: true, timeout: 150000 });
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
     const { cases, live, layout, frame } = response.result.value ?? {};
-    assert.ok(Array.isArray(cases) && cases.length >= 12, `the review page cases did not run: ${JSON.stringify({ keys: Object.keys(response.result.value ?? {}), count: cases?.length })}`);
+    assert.ok(Array.isArray(cases) && cases.length >= 20, `the review page cases did not run: ${JSON.stringify({ keys: Object.keys(response.result.value ?? {}), count: cases?.length })}`);
     await writeFile(path.join(dir, "cases.json"), JSON.stringify(cases, null, 2));
     await writeFile(path.join(dir, "live.json"), JSON.stringify({ live, layout, frame }, null, 2));
     if (process.env.WIDE_REVIEW_ARTIFACTS) {
@@ -151,9 +151,12 @@ test("real Chromium wide review page: states, switches, growth and the live box"
       assert.equal(picture.width, 1920, `${key}: the page is not 1920 wide`);
       assert.equal(picture.canvasWidth, 3840, `${key}: 2x output must be 3840 px wide`);
       assert.ok(picture.height > 700, `${key}: the landscape page is shorter than any real page`);
-      assert.deepEqual(picture.sections, ["the header", "Execution & Risk", "Review", "the prints"], `${key}: the sections are not the live page's`);
+      assert.deepEqual(picture.sections, ["the header", "Execution & Risk", "Executions", "Review", "the prints"], `${key}: the sections are not the live page's`);
       assert.ok(textOf(picture).includes("wick."), `${key}: the review's last sentence is missing`);
       assert.ok(textOf(picture).includes("Pullback continuation"), `${key}: the strategy is missing`);
+      // The fills are on the page, under Execution & Risk and above the review.
+      assert.ok(picture.text.includes("SIDE"), `${key}: the execution table is missing`);
+      assert.deepEqual(picture.text.filter((value) => value === "TIME" || value === "PRICE").length, 2, `${key}: the execution columns are not there`);
       assert.equal(picture.warnings.length, 0, `${key}: an unexpected warning: ${picture.warnings.join(" ")}`);
     }
     assert.equal(byKey["wide-one-dark"].images.length, 1, "one print is one picture");
@@ -205,6 +208,78 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     assert.equal(printsOnly.cards.length, 1, "prints alone still painted a review surface");
     assert.equal(printsOnly.cards[0].width, 1856, "prints alone did not take the page width");
     assert.equal(printsOnly.cards[0].x, 32, "prints alone are not on the page's left axis");
+
+    const noFills = byKey["wide-no-executions"];
+    assert.ok(!noFills.sections.includes("Executions"), "executions off still painted the list");
+    assert.ok(!noFills.text.includes("SIDE"), "executions off still drew the fill columns");
+    assert.ok(noFills.sections.includes("Review"), "executions off took the review with it");
+    assert.equal(noFills.warnings.length, 0, "a switch off is not a warning");
+
+    // ---- The print list ----
+    // One print chosen of three: one picture, no thumbnails, no stray slot.
+    const oneOfThree = byKey["wide-print-one-of-three"];
+    assert.deepEqual(oneOfThree.sections, ["the header", "Execution & Risk", "Executions", "Review", "the prints"], "one print still paints the prints column");
+    assert.equal(oneOfThree.images.length, 1, "one chosen print drew more than one picture");
+    assert.ok(!oneOfThree.text.some((value) => value === "Print 1" || value === "Print 3"), "a print that was left out is still on the page");
+    assert.ok(oneOfThree.text.includes("Print 2"), "the chosen print lost its label");
+
+    // None chosen of three: the right column closes and the review re-flows
+    // exactly as the Prints switch being off — it does not stretch to 1856.
+    const none = byKey["wide-print-none"];
+    assert.deepEqual(none.sections, ["the header", "Execution & Risk", "Executions", "Review"], "no print chosen still painted a prints column");
+    assert.equal(none.images.length, 0, "no print chosen still drew an image");
+    assert.equal(none.cards.length, 1, "no print chosen left a surface behind");
+    assert.equal(none.cards[0].width, byKey["wide-no-prints"].cards[0].width, "no print chosen does not re-flow like prints off");
+    closeTo(none.cards[0].x, byKey["wide-no-prints"].cards[0].x, 0.01, "no print chosen is not centred like prints off");
+    assert.equal(none.height, byKey["wide-no-prints"].height, "no print chosen is not the same page as prints off");
+
+    // Two chosen, the second of them the lead: the ultra-wide chart is the large
+    // one and it sits at the top of the right column, above the remaining thumb.
+    const twoSecondLead = byKey["wide-print-two-second-lead"];
+    assert.equal(twoSecondLead.images.length, 2, "two chosen prints are not two pictures");
+    const large = [...twoSecondLead.images].sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    const small = [...twoSecondLead.images].sort((a, b) => b.w * b.h - a.w * a.h)[1];
+    assert.ok(large.sourceRatio > 2, `the lead is not the ultra-wide chart (${large.sourceRatio})`);
+    assert.ok(large.y <= small.y, "the lead is not the top picture in the column");
+    assert.ok(!textOf(twoSecondLead).includes("Print 2"), "the print that was left out is still on the page");
+    assert.ok(twoSecondLead.text.includes("Print 3"), "the chosen lead lost its own number");
+
+    // ---- A print whose file is missing ----
+    const missingThumb = byKey["wide-print-missing-thumb"];
+    assert.deepEqual(missingThumb.sections, ["the header", "Execution & Risk", "Executions", "Review", "the prints"], "a missing print dropped its section");
+    assert.equal(missingThumb.images.length, 2, "the readable prints were not drawn");
+    const thumbNotice = missingThumb.placedText.find((entry) => entry.text === "Print 2".toUpperCase());
+    assert.ok(thumbNotice, "the missing print has no slot on the page");
+    assert.ok(textOf(missingThumb).includes("missing or unreadable"), "the missing print's slot says nothing");
+    assert.equal(missingThumb.warnings.length, 1, "a missing print must be reported");
+    assert.match(missingThumb.warnings[0], /Print 2/);
+
+    const missingLead = byKey["wide-print-missing-lead"];
+    const leadNotice = missingLead.placedText.find((entry) => entry.text === "Print 2".toUpperCase());
+    assert.ok(leadNotice, "the missing lead has no slot on the page");
+    const thumbImage = [...missingLead.images].sort((a, b) => a.y - b.y)[0];
+    assert.ok(leadNotice.y < thumbImage.y, "the missing lead was not kept at the top of the column");
+    assert.ok(textOf(missingLead).includes("missing or unreadable"), "the missing lead says nothing on the page");
+
+    // ---- The fill ledger ----
+    const oneFill = byKey["wide-one-fill"];
+    const eightFills = byKey["wide-eight-fills"];
+    for (const [key, picture] of [["wide-one-fill", oneFill], ["wide-eight-fills", eightFills]]) {
+      assert.deepEqual(picture.sections, ["the header", "Execution & Risk", "Executions", "Review"], `${key}: the fill list is not between the card and the review`);
+      assert.ok(picture.text.includes("SIDE"), `${key}: the fill list has no columns`);
+    }
+    // One fill is one row, and it is the trade's own fill, not a header alone.
+    assert.ok(oneFill.text.includes("09:35:00"), "the single fill's time is missing");
+    assert.equal(oneFill.text.filter((value) => value === "6,000").length, 1, "one fill is not one row");
+    // Eight fills are eight rows, in execution order, and the page grew.
+    const times = ["09:35:00", "09:38:00", "09:41:00", "09:44:00", "09:50:00", "09:55:00", "10:00:00", "10:05:00"];
+    const positions = times.map((time) => eightFills.text.indexOf(time));
+    assert.ok(positions.every((position) => position >= 0), "a fill's time is missing from the page");
+    assert.deepEqual([...positions].sort((a, b) => a - b), positions, "the fills are not in execution order");
+    assert.ok(
+      eightFills.height >= oneFill.height + 7 * 20,
+      `eight fills did not grow the page (${eightFills.height} vs ${oneFill.height})`,
+    );
 
     // ---- Money ----
     const masked = byKey["wide-masked"];

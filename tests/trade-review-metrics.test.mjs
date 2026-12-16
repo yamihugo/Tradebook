@@ -184,7 +184,7 @@ for (const theme of ["light", "dark"]) {
     painted.length = 0;
     const trade = fixture(), before = structuredClone(trade);
     const result = await api.renderReviewPage(trade, {
-      theme, includeMoney: true, includePrints: false, includeReview: true, includeExecution: true,
+      theme, includeMoney: true, includePrints: false, includeReview: true, includeExecution: true, includeExecutions: true,
       primaryPrint: 0, scale: 2, dateFormat: "YYYY-MM-DD",
     }, "UTC", () => null);
     const texts = painted.map(p => p.text);

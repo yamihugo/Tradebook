@@ -2,11 +2,12 @@
  * The exported Trade Detail page — the one a trader reviews, in landscape.
  *
  * The picture is the live page, not a summary card: a hero bar across the full
- * width, then two columns — Execution & Risk and the written review on the
- * left, the prints on the right, the chosen one large with the others beneath.
- * The frame is fixed at 1920 CSS px so the composition is the same on every
- * export; the height is measured from the content and grows, because a review
- * that does not fit must make a longer picture rather than a cropped one.
+ * width, then two columns — Execution & Risk, the executions and the written
+ * review on the left, the prints on the right, the chosen one large with the
+ * others beneath. The frame is fixed at 1920 CSS px so the composition is the
+ * same on every export; the height is measured from the content and grows,
+ * because a review or a fill ledger that does not fit must make a longer
+ * picture rather than a cropped one.
  *
  * Why a canvas and not the DOM: Obsidian gives a plugin no rasteriser, and a
  * new dependency is not allowed. So the page is measured and painted by hand —
@@ -25,10 +26,12 @@
  * - **The same words.** Content — figures, rows, rating, tags, prompts, the
  *   mask — comes from `exportPageContent`, the model every export shares.
  *
- * The three include switches are a re-flow, not a hole: when the review or the
- * execution card is off its card disappears and the column shortens; when the
- * prints are off the left column takes the whole width; when everything is off
- * the hero stands alone on a shorter page.
+ * The include switches and the print list are a re-flow, not a hole: when the
+ * review, the executions or the execution card is off its section disappears
+ * and the column shortens; when the prints are off — or the trader leaves every
+ * print out — the prints column closes and the review keeps its readable rail,
+ * centred under the hero; when everything is off the hero stands alone on a
+ * shorter page.
  */
 import type { Trade } from "../types";
 import {
@@ -38,6 +41,7 @@ import {
   readExportTokens,
   type ExportBadge,
   type ExportContent,
+  type ExportExecution,
   type ExportReview,
   type ExportRow,
   type ExportTone,
@@ -89,15 +93,24 @@ export interface ExportReviewOptions {
   includePrints: boolean;
   includeReview: boolean;
   includeExecution: boolean;
+  /** The trade's own fill rows, under Execution & Risk and above the review. */
+  includeExecutions: boolean;
   /** Which print is the large one. Others are thumbnails beneath it. */
   primaryPrint: number;
+  /**
+   * The prints the trader left on the page, by their index in the trade's own
+   * list. Absent means all of them; an empty list is a page with no prints,
+   * which re-flows exactly as the Prints switch being off.
+   */
+  printIndices?: number[];
   scale: ExportReviewScale;
   dateFormat?: string;
 }
 
 export interface ExportReviewPrint {
   index: number;
-  image: HTMLImageElement;
+  /** `null` when the file is missing or unreadable: the slot still prints. */
+  image: HTMLImageElement | null;
 }
 
 export interface ExportReviewBox {
@@ -536,6 +549,115 @@ function measureExecCard(content: ExportContent, tokens: PageTokens, ctx: Canvas
   };
 }
 
+/* ------------------------------------------------------------ the fills */
+
+interface ExecutionColumn {
+  key: keyof Pick<ExportExecution, "when" | "side" | "qty" | "price" | "points" | "pnl">;
+  label: string;
+  align: "left" | "right";
+  /** Share of the card's inner width. The live table's own emphasis. */
+  share: number;
+}
+
+/**
+ * The review page's execution table, at the review rail's width.
+ *
+ * The live table has eight columns and a total line; the picture keeps the six
+ * that answer "what happened, when, at what price, for what" and drops the two
+ * that need a second look at the note (fees per fill, the generated fill tag).
+ * Nothing is shrunk to fit: a value that does not fit its column wraps, and the
+ * card grows a line rather than the type getting smaller.
+ */
+const EXECUTION_COLUMNS: ExecutionColumn[] = [
+  { key: "when", label: "Time", align: "left", share: 0.24 },
+  { key: "side", label: "Side", align: "left", share: 0.10 },
+  { key: "qty", label: "Qty", align: "right", share: 0.10 },
+  { key: "price", label: "Price", align: "right", share: 0.19 },
+  { key: "points", label: "Points", align: "right", share: 0.18 },
+  { key: "pnl", label: "P&L", align: "right", share: 0.19 },
+];
+
+function executionColumns(innerW: number): Array<ExecutionColumn & { start: number; end: number; room: number }> {
+  let cursor = 0;
+  return EXECUTION_COLUMNS.map((column) => {
+    const start = Math.round(cursor);
+    cursor += innerW * column.share;
+    const end = Math.round(cursor);
+    // Six pixels of air on the anchored edge keep two adjacent values from
+    // touching when one of them runs to the edge of its column.
+    return { ...column, start, end, room: Math.max(24, end - start - 6) };
+  });
+}
+
+function measureExecutionsCard(content: ExportContent, tokens: PageTokens, ctx: CanvasRenderingContext2D, w: number): CardPlan | null {
+  const { type, palette } = tokens;
+  const { paddingX, paddingY } = REVIEW_PAGE_LAYOUT.card;
+  const innerW = w - paddingX * 2;
+  const rows = content.executions;
+  if (!rows.length) return null;
+
+  const titleH = headHeight(tokens);
+  const valueSize = type.body;
+  const labelSize = type.label;
+  const lineH = lineHeightOf(valueSize, 1.35);
+  const headLineH = lineHeightOf(labelSize, 1.2);
+  const columns = executionColumns(innerW);
+
+  const wrapped = rows.map((row) => columns.map((column) => wrap(ctx, tokens, row[column.key], column.room, valueSize, 600)));
+  const rowHeights = wrapped.map((cells) => 6 + Math.max(...cells.map((lines) => lines.length)) * lineH + 6);
+  const headerH = 2 + headLineH + 6;
+  const height = Math.round(paddingY * 2 + titleH + headerH + 1 + rowHeights.reduce((sum, value) => sum + value, 0));
+
+  return {
+    height,
+    draw: (ctx, x, y, w) => {
+      const left = x + paddingX;
+      const right = x + w - paddingX;
+      let top = y + paddingY;
+      drawCardHead(ctx, tokens, "Executions", left, top);
+      put(ctx, tokens, content.executionCount, right, top + (Math.round(type.small * 1.3) - lineHeightOf(type.micro, 1.2)) / 2, {
+        size: type.micro,
+        weight: 500,
+        color: cssColor(palette.quiet),
+        align: "right",
+      });
+      top += titleH + 2;
+      for (const column of columns) {
+        put(ctx, tokens, column.label.toUpperCase(), column.align === "right" ? left + column.end : left + column.start, top, {
+          size: labelSize,
+          weight: 600,
+          color: cssColor(palette.quiet),
+          align: column.align,
+          em: 0.06,
+        });
+      }
+      top += headerH;
+      hairline(ctx, tokens, left, top, innerW);
+      top += 1;
+      rows.forEach((row, rowIndex) => {
+        columns.forEach((column, columnIndex) => {
+          const lines = wrapped[rowIndex][columnIndex];
+          const ink = column.key === "points"
+            ? toneColor(tokens, row.pointsTone)
+            : column.key === "pnl"
+              ? toneColor(tokens, row.pnlTone)
+              : cssColor(column.key === "side" ? palette.secondary : palette.ink);
+          const anchor = column.align === "right" ? left + column.end : left + column.start;
+          lines.forEach((line, lineIndex) => {
+            put(ctx, tokens, line, anchor, top + 6 + lineIndex * lineH, {
+              size: valueSize,
+              weight: column.key === "when" ? 500 : 600,
+              color: ink,
+              align: column.align,
+            });
+          });
+        });
+        top += rowHeights[rowIndex];
+      });
+    },
+  };
+}
+
 /* ---------------------------------------------------------------- the review */
 
 interface ReviewSegment {
@@ -640,16 +762,48 @@ function contain(image: HTMLImageElement, x: number, y: number, w: number, h: nu
   return { x: x + (w - drawnW) / 2, y: y + (h - drawnH) / 2, w: drawnW, h: drawnH };
 }
 
+/**
+ * A print whose file is missing or unreadable keeps its slot and says so.
+ *
+ * Dropping it would move every print after it and quietly change the page; a
+ * blank frame would read as a broken render. One quiet line in the print's own
+ * place is the honest version: the trader sees which print is gone.
+ */
+function drawPrintPlaceholder(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number, index: number): void {
+  const { type, palette } = tokens;
+  ctx.fillStyle = cssColor(tokens.palette.page);
+  ctx.fillRect(x, y, w, h);
+  const label = `Print ${index + 1}`.toUpperCase();
+  const size = type.small;
+  const lines = wrap(ctx, tokens, "The file is missing or unreadable.", Math.max(40, w - 24), size, 500);
+  const lineH = lineHeightOf(size, 1.3);
+  const blockH = lineHeightOf(size, 1.2) + 4 + lines.length * lineH;
+  let top = y + Math.max(6, (h - blockH) / 2);
+  put(ctx, tokens, label, x + w / 2, top, { size, weight: 600, color: cssColor(palette.quiet), align: "center", em: 0.06 });
+  top += lineHeightOf(size, 1.2) + 4;
+  lines.forEach((line, lineIndex) => {
+    put(ctx, tokens, line, x + w / 2, top + lineIndex * lineH, { size, weight: 500, color: cssColor(palette.secondary), align: "center" });
+  });
+}
+
 function drawPrintFrame(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number, print: ExportReviewPrint, radius: number): void {
   roundRectPath(ctx, x, y, w, h, radius);
   ctx.fillStyle = cssColor(tokens.palette.page);
   ctx.fill();
-  ctx.save();
-  roundRectPath(ctx, x, y, w, h, radius);
-  ctx.clip();
-  const box = contain(print.image, x, y, w, h);
-  ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
-  ctx.restore();
+  if (!print.image) {
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, radius);
+    ctx.clip();
+    drawPrintPlaceholder(ctx, tokens, x, y, w, h, print.index);
+    ctx.restore();
+  } else {
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, radius);
+    ctx.clip();
+    const box = contain(print.image, x, y, w, h);
+    ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
+    ctx.restore();
+  }
   roundRectPath(ctx, x, y, w, h, radius);
   ctx.strokeStyle = cssColor(tokens.palette.border);
   ctx.lineWidth = 1;
@@ -714,8 +868,12 @@ function measurePrintsCard(prints: ExportReviewPrint[], chosen: ExportReviewPrin
         ctx.save();
         roundRectPath(ctx, imageX, imageY, imageW, thumbImage, 5);
         ctx.clip();
-        const box = contain(print.image, imageX, imageY, imageW, thumbImage);
-        ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
+        if (print.image) {
+          const box = contain(print.image, imageX, imageY, imageW, thumbImage);
+          ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
+        } else {
+          drawPrintPlaceholder(ctx, tokens, imageX, imageY, imageW, thumbImage, print.index);
+        }
         ctx.restore();
         put(ctx, tokens, `Print ${print.index + 1}`, imageX, imageY + thumbImage + 4, { size: type.small, weight: 500, color: cssColor(palette.quiet) });
       });
@@ -725,14 +883,17 @@ function measurePrintsCard(prints: ExportReviewPrint[], chosen: ExportReviewPrin
 
 /* --------------------------------------------------------------- composition */
 
-/** Which of the three include-sections actually have something to draw. */
+/** Which of the include-sections actually have something to draw. */
 export function visibleSections(
   content: ExportContent,
-  options: Pick<ExportReviewOptions, "includePrints" | "includeReview" | "includeExecution">,
+  options: Pick<ExportReviewOptions, "includePrints" | "includeReview" | "includeExecution" | "includeExecutions">,
   printCount: number,
-): { execution: boolean; review: boolean; prints: boolean } {
+): { execution: boolean; executions: boolean; review: boolean; prints: boolean } {
   return {
     execution: options.includeExecution && content.rows.length > 0,
+    // A trade with no fills has no execution rows, and an empty table is a
+    // hole, not a section — the same rule the review card follows.
+    executions: options.includeExecutions && content.executions.length > 0,
     // An empty review is not a card: a page with an empty frame in it reads as
     // a hole, and the live page's empty fields are controls, not content.
     review: options.includeReview && content.review !== null,
@@ -785,9 +946,10 @@ function imageLoader(): (index: number, url: string | null) => Promise<ExportRev
  * Paint the review page at 1920 CSS px, `scale` output pixels per CSS pixel.
  *
  * `resolvePrint` answers with a resource URL for the trade's print at `index`.
- * Prints that fail to load are reported in `warnings` and left out — the page is
- * still the trade's page. Everything is measured before a pixel is drawn, so a
- * geometry problem is an error rather than a clipped word.
+ * Only the prints the trader kept are asked for (`printIndices`); one that has
+ * no file, or whose file will not decode, keeps its slot and prints a quiet
+ * line there instead of disappearing. Everything is measured before a pixel is
+ * drawn, so a geometry problem is an error rather than a clipped word.
  */
 export async function renderReviewPage(
   t: Trade,
@@ -799,25 +961,34 @@ export async function renderReviewPage(
   const content = exportPageContent(t, zone, { includeMoney: opts.includeMoney, dateFormat: opts.dateFormat });
   const warnings: string[] = [];
 
+  // The trade's own prints, unless the trader kept only some of them. Order is
+  // the note's order: a picture is not the place to re-sort a trader's prints.
+  const available = Math.max(0, t.screenshots?.length ?? 0);
+  const wanted = (opts.printIndices ?? Array.from({ length: available }, (_, index) => index))
+    .filter((index) => Number.isInteger(index) && index >= 0)
+    .filter((index, position, list) => list.indexOf(index) === position)
+    .sort((a, b) => a - b);
   const load = imageLoader();
-  const resolved: Array<Promise<ExportReviewPrint | null>> = [];
-  for (let index = 0; index < (t.screenshots?.length ?? 0); index++) {
-    resolved.push(load(index, resolvePrint(index)));
-  }
-  const prints = (await Promise.all(resolved)).filter((print): print is ExportReviewPrint => print !== null);
-  if (prints.length < (t.screenshots?.length ?? 0)) {
-    warnings.push("A print could not be loaded, so it is not in the picture. The rest of the page is complete.");
+  const prints: ExportReviewPrint[] = [];
+  for (const index of wanted) {
+    const loaded = await load(index, resolvePrint(index));
+    prints.push(loaded ?? { index, image: null });
+    if (!loaded) warnings.push(`Print ${index + 1} could not be loaded; its slot says so on the page.`);
   }
   const chosenIndex = prints.findIndex((print) => print.index === opts.primaryPrint);
-  const chosen = chosenIndex >= 0 ? prints[chosenIndex] : prints[0];
-  if (opts.primaryPrint > 0 && chosenIndex < 0) {
-    warnings.push("The chosen print is missing; the first print that loaded is the large one.");
+  const chosen: ExportReviewPrint | null = (chosenIndex >= 0 ? prints[chosenIndex] : prints[0]) ?? null;
+  // The lead the trader asked for was left out of the page (or the print list
+  // moved under it): say which rule took over rather than silently promoting a
+  // different print. A lead that is *on* the page but whose file is gone keeps
+  // its place and its quiet line — that is not this warning.
+  if (prints.length && chosenIndex < 0 && !wanted.includes(opts.primaryPrint)) {
+    warnings.push("The main print is not on the page; the first print left on it is the large one.");
   }
 
   const width = REVIEW_PAGE_WIDTH;
   const contentWidth = width - REVIEW_PAGE_PADDING.left - REVIEW_PAGE_PADDING.right;
   const visible = visibleSections(content, opts, prints.length);
-  const hasLeft = visible.execution || visible.review;
+  const hasLeft = visible.execution || visible.executions || visible.review;
   const columns = columnWidths(contentWidth, hasLeft, visible.prints);
 
   const measureCanvas = document.createElement("canvas");
@@ -827,10 +998,18 @@ export async function renderReviewPage(
 
   const hero = measureHero(content, tokens, measureCtx, contentWidth);
   const sectionWidth = Math.max(0, columns.left - 2);
+  // The left column is one framed workspace holding three sections in the
+  // live page's order, divided by hairlines: Execution & Risk, the executions,
+  // then the written review.
+  const leftSections: Array<{ label: string; plan: CardPlan }> = [];
   const exec = visible.execution ? measureExecCard(content, tokens, measureCtx, sectionWidth) : null;
+  if (exec) leftSections.push({ label: "Execution & Risk", plan: exec });
+  const fills = visible.executions ? measureExecutionsCard(content, tokens, measureCtx, sectionWidth) : null;
+  if (fills) leftSections.push({ label: "Executions", plan: fills });
   const review = visible.review ? measureReviewCard(content.review!, tokens, measureCtx, sectionWidth) : null;
-  const printsCard = visible.prints ? measurePrintsCard(prints, chosen!, tokens, measureCtx, columns.right) : null;
-  const leftH = (exec?.height ?? 0) + (exec && review ? 1 : 0) + (review?.height ?? 0);
+  if (review) leftSections.push({ label: "Review", plan: review });
+  const printsCard = visible.prints && chosen ? measurePrintsCard(prints, chosen, tokens, measureCtx, columns.right) : null;
+  const leftH = leftSections.reduce((sum, section) => sum + section.plan.height, 0) + Math.max(0, leftSections.length - 1);
   const rightH = printsCard?.height ?? 0;
   const rowH = Math.max(leftH, rightH);
   const bodyTop = REVIEW_PAGE_PADDING.top + hero.height + REVIEW_PAGE_LAYOUT.hero.marginBottom;
@@ -855,20 +1034,19 @@ export async function renderReviewPage(
   const cards: ExportReviewBox[] = [];
   const sections: string[] = ["the header"];
   const leftX = x + columns.offset;
-  if (exec || review) {
+  if (leftSections.length) {
     workspaceSurface(ctx, tokens, leftX, bodyTop, columns.left, leftH);
     cards.push({ label: "Review workspace", x: leftX, y: bodyTop, width: columns.left, height: leftH });
   }
-  if (exec) {
-    exec.draw(ctx, leftX + 1, bodyTop, sectionWidth, exec.height);
-    sections.push("Execution & Risk");
-  }
-  if (review) {
-    const y = bodyTop + (exec ? exec.height + 1 : 0);
-    if (exec) hairline(ctx, tokens, leftX, y - 0.5, columns.left);
-    review.draw(ctx, leftX + 1, y, sectionWidth, review.height);
-    sections.push("Review");
-  }
+  let sectionTop = bodyTop;
+  leftSections.forEach((section, index) => {
+    if (index > 0) {
+      hairline(ctx, tokens, leftX, sectionTop - 0.5, columns.left);
+    }
+    section.plan.draw(ctx, leftX + 1, sectionTop, sectionWidth, section.plan.height);
+    sections.push(section.label);
+    sectionTop += section.plan.height + 1;
+  });
   if (printsCard) {
     const printX = x + columns.offset + (hasLeft ? columns.left + columns.gap : 0);
     printsCard.draw(ctx, printX, bodyTop, columns.right, rowH);

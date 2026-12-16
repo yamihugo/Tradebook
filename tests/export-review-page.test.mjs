@@ -57,6 +57,7 @@ const options = (overrides = {}) => ({
   includePrints: true,
   includeReview: true,
   includeExecution: true,
+  includeExecutions: true,
   primaryPrint: 0,
   scale: 2,
   dateFormat: "D MMM YYYY",
@@ -101,21 +102,22 @@ test("the two columns are the live grid's split, and a missing side re-flows", (
   assert.equal(page.columnWidths(1000, true, false).offset, 240);
 });
 
-test("the three include switches each decide a section, and an empty section is not a hole", () => {
+test("each include switch decides a section, and an empty section is not a hole", () => {
   const full = content();
-  assert.deepEqual(page.visibleSections(full, options(), 3), { execution: true, review: true, prints: true });
-  assert.deepEqual(page.visibleSections(full, options({ includePrints: false }), 3), { execution: true, review: true, prints: false });
-  assert.deepEqual(page.visibleSections(full, options({ includeReview: false }), 3), { execution: true, review: false, prints: true });
-  assert.deepEqual(page.visibleSections(full, options({ includeExecution: false }), 3), { execution: false, review: true, prints: true });
+  assert.deepEqual(page.visibleSections(full, options(), 3), { execution: true, executions: true, review: true, prints: true });
+  assert.deepEqual(page.visibleSections(full, options({ includePrints: false }), 3), { execution: true, executions: true, review: true, prints: false });
+  assert.deepEqual(page.visibleSections(full, options({ includeReview: false }), 3), { execution: true, executions: true, review: false, prints: true });
+  assert.deepEqual(page.visibleSections(full, options({ includeExecution: false }), 3), { execution: false, executions: true, review: true, prints: true });
+  assert.deepEqual(page.visibleSections(full, options({ includeExecutions: false }), 3), { execution: true, executions: false, review: true, prints: true });
   assert.deepEqual(
-    page.visibleSections(full, options({ includePrints: false, includeReview: false, includeExecution: false }), 3),
-    { execution: false, review: false, prints: false },
+    page.visibleSections(full, options({ includePrints: false, includeReview: false, includeExecution: false, includeExecutions: false }), 3),
+    { execution: false, executions: false, review: false, prints: false },
   );
   // A trade with nothing written has no review card even when the switch is on.
   const silent = content({ rating: 0, psychology_tags: [], mistake_tags: [], review_what_happened: "", review_repeat_change: "" });
   assert.equal(silent.review, null);
   assert.equal(page.visibleSections(silent, options(), 3).review, false);
-  // Prints on with no print at all is not an empty frame either.
+  // Prints on with no print chosen is not an empty frame either.
   assert.equal(page.visibleSections(full, options(), 0).prints, false);
 });
 
@@ -147,6 +149,61 @@ test("execution rows exist only when the note carries them", () => {
   const bareLabels = bare.rows.map((row) => row.label);
   assert.deepEqual(bareLabels, ["Entry → Exit", "Contracts", "Gross P&L", "Session"]);
   assert.ok(bare.rows.every((row) => row.value !== "—" && row.value.trim() !== ""), "a row was drawn with no value");
+});
+
+test("executions are the trade's own fills, in order, with their own points", () => {
+  // A note with no fills block still has two executions: the entry and the exit
+  // it implies. The page must show them, not an empty table.
+  const simple = content();
+  assert.equal(simple.executions.length, 2);
+  assert.equal(simple.executionCount, "single fill");
+  assert.deepEqual(simple.executions.map((fill) => fill.side), ["buy", "sell"]);
+  assert.equal(simple.executions[0].price, "6,000");
+  assert.equal(simple.executions[0].qty, "3");
+  // An entry has no result yet: the product's dash, never a zero.
+  assert.equal(simple.executions[0].points, "—");
+  assert.equal(simple.executions[0].pnl, "—");
+  // The exit's points come from its own matched lot: $300 / (3 × $5).
+  assert.equal(simple.executions[1].points, "+20.00");
+  assert.equal(simple.executions[1].pointsTone, "good");
+  assert.equal(simple.executions[1].pnl, "+$300.00");
+  assert.equal(simple.executions[1].pnlTone, "good");
+
+  // A scaled trade reads one row per fill, in the ledger's order, and its
+  // points are that fill's own — not the trade's result spread evenly.
+  const scaled = content({
+    quantity: 4, entryPrice: 6000, exitPrice: 6010, pnl: 180, pnlPoints: 9,
+    fills: [
+      { side: "buy", time: "09:35:00", qty: 4, price: 6000 },
+      { side: "sell", time: "09:50:00", qty: 2, price: 6005, pnl: 50 },
+      { side: "sell", time: "10:05:00", qty: 2, price: 6013, pnl: 130 },
+    ],
+  });
+  assert.equal(scaled.executions.length, 3);
+  assert.equal(scaled.executionCount, "1 in · 2 out");
+  assert.deepEqual(scaled.executions.map((fill) => fill.when), ["09:35:00", "09:50:00", "10:05:00"]);
+  assert.deepEqual(scaled.executions.map((fill) => fill.points), ["—", "+5.00", "+13.00"]);
+  assert.deepEqual(scaled.executions.map((fill) => fill.pnl), ["—", "+$50.00", "+$130.00"]);
+  assert.deepEqual(scaled.executions.map((fill) => fill.pnlTone), ["neutral", "good", "good"]);
+
+  // A fill that crosses midnight carries its own date, so the row cannot read
+  // as if it happened on the entry's clock.
+  const overnight = content({
+    exitDate: "2026-11-04",
+    fills: [
+      { side: "buy", date: "2026-11-03", time: "23:50:00", qty: 1, price: 6000 },
+      { side: "sell", date: "2026-11-04", time: "00:10:00", qty: 1, price: 5990, pnl: -50 },
+    ],
+  });
+  assert.deepEqual(overnight.executions.map((fill) => fill.when), ["23:50:00", "2026-11-04 00:10:00"]);
+  assert.equal(overnight.executions[1].pointsTone, "bad");
+
+  // A masked page masks a fill's dollars and keeps its tone neutral, exactly as
+  // it does for the trade's own P&L.
+  const masked = content({}, { includeMoney: false });
+  assert.equal(masked.executions[1].pnl, "\u2022\u2022\u2022\u2022");
+  assert.equal(masked.executions[1].pnlTone, "neutral");
+  assert.equal(masked.executions[1].points, "+20.00");
 });
 
 test("money is the product's mask when the page is not allowed to show it", () => {

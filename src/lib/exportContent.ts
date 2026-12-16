@@ -23,7 +23,8 @@
 import type { Trade } from "../types";
 import { netPnl } from "./fees";
 import { maxExitR, recordedRisk } from "./risk";
-import { maxExitPoints } from "./fills";
+import { fillPoints, fillSet, maxExitPoints } from "./fills";
+import { knownFuturesSpec } from "../futures";
 import { sessionLabel } from "./sessions";
 import { holdFmtOf } from "./tradeTable";
 import { mistakeTagsOf, normalizeTags, psychologyTagsOf } from "./tags";
@@ -69,6 +70,26 @@ export interface ExportPrompt {
   markdown: string;
 }
 
+/**
+ * One execution as the page reads it: the fill's own clock, side, size, price
+ * and — where the note can defend it — its matched-lot points and P&L.
+ *
+ * A dash is the product's word for "the note does not carry this", never a
+ * zero: an entry has no realised result yet, and a fill without a recorded
+ * P&L did not make $0.00.
+ */
+export interface ExportExecution {
+  /** The clock, with its date in front when the fill is not on the trade's own day. */
+  when: string;
+  side: string;
+  qty: string;
+  price: string;
+  points: string;
+  pointsTone: ExportTone;
+  pnl: string;
+  pnlTone: ExportTone;
+}
+
 export interface ExportReview {
   rating: number;
   /** The declared state as one line, or "" when nothing was declared. */
@@ -83,6 +104,10 @@ export interface ExportContent {
   badges: ExportBadge[];
   figures: ExportFigure[];
   rows: ExportRow[];
+  /** The trade's fills, in execution order — the rows the review page shows. */
+  executions: ExportExecution[];
+  /** "2 in · 1 out", or "single fill" — the live panel's own count line. */
+  executionCount: string;
   review: ExportReview | null;
 }
 
@@ -157,6 +182,38 @@ export function exportPageContent(t: Trade, zone: string, opts: ExportContentOpt
   const strategy = prose(strategiesOf(t).join(" · ") || t.setup || "");
   if (strategy) rows.push({ label: "Strategy", value: strategy });
 
+  // Executions: the same rows the review page's own table draws, from the same
+  // ledger and the same per-fill points rule (`fillPoints`). The live table
+  // carries a Total line; the exported list does not, because the trade's own
+  // Net P&L already sits in the hero and a second copy would only invite the
+  // reader to check one against the other.
+  const set = fillSet(t);
+  const pointValue = knownFuturesSpec(t.symbol || "")?.pointValue ?? 0;
+  const toneOf = (value: number): ExportTone => value > 0 ? "good" : value < 0 ? "bad" : "neutral";
+  const executions: ExportExecution[] = set.fills.map((fill) => {
+    const points = fillPoints(fill, set, pointValue, t.direction);
+    const pointsFinite = Number.isFinite(points);
+    const hasPnl = Number.isFinite(fill.pnl);
+    const day = (fill.date ?? "").trim();
+    // A fill that crosses midnight must not read as the entry's own clock, so
+    // its date goes in front of the time when it is not the trade's day.
+    const when = day && day !== (t.date ?? "") ? `${day} ${fill.time || "—"}`.trim() : fill.time || "—";
+    return {
+      when,
+      side: fill.side,
+      qty: Number.isFinite(fill.qty) ? String(fill.qty) : "—",
+      price: fmtPrice(fill.price),
+      points: pointsFinite ? `${points >= 0 ? "+" : ""}${points.toFixed(2)}` : "—",
+      pointsTone: pointsFinite ? toneOf(points) : "neutral",
+      pnl: hasPnl ? money(fill.pnl as number) : "—",
+      // A masked figure keeps no tone: colour would still say whether it won.
+      pnlTone: hasPnl && !hidden ? toneOf(fill.pnl as number) : "neutral",
+    };
+  });
+  const executionCount = set.isMulti
+    ? `${set.entries.length} in · ${set.exits.length} out`
+    : "single fill";
+
   const rating = Number.isFinite(t.rating) && Number(t.rating) > 0 ? Math.round(Math.min(5, Number(t.rating))) : 0;
   const psychologyTags = normalizeTags(psychologyTagsOf(t)).map((tag) => prose(tag)).filter(Boolean);
   const mistakeTags = normalizeTags(mistakeTagsOf(t)).map((tag) => prose(tag)).filter(Boolean);
@@ -177,6 +234,8 @@ export function exportPageContent(t: Trade, zone: string, opts: ExportContentOpt
     badges,
     figures,
     rows,
+    executions,
+    executionCount,
     review,
   };
 }

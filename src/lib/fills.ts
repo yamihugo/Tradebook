@@ -181,6 +181,31 @@ export function fillLabel(f: TradeFill, i: number, set: FillSet, pointValue = 0)
   return `${kind}${set.exits.filter((exit) => outcome(exit) === kind).indexOf(f) + 1}`;
 }
 
+/**
+ * Signed realised points per contract for one fill, as the execution rows read
+ * them. One rule, shared by the live table and the exported page, so a picture
+ * cannot disagree with the page it was taken from.
+ *
+ * - An entry has no result yet: no points, and no zero either.
+ * - A flat executed close is 0 points, because that is what it made.
+ * - An explicit exit uses the P&L of its own matched lot, divided by its own
+ *   contracts and point value — never the whole trade's result spread evenly,
+ *   which would invent a number for a scale-out.
+ * - Notes that predate the fill ledger carry no matched P&L, so the price
+ *   distance from the entry is the only honest reading left.
+ */
+export function fillPoints(f: TradeFill, set: FillSet, pointValue: number, direction: "long" | "short"): number {
+  if (set.entries.includes(f)) return Number.NaN;
+  if (set.explicit && isBreakEven(f, set.avgEntry, pointValue)) return 0;
+  if (set.explicit && Number.isFinite(f.pnl) && pointValue > 0 && f.qty > 0) {
+    return (f.pnl as number) / (pointValue * f.qty);
+  }
+  if (!set.explicit && set.avgEntry > 0 && Number.isFinite(f.price)) {
+    return direction === "long" ? f.price - set.avgEntry : set.avgEntry - f.price;
+  }
+  return Number.NaN;
+}
+
 /** A flat executed close, before costs; a nearby price is not evidence of break-even. */
 export function isBreakEven(f: TradeFill, entry: number, _pointValue: number): boolean {
   return Number.isFinite(entry) && entry > 0 && Number.isFinite(f.price) &&
@@ -312,6 +337,6 @@ function round(n: number): number {
 if (typeof window !== "undefined") {
   window.__tjFills = {
     fillSet, fillLabel, fillIndex, toneClass, applyFillsToTrade, entrySide,
-    isBreakEven, pointsOf, tradePoints,
+    isBreakEven, pointsOf, tradePoints, fillPoints,
   };
 }

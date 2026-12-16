@@ -69,3 +69,37 @@ export function samplePrintSet(kind: "one" | "wide" | "three"): PrintSample {
     },
   };
 }
+
+/**
+ * The same three prints with one of them unreadable, as a moved or deleted file
+ * leaves them: the slot must still be on the page, saying so.
+ */
+export function brokenPrintSet(hole: number): PrintSample {
+  const sample = samplePrintSet("three");
+  return {
+    trade: sample.trade,
+    resolve: (index) => index === hole ? null : sample.resolve(index),
+  };
+}
+
+/**
+ * A trade with one fill, and one with eight, as the fill ledger reads them.
+ *
+ * Both keep the same hero and review, so the only difference between the two
+ * pictures is the execution list — which is what makes the height comparison a
+ * statement about the list rather than about the review.
+ */
+export function fillsTrade(kind: "one" | "eight"): Trade {
+  const one: Trade["fills"] = [{ side: "buy", date: "2026-11-03", time: "09:35:00", qty: 2, price: 6000 }];
+  const eight: Trade["fills"] = [
+    { side: "buy", date: "2026-11-03", time: "09:35:00", qty: 1, price: 6000 },
+    { side: "buy", date: "2026-11-03", time: "09:38:00", qty: 1, price: 6002 },
+    { side: "buy", date: "2026-11-03", time: "09:41:00", qty: 1, price: 6004 },
+    { side: "buy", date: "2026-11-03", time: "09:44:00", qty: 1, price: 6006 },
+    { side: "sell", date: "2026-11-03", time: "09:50:00", qty: 1, price: 6010, pnl: 50 },
+    { side: "sell", date: "2026-11-03", time: "09:55:00", qty: 1, price: 6012, pnl: 50 },
+    { side: "sell", date: "2026-11-03", time: "10:00:00", qty: 1, price: 6014, pnl: 50 },
+    { side: "sell", date: "2026-11-03", time: "10:05:00", qty: 1, price: 6016, pnl: 50 },
+  ];
+  return { ...BASE_TRADE, fills: kind === "one" ? one : eight, screenshots: [] };
+}

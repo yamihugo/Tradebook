@@ -84,13 +84,16 @@ test("Export offers the review page and nothing more", () => {
   assert.match(detailSource, /showExportPanel\(\): void/);
   assert.match(detailSource, /renderReviewPage\(/);
   assert.doesNotMatch(detailSource, /renderTradeCard|ExportOptions|ExportOrientation|ExportPageOptions|showReviewExportPanel/);
-  // The exact option set: three include switches on, money off, 2x, prints.
+  // The exact option set: the include switches, money off, 2x, every print.
   assert.match(detailSource, /includeMoney: false/);
-  assert.match(detailSource, /includePrints: true/);
-  assert.match(detailSource, /includeReview: true/);
-  assert.match(detailSource, /includeExecution: true/);
+  assert.match(detailSource, /includePrints: choice\.includePrints/);
+  assert.match(detailSource, /includeReview: choice\.includeReview/);
+  assert.match(detailSource, /includeExecution: choice\.includeExecution/);
+  assert.match(detailSource, /includeExecutions: choice\.includeExecutions/);
   assert.match(detailSource, /scale: 2/);
-  assert.match(detailSource, /primaryPrint: entries\.length/);
+  // The print list decides the lead and which prints the painter is given.
+  assert.match(detailSource, /opts\.printIndices = kept\.map\(\(control\) => control\.index\)/);
+  assert.match(detailSource, /opts\.primaryPrint = lead \? lead\.index : 0/);
   // Format is the three outputs, and the old card's per-field list is gone.
   assert.match(detailSource, /"Download PNG"/);
   assert.match(detailSource, /"Download JPG"/);

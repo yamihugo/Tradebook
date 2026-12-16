@@ -1,5 +1,5 @@
 import { renderReviewPage, REVIEW_PAGE_LAYOUT, REVIEW_PAGE_PADDING, REVIEW_PAGE_WIDTH, type ExportReviewOptions, type ExportReviewResult } from "../../src/lib/exportReviewPage";
-import { samplePrintSet, BASE_TRADE } from "./export-page-fixtures";
+import { brokenPrintSet, fillsTrade, samplePrintSet, BASE_TRADE } from "./export-page-fixtures";
 import { mountTradeDetail } from "./notes-pictures-browser";
 import type { Trade } from "../../src/types";
 
@@ -76,9 +76,13 @@ export interface PictureCase {
   key: string;
   theme: "dark" | "light";
   prints: number;
+  drawnPrints: number;
+  printIndices: number[] | null;
+  primaryPrint: number;
   includePrints: boolean;
   includeReview: boolean;
   includeExecution: boolean;
+  includeExecutions: boolean;
   includeMoney: boolean;
   scale: 1 | 2;
   width: number;
@@ -89,6 +93,8 @@ export interface PictureCase {
   type: Record<string, number>;
   cards: Array<{ label: string; x: number; y: number; width: number; height: number }>;
   text: string[];
+  /** Every string with where it was painted, so a slot can be told from another. */
+  placedText: PaintedText[];
   images: PaintedImage[];
   background: string;
   png: string;
@@ -103,6 +109,7 @@ const BASE_OPTIONS: ExportReviewOptions = {
   includePrints: true,
   includeReview: true,
   includeExecution: true,
+  includeExecutions: true,
   primaryPrint: 0,
   scale: 2,
   dateFormat: "D MMM YYYY",
@@ -159,9 +166,13 @@ async function paint(key: string, settings: Partial<ExportReviewOptions>, trade:
     key,
     theme: options.theme,
     prints: trade.screenshots?.length ?? 0,
+    drawnPrints: images.length,
+    printIndices: options.printIndices ?? null,
+    primaryPrint: options.primaryPrint,
     includePrints: options.includePrints,
     includeReview: options.includeReview,
     includeExecution: options.includeExecution,
+    includeExecutions: options.includeExecutions,
     includeMoney: options.includeMoney,
     scale: options.scale,
     width: result.width,
@@ -172,6 +183,7 @@ async function paint(key: string, settings: Partial<ExportReviewOptions>, trade:
     type: result.type as unknown as Record<string, number>,
     cards: result.layout.cards,
     text: texts.map((painted) => painted.text),
+    placedText: texts,
     images,
     background: pixel(canvas, 2, 2),
     png: canvas.toDataURL("image/png"),
@@ -203,12 +215,28 @@ export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live
     cases.push(await paint(`wide-three-${theme}`, { theme }, three.trade, three.resolve));
   }
 
-  // The include switches, one at a time, then all three off.
+  // The include switches, one at a time, then all of them off.
   cases.push(await paint("wide-no-prints", { includePrints: false }, three.trade, three.resolve));
   cases.push(await paint("wide-no-review", { includeReview: false }, three.trade, three.resolve));
   cases.push(await paint("wide-no-execution", { includeExecution: false }, three.trade, three.resolve));
-  cases.push(await paint("wide-nothing", { includePrints: false, includeReview: false, includeExecution: false }, three.trade, three.resolve));
-  cases.push(await paint("wide-prints-only", { includeReview: false, includeExecution: false }, three.trade, three.resolve));
+  cases.push(await paint("wide-no-executions", { includeExecutions: false }, three.trade, three.resolve));
+  cases.push(await paint("wide-nothing", { includePrints: false, includeReview: false, includeExecution: false, includeExecutions: false }, three.trade, three.resolve));
+  cases.push(await paint("wide-prints-only", { includeReview: false, includeExecution: false, includeExecutions: false }, three.trade, three.resolve));
+
+  // The print list: one chosen of three, none of three, two with the second as
+  // the lead, and one print whose file is missing — once as a thumbnail and
+  // once as the lead, because both slots must keep their place and say so.
+  cases.push(await paint("wide-print-one-of-three", { printIndices: [1] }, three.trade, three.resolve));
+  cases.push(await paint("wide-print-none", { printIndices: [] }, three.trade, three.resolve));
+  cases.push(await paint("wide-print-two-second-lead", { printIndices: [0, 2], primaryPrint: 2 }, three.trade, three.resolve));
+  const brokenThumb = brokenPrintSet(1);
+  cases.push(await paint("wide-print-missing-thumb", {}, brokenThumb.trade, brokenThumb.resolve));
+  cases.push(await paint("wide-print-missing-lead", { primaryPrint: 1 }, brokenThumb.trade, brokenThumb.resolve));
+
+  // The fill ledger: one fill is one row, eight fills are eight rows, and the
+  // page grows instead of shrinking the type.
+  cases.push(await paint("wide-one-fill", {}, fillsTrade("one"), () => null));
+  cases.push(await paint("wide-eight-fills", {}, fillsTrade("eight"), () => null));
 
   // A masked page and an explicitly included one.
   cases.push(await paint("wide-masked", { includeMoney: false }, three.trade, three.resolve));
