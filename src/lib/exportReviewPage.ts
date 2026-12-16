@@ -1359,6 +1359,9 @@ export async function renderReviewPage(
     sections.push("the prints");
   }
   if (fills) {
+    // The fills are a card of their own at the foot of the page, the way the
+    // live review shows them: same surface, same border, its own head.
+    cardSurface(ctx, tokens, x, fillsTop, contentWidth, fills.height);
     fills.draw(ctx, x, fillsTop, contentWidth, fills.height);
     cards.push({ label: "Executions", x, y: fillsTop, width: contentWidth, height: fills.height });
     sections.push("Executions");
