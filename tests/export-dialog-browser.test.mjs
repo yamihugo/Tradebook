@@ -178,11 +178,14 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       ]);
       // The switches, as they read on screen.
       assert.deepEqual(entry.initial.includes, [
-        { label: "Prints", checked: "true" },
-        { label: "Written review", checked: "true" },
-        { label: "Execution & Risk", checked: "true" },
-        { label: "Executions", checked: "true" },
+        { label: "Prints", checked: "true", desc: "The prints you pick below — each sized to the room it has, so two are both readable." },
+        { label: "Written review", checked: "true", desc: "Self-rating, psychology, mistakes and your two prompts." },
+        { label: "Execution & Risk", checked: "true", desc: "Entry and exit, contracts, P&L, R, stop, risk, fees, session, strategy." },
+        { label: "Executions", checked: "true", desc: "Each fill's time, side, size, price, points and P&L, under Execution & Risk." },
       ]);
+      // The Prints line sizes by the room available; the old promise of "the
+      // main one large, the others beneath it" is gone from the dialog.
+      assert.doesNotMatch(entry.initial.includes[0].desc, /main one large|beneath/i);
       // The print list: every print, by name and capture time, all on, one Main.
       assert.deepEqual(entry.initial.prints.map((print) => print.name), ["Print 1", "Print 2", "Print 3"], where);
       assert.deepEqual(
@@ -194,7 +197,7 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       assert.deepEqual(entry.initial.prints.map((print) => print.checked), ["true", "true", "true"], "every print starts on");
       assert.deepEqual(entry.initial.prints.map((print) => print.main.pressed), ["true", "false", "false"], "the first print leads until one is chosen");
       assert.ok(entry.initial.prints.every((print) => print.main.disabled === false), "a Main control is disabled on an included print");
-      assert.equal(entry.initial.printHelp, "Choose which prints go on the page; Main marks the large one.");
+      assert.equal(entry.initial.printHelp, "Choose which prints go on the page; Main marks the one that leads.");
 
       assert.equal(entry.initial.scale, "2x");
       assert.deepEqual(entry.initial.absent, { orientation: false, theme: false, size: false, tradeCard: false });
@@ -216,7 +219,7 @@ test("real Chromium export dialog: pick the prints, read the controls, keep the 
       assert.equal(entry.toggles[3].sections, "Preview of the exported page: the header, Execution & Risk, Review, the prints.");
 
       // ---- Picking the prints ----
-      // One of three: only that print is drawn, and it is the large one.
+      // One of three: only that print is drawn, and it leads the column.
       assert.deepEqual(entry.oneOfThree.prints.map((print) => print.checked), ["false", "true", "false"], where);
       assert.equal(entry.oneOfThree.drawn, 1, "one chosen print did not draw one print");
       assert.ok(entry.oneOfThree.sections.includes("the prints"), "one chosen print closed the prints column");

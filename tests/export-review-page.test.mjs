@@ -266,6 +266,137 @@ test("the header says when, in the app's own date format", () => {
   assert.equal(other.when, "03/11/2026, 09:35:00");
 });
 
+/* ------------------------------------------------------------ the print floor */
+
+// The right column at 1920: 1856 of content, the live 38 % rail, a 12 px gap,
+// and the panel's own 1 px border and 16 px padding either side.
+const RIGHT_COLUMN = 1856 - 12 - 1856 * 0.38;
+const PRINTS_INNER = RIGHT_COLUMN - 2 - 32;
+const WIDE_SHAPE = 1440 / 810;
+const PORTRAIT_SHAPE = 640 / 1000;
+const ULTRA_SHAPE = 2160 / 810;
+const PRINT_GAP = 10;
+
+const near = (actual, expected, tolerance, label) =>
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} is not ${expected} (±${tolerance})`);
+
+const grid = (shapes, innerW = PRINTS_INNER) =>
+  page.planPrintGrid(shapes.map((aspect, index) => ({ index, aspect })), innerW);
+
+function assertAtFloor(cells, key) {
+  for (const cell of cells) {
+    assert.ok(cell.imageWidth >= page.PRINT_FLOOR.width, `${key}: print ${cell.index + 1} is ${cell.imageWidth} wide, below the floor`);
+    assert.ok(cell.imageHeight >= page.PRINT_FLOOR.height, `${key}: print ${cell.index + 1} is ${cell.imageHeight} tall, below the floor`);
+  }
+}
+
+test("the floor is the live stage's own smallest frame, 427 × 240", () => {
+  // `.tj-td-shot-main` is min-height 240 and max-height 500; 427 is the width of
+  // a 16:9 frame at that height. A print smaller than the smallest stage the app
+  // itself shows is the size the export used to give a thumbnail, not a chart.
+  assert.deepEqual(page.PRINT_FLOOR, { width: 427, height: 240 });
+  near(page.PRINT_FLOOR.width, page.PRINT_FLOOR.height * 16 / 9, 1, "the floor's width is the stage's 16:9 width");
+  assert.equal(page.printStageHeight(PRINTS_INNER), 500, "the stage's max-height at 1920");
+  assert.equal(page.printStageHeight(400), 240, "the stage's min-height in a narrow column");
+});
+
+test("one print is the full column, exactly as the live stage is", () => {
+  const one = grid([WIDE_SHAPE]);
+  assert.equal(one.columns, 1);
+  assert.equal(one.cells.length, 1);
+  const [cell] = one.cells;
+  assert.equal(cell.x, 0);
+  assert.equal(cell.y, 0);
+  assert.equal(cell.width, PRINTS_INNER);
+  assert.equal(cell.height, 500);
+  assert.equal(cell.imageHeight, 500);
+  near(cell.imageWidth, 500 * WIDE_SHAPE, 0.01, "the one print keeps its own shape inside the stage");
+  assert.equal(one.height, 500);
+  assert.ok(one.fits);
+});
+
+test("two prints of a wide shape take half the column each, both readable", () => {
+  const two = grid([WIDE_SHAPE, WIDE_SHAPE]);
+  assert.equal(two.columns, 2);
+  assert.equal(two.cells.length, 2);
+  const cellW = (PRINTS_INNER - PRINT_GAP) / 2;
+  for (const cell of two.cells) {
+    near(cell.width, cellW, 0.01, "half the column");
+    near(cell.height, cellW / WIDE_SHAPE, 0.01, "the frame keeps 16:9");
+    assert.equal(cell.y, 0, "the two prints share one row");
+  }
+  assert.ok(two.cells[1].x > two.cells[0].x, "the second print is beside the first");
+  assertAtFloor(two.cells, "two wide");
+  assert.ok(two.fits);
+  // Half the column is still four times the old thumbnail's 110 px tile.
+  assert.ok(cellW > 4 * 110);
+});
+
+test("two prints that cannot share a row are stacked, each at the column's width", () => {
+  // An 8:3 chart at half the column would be 205 px tall — under the floor — so
+  // the pair stacks instead of one of them becoming a strip nobody can read.
+  const two = grid([ULTRA_SHAPE, WIDE_SHAPE]);
+  assert.equal(two.columns, 1);
+  assert.equal(two.cells.length, 2);
+  const [ultra, wide] = two.cells;
+  assert.equal(ultra.width, PRINTS_INNER);
+  near(ultra.height, PRINTS_INNER / ULTRA_SHAPE, 0.01, "the ultra-wide fills the column");
+  assert.ok(wide.y > ultra.y, "the second print sits under the first");
+  assert.equal(wide.width, PRINTS_INNER);
+  assertAtFloor(two.cells, "two stacked");
+  assert.ok(two.fits);
+});
+
+test("three prints are a grid whose every cell keeps the floor", () => {
+  const three = grid([WIDE_SHAPE, PORTRAIT_SHAPE, ULTRA_SHAPE]);
+  assert.equal(three.cells.length, 3);
+  assert.equal(three.columns, 2);
+  const [wide, portrait, ultra] = three.cells;
+  assert.equal(wide.y, portrait.y, "the first two share a row");
+  // Every stage hugs its own chart, as the live stage does once it takes the
+  // image's aspect ratio; the row is as tall as the tallest chart in it.
+  near(portrait.height, portrait.width / PORTRAIT_SHAPE, 0.01, "the portrait stage hugs its chart");
+  near(wide.height, wide.width / WIDE_SHAPE, 0.01, "the wide stage hugs its chart");
+  assert.equal(wide.imageHeight, wide.height, "the wide chart fills its own stage");
+  assert.ok(three.height >= portrait.height, "the column is shorter than its tallest stage");
+  assert.ok(ultra.y > wide.y, "the third print gets a row of its own");
+  assert.equal(ultra.width, PRINTS_INNER);
+  assertAtFloor(three.cells, "three");
+  assert.ok(three.fits);
+});
+
+test("four prints keep the floor as a 2 × 2 grid, and the column grows rather than shrinks", () => {
+  const four = grid(Array(4).fill(WIDE_SHAPE));
+  assert.equal(four.columns, 2);
+  assert.equal(new Set(four.cells.map((cell) => cell.y)).size, 2, "four prints are two rows");
+  assertAtFloor(four.cells, "four wide");
+  const rowH = four.cells[0].height;
+  near(four.height, rowH * 2 + PRINT_GAP, 0.01, "the grid is two rows and their gap");
+
+  const six = grid(Array(6).fill(WIDE_SHAPE));
+  assert.equal(new Set(six.cells.map((cell) => cell.y)).size, 3, "six prints are three rows");
+  assert.ok(six.height > four.height, "a print was squeezed instead of the column growing");
+  assertAtFloor(six.cells, "six wide");
+});
+
+test("a shape that cannot reach the floor beside another gets its own row, and the page grows", () => {
+  // Four 8:3 charts: two-up would be 205 px tall each, so all four go full width
+  // and the column is four rows tall. Nothing is drawn under the floor.
+  const ultra = grid(Array(4).fill(ULTRA_SHAPE));
+  assert.equal(ultra.columns, 1);
+  assert.equal(new Set(ultra.cells.map((cell) => cell.y)).size, 4);
+  assertAtFloor(ultra.cells, "four ultra-wide");
+  const wide = grid(Array(4).fill(WIDE_SHAPE));
+  assert.ok(ultra.height > wide.height * 2, "the column did not grow for the wider shapes");
+});
+
+test("prints alone take the page width, so more of them fit in a row", () => {
+  const alone = grid(Array(4).fill(WIDE_SHAPE), 1856 - 2 - 32);
+  assert.equal(alone.columns, 4);
+  assertAtFloor(alone.cells, "four alone");
+  assert.equal(new Set(alone.cells.map((cell) => cell.y)).size, 1);
+});
+
 test("a trade with no result says so with the product's dash, never a zero", () => {
   const out = content({ pnl: undefined, pnlPoints: undefined, rating: undefined });
   assert.equal(out.figures.find((figure) => figure.label === "Net P&L").value, "—");

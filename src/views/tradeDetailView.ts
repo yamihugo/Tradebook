@@ -3248,16 +3248,18 @@ export class TradeDetailView extends ItemView {
         toggle();
       });
     };
-    optionRow(includeSection, "includePrints", "Prints", "The prints you pick below — the main one large, the others beneath it.");
+    optionRow(includeSection, "includePrints", "Prints", "The prints you pick below — each sized to the room it has, so two are both readable.");
     optionRow(includeSection, "includeReview", "Written review", "Self-rating, psychology, mistakes and your two prompts.");
     optionRow(includeSection, "includeExecution", "Execution & Risk", "Entry and exit, contracts, P&L, R, stop, risk, fees, session, strategy.");
     optionRow(includeSection, "includeExecutions", "Executions", "Each fill's time, side, size, price, points and P&L, under Execution & Risk.");
 
-    // ── Prints on the page: every print, its capture time, one main ----
+    // ── Prints on the page: every print, its capture time, one lead ----
     //
     // The list is the trade's own prints in the note's order. Each row decides
     // whether that print is in the picture; the "Main" control decides which of
-    // the included ones is the large one at the top of the right column. With
+    // the included ones leads the right column. Every included print is sized to
+    // the room the column has — the main one first, the rest after it — and the
+    // page grows rather than shrinking a print past what can be read. With
     // nothing included the right column collapses and the page re-flows exactly
     // as the Prints switch being off.
     const printSection = leftCol.createDiv({
@@ -3297,7 +3299,7 @@ export class TradeDetailView extends ItemView {
         const isLead = !!lead && lead.file === control.file;
         control.pick.toggleClass("on", on);
         control.pick.setAttribute("aria-checked", String(on));
-        // A print that is off the page cannot be the large one, and with the
+        // A print that is off the page cannot lead it, and with the
         // Prints switch off the whole list is inert — but the choices stay, so
         // turning prints back on restores exactly what the trader picked.
         control.pick.disabled = !choice.includePrints;
@@ -3317,7 +3319,7 @@ export class TradeDetailView extends ItemView {
               ? "No print is chosen, so the prints column closes and the review stands on its own."
               : kept.length === 1
                 ? "One print on the page. Tick another to add it."
-                : "Choose which prints go on the page; Main marks the large one.",
+                : "Choose which prints go on the page; Main marks the one that leads.",
       );
     };
 

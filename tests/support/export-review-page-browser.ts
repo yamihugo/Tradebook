@@ -1,5 +1,5 @@
-import { renderReviewPage, REVIEW_PAGE_LAYOUT, REVIEW_PAGE_PADDING, REVIEW_PAGE_WIDTH, type ExportReviewOptions, type ExportReviewResult } from "../../src/lib/exportReviewPage";
-import { brokenPrintSet, fillsTrade, samplePrintSet, BASE_TRADE } from "./export-page-fixtures";
+import { renderReviewPage, PRINT_FLOOR, REVIEW_PAGE_LAYOUT, REVIEW_PAGE_PADDING, REVIEW_PAGE_WIDTH, type ExportPrintCell, type ExportReviewOptions, type ExportReviewResult } from "../../src/lib/exportReviewPage";
+import { brokenPrintSet, fillsTrade, samplePrintSet, PRINT_SETS, BASE_TRADE, type PrintSample } from "./export-page-fixtures";
 import { mountTradeDetail } from "./notes-pictures-browser";
 import type { Trade } from "../../src/types";
 
@@ -92,6 +92,8 @@ export interface PictureCase {
   sections: string[];
   type: Record<string, number>;
   cards: Array<{ label: string; x: number; y: number; width: number; height: number }>;
+  /** Each print's stage on the page, and the size its image was drawn at, at 1x. */
+  printStages: ExportPrintCell[];
   text: string[];
   /** Every string with where it was painted, so a slot can be told from another. */
   placedText: PaintedText[];
@@ -182,6 +184,7 @@ async function paint(key: string, settings: Partial<ExportReviewOptions>, trade:
     sections: result.sections,
     type: result.type as unknown as Record<string, number>,
     cards: result.layout.cards,
+    printStages: result.layout.prints,
     text: texts.map((painted) => painted.text),
     placedText: texts,
     images,
@@ -204,7 +207,7 @@ function longReview(): string {
   return `${Array.from({ length: 400 }, (_, index) => words[index % words.length]).join(" ")} FINAL_WORD_OF_THE_LONG_REVIEW.`;
 }
 
-export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live: unknown; layout: unknown; frame: unknown }> {
+export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live: unknown; layout: unknown; frame: unknown; floor: unknown; printBox: unknown }> {
   const cases: PictureCase[] = [];
   const one = samplePrintSet("one");
   const three = samplePrintSet("three");
@@ -251,7 +254,21 @@ export async function runReviewPageCases(): Promise<{ cases: PictureCase[]; live
   const longTrade: Trade = { ...BASE_TRADE, screenshots: three.trade.screenshots, review_what_happened: longReview() };
   cases.push(await paint("wide-long-review", {}, longTrade, three.resolve));
 
-  return { cases, live: readLiveMetrics(), layout: REVIEW_PAGE_LAYOUT, frame: { width: REVIEW_PAGE_WIDTH, padding: REVIEW_PAGE_PADDING } };
+  // ---- The column divides itself between the prints ----
+  // One print is the live stage; two of a shape share the column; three, four
+  // and six grow it; four 8:3 strips cannot pair above the floor and stack.
+  const oneWide = samplePrintSet("wide");
+  cases.push(await paint("wide-print-one-wide", {}, oneWide.trade, oneWide.resolve));
+  const sets: Array<[string, PrintSample]> = [
+    ["wide-print-two-wide", PRINT_SETS.twoWide()],
+    ["wide-print-two-portrait", PRINT_SETS.twoPortrait()],
+    ["wide-print-four", PRINT_SETS.fourWide()],
+    ["wide-print-six", PRINT_SETS.sixWide()],
+    ["wide-print-four-ultra", PRINT_SETS.fourUltra()],
+  ];
+  for (const [key, set] of sets) cases.push(await paint(key, {}, set.trade, set.resolve));
+
+  return { cases, live: readLiveMetrics(), layout: REVIEW_PAGE_LAYOUT, frame: { width: REVIEW_PAGE_WIDTH, padding: REVIEW_PAGE_PADDING }, floor: PRINT_FLOOR, printBox: REVIEW_PAGE_LAYOUT.print };
 }
 
 /* ----------------------------------------------------------- the live page */

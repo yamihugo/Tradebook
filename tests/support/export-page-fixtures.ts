@@ -52,23 +52,48 @@ export interface PrintSample {
 }
 
 /**
+ * Any set of charts by index, as the note's print list would hold them.
+ *
+ * `shapes` is one chart index per print, in the note's order. The charts keep
+ * their real proportions — a 16:9 chart, a 640 × 1000 portrait one and an 8:3
+ * ultra-wide — so a layout that stretches or crops one shows up as a drawn ratio
+ * that disagrees with the file's own.
+ */
+export function printSet(shapes: number[]): PrintSample {
+  const trade: Trade = {
+    ...BASE_TRADE,
+    screenshots: shapes.map((_, index) => ({ file: `synthetic-${index}.svg` })),
+  };
+  return {
+    trade,
+    resolve: (index) => {
+      const source = shapes[index];
+      return source === undefined ? null : CHART_URLS[source];
+    },
+  };
+}
+
+/**
  * The print counts the page has to hold: one portrait chart, one wide chart, or
  * three prints of three different shapes with the wide one leading.
  */
 export function samplePrintSet(kind: "one" | "wide" | "three"): PrintSample {
   const shape = kind === "one" ? [PORTRAIT] : kind === "wide" ? [WIDE] : [WIDE, PORTRAIT, ULTRA_WIDE];
-  const trade: Trade = {
-    ...BASE_TRADE,
-    screenshots: shape.map((index) => ({ file: `synthetic-${index}.svg` })),
-  };
-  return {
-    trade,
-    resolve: (index) => {
-      const source = shape[index];
-      return source === undefined ? null : CHART_URLS[source];
-    },
-  };
+  return printSet(shape);
 }
+
+/**
+ * The sets that used to come out as one chart and a thumbnail: two of the same
+ * shape, four wide ones, six of them, and four ultra-wide strips that cannot sit
+ * two to a row without one going under the readable floor.
+ */
+export const PRINT_SETS = {
+  twoWide: () => printSet([WIDE, WIDE]),
+  twoPortrait: () => printSet([PORTRAIT, PORTRAIT]),
+  fourWide: () => printSet([WIDE, WIDE, WIDE, WIDE]),
+  fourUltra: () => printSet([ULTRA_WIDE, ULTRA_WIDE, ULTRA_WIDE, ULTRA_WIDE]),
+  sixWide: () => printSet([WIDE, WIDE, WIDE, WIDE, WIDE, WIDE]),
+} as const;
 
 /**
  * The same three prints with one of them unreadable, as a moved or deleted file

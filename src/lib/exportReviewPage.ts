@@ -3,11 +3,13 @@
  *
  * The picture is the live page, not a summary card: a hero bar across the full
  * width, then two columns — Execution & Risk, the executions and the written
- * review on the left, the prints on the right, the chosen one large with the
- * others beneath. The frame is fixed at 1920 CSS px so the composition is the
- * same on every export; the height is measured from the content and grows,
- * because a review or a fill ledger that does not fit must make a longer
- * picture rather than a cropped one.
+ * review on the left, the prints on the right. The prints divide the column
+ * between them and each is drawn at the size its own shape earns there, so two
+ * prints are two readable charts rather than one chart and a thumbnail; when
+ * they cannot all stay readable, the page gets taller instead. The frame is
+ * fixed at 1920 CSS px so the composition is the same on every export; the
+ * height is measured from the content and grows, because a review or a fill
+ * ledger that does not fit must make a longer picture rather than a cropped one.
  *
  * Why a canvas and not the DOM: Obsidian gives a plugin no rasteriser, and a
  * new dependency is not allowed. So the page is measured and painted by hand —
@@ -81,7 +83,11 @@ export const REVIEW_PAGE_LAYOUT = {
   /** `.tj-td-left` / `.tj-td-right`. */
   leftGap: 12,
   rightGap: 10,
-  print: { radius: 8, badgeRadius: 5, thumbRadius: 8, thumbGap: 10, thumbMin: 110, thumbImage: 62 },
+  /**
+   * A print's stage (`.tj-td-shot-main`: 16:9, 240–500 tall) and the 10 px the
+   * live thumbnail grid and the right rail both put between prints.
+   */
+  print: { radius: 8, badgeRadius: 5, gap: 10, stageMin: 240, stageMax: 500 },
 } as const;
 
 export type ExportReviewScale = 1 | 2;
@@ -95,7 +101,11 @@ export interface ExportReviewOptions {
   includeExecution: boolean;
   /** The trade's own fill rows, under Execution & Risk and above the review. */
   includeExecutions: boolean;
-  /** Which print is the large one. Others are thumbnails beneath it. */
+  /**
+   * Which print leads the column. It is the first stage on the page; every
+   * print — it included — is drawn at the size its shape earns in the column,
+   * so "main" is the reading order, not a promise that the others are small.
+   */
   primaryPrint: number;
   /**
    * The prints the trader left on the page, by their index in the trade's own
@@ -126,6 +136,8 @@ export interface ExportReviewLayout {
   columnGap: number;
   /** The drawn surfaces: the review workspace (left) and the prints panel (right). */
   cards: ExportReviewBox[];
+  /** Each print's stage on the page, and the size its image was drawn at, at 1x. */
+  prints: ExportPrintCell[];
   hero: { x: number; y: number; width: number; height: number };
   /** The live box values the picture used, for the parity check. */
   box: { heroPaddingX: number; heroPaddingY: number; cardPaddingX: number; cardPaddingY: number; radius: number; workspaceRadius: number };
@@ -755,6 +767,163 @@ function measureReviewCard(review: ExportReview, tokens: PageTokens, ctx: Canvas
 
 /* ---------------------------------------------------------------- the prints */
 
+/**
+ * The floor a print is drawn at, in CSS pixels at 1x.
+ *
+ * A print is a chart: its candles and its axis labels stop meaning anything
+ * below a certain size, and the app already knows that size. `.tj-td-shot-main`
+ * is 240 px tall at its smallest and 500 at its largest; 427 is the width of a
+ * 16:9 frame at that 240. Anything below 427 × 240 is not a smaller chart, it is
+ * the 110 px thumbnail the export used to print beside the lead. So the column
+ * never divides a print under this: when the prints cannot share the column and
+ * stay above it, the page gets taller instead.
+ *
+ * One print is the exception, because it is not a division: it keeps the live
+ * stage exactly, and a portrait chart letterboxes inside that stage at the same
+ * 320 × 500 the live page gives it.
+ */
+export const PRINT_FLOOR = { width: 427, height: 240 } as const;
+
+/** A missing file has no shape of its own; its stage keeps the live 16:9. */
+const MISSING_PRINT_ASPECT = 16 / 9;
+
+/**
+ * The live stage's height: a 16:9 frame, never under 240 and never over 500.
+ * This is `.tj-td-shot-main`'s own arithmetic, and one print uses it as it is.
+ */
+export function printStageHeight(innerW: number): number {
+  const { stageMin, stageMax } = REVIEW_PAGE_LAYOUT.print;
+  return Math.round(Math.min(stageMax, Math.max(stageMin, innerW * 9 / 16)));
+}
+
+export interface ExportPrintShape {
+  /** The print's index in the trade's own list. */
+  index: number;
+  /** Width ÷ height, read from the image itself. */
+  aspect: number;
+}
+
+export interface ExportPrintCell {
+  index: number;
+  /** The stage's box. In a plan it is relative to the prints area; in a layout,
+   *  it is on the page. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** The image's own box inside the stage: contained, never stretched. */
+  imageWidth: number;
+  imageHeight: number;
+}
+
+export interface ExportPrintGrid {
+  /** The widest row, so the caller and the tests can see the shape of the grid. */
+  columns: number;
+  cells: ExportPrintCell[];
+  height: number;
+  /** True when every print is drawn at or above PRINT_FLOOR. */
+  fits: boolean;
+}
+
+/** The largest box of `aspect` that fits in w × h, centred by the painter. */
+function containSize(aspect: number, w: number, h: number): { width: number; height: number } {
+  const width = Math.min(w, h * aspect);
+  return { width, height: width / aspect };
+}
+
+function atFloor(cell: ExportPrintCell): boolean {
+  return cell.imageWidth >= PRINT_FLOOR.width - 0.01 && cell.imageHeight >= PRINT_FLOOR.height - 0.01;
+}
+
+/**
+ * Divide the prints area between the prints the trader kept.
+ *
+ * One print is the live stage, untouched. Two or more are packed into rows: a
+ * row takes as many prints side by side as still leave each of them at the
+ * floor, and every stage hugs its own chart the way the live stage does when it
+ * takes the image's aspect ratio — so a 16:9 chart beside a portrait chart keeps
+ * its own height instead of being boxed into a tall cell, and the row is as tall
+ * as the tallest chart in it. A shape that cannot reach the floor beside its
+ * neighbour (an 8:3 strip at half the column is 205 px tall) takes the full width
+ * instead and the column grows. Nothing is ever drawn under the floor to make the
+ * page fit.
+ *
+ * The order is the caller's: the main print first, then the note's own order, so
+ * two prints read the same whichever one the trader called main.
+ */
+export function planPrintGrid(shapes: ExportPrintShape[], innerW: number): ExportPrintGrid {
+  const gap = REVIEW_PAGE_LAYOUT.print.gap;
+  const width = Math.max(1, innerW);
+  if (!shapes.length) return { columns: 0, cells: [], height: 0, fits: true };
+
+  if (shapes.length === 1) {
+    const frameH = printStageHeight(width);
+    const drawn = containSize(shapes[0].aspect, width, frameH);
+    const cell: ExportPrintCell = {
+      index: shapes[0].index,
+      x: 0,
+      y: 0,
+      width,
+      height: frameH,
+      imageWidth: drawn.width,
+      imageHeight: drawn.height,
+    };
+    return { columns: 1, cells: [cell], height: frameH, fits: atFloor(cell) };
+  }
+
+  const cellWidth = (count: number): number => (width - gap * (count - 1)) / count;
+  // The width a print needs before its smaller side reaches the floor: half the
+  // column is plenty for a 16:9 chart, not enough for a 3:1 strip.
+  const needed = (shape: ExportPrintShape): number => Math.max(PRINT_FLOOR.width, PRINT_FLOOR.height * shape.aspect);
+  // Never more columns than the floor allows, and no more than a reader can
+  // scan: four stages across is already a contact sheet, not a chart.
+  const maxColumns = Math.max(1, Math.min(shapes.length, 4, Math.floor((width + gap) / (PRINT_FLOOR.width + gap))));
+
+  const cells: ExportPrintCell[] = [];
+  let top = 0;
+  let columns = 1;
+  let fits = true;
+  for (let start = 0; start < shapes.length;) {
+    let count = 1;
+    for (let candidate = maxColumns; candidate >= 2; candidate -= 1) {
+      if (start + candidate > shapes.length) continue;
+      const candidateWidth = cellWidth(candidate);
+      if (shapes.slice(start, start + candidate).every((shape) => candidateWidth + 0.01 >= needed(shape))) {
+        count = candidate;
+        break;
+      }
+    }
+    columns = Math.max(columns, count);
+    const rowW = cellWidth(count);
+    const row = shapes.slice(start, start + count);
+    const rowH = Math.max(...row.map((shape) => rowW / shape.aspect));
+    row.forEach((shape, column) => {
+      const stageH = rowW / shape.aspect;
+      const cell: ExportPrintCell = {
+        index: shape.index,
+        x: column * (rowW + gap),
+        y: top,
+        width: rowW,
+        height: stageH,
+        imageWidth: rowW,
+        imageHeight: stageH,
+      };
+      if (!atFloor(cell)) fits = false;
+      cells.push(cell);
+    });
+    top += rowH + gap;
+    start += count;
+  }
+  return { columns, cells, height: Math.max(0, top - gap), fits };
+}
+
+/** The shape the column has to divide for this print. */
+function printAspect(print: ExportReviewPrint): number {
+  const image = print.image;
+  if (!image || !image.naturalWidth || !image.naturalHeight) return MISSING_PRINT_ASPECT;
+  return image.naturalWidth / image.naturalHeight;
+}
+
 function contain(image: HTMLImageElement, x: number, y: number, w: number, h: number): { x: number; y: number; w: number; h: number } {
   const scale = Math.min(w / image.naturalWidth, h / image.naturalHeight);
   const drawnW = image.naturalWidth * scale;
@@ -763,24 +932,22 @@ function contain(image: HTMLImageElement, x: number, y: number, w: number, h: nu
 }
 
 /**
- * A print whose file is missing or unreadable keeps its slot and says so.
+ * A print whose file is missing or unreadable keeps its stage and says so.
  *
  * Dropping it would move every print after it and quietly change the page; a
  * blank frame would read as a broken render. One quiet line in the print's own
- * place is the honest version: the trader sees which print is gone.
+ * stage is the honest version: the trader sees which print is gone, and its
+ * badge above the line still numbers it.
  */
-function drawPrintPlaceholder(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number, index: number): void {
+function drawPrintPlaceholder(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: number, y: number, w: number, h: number): void {
   const { type, palette } = tokens;
   ctx.fillStyle = cssColor(tokens.palette.page);
   ctx.fillRect(x, y, w, h);
-  const label = `Print ${index + 1}`.toUpperCase();
   const size = type.small;
   const lines = wrap(ctx, tokens, "The file is missing or unreadable.", Math.max(40, w - 24), size, 500);
   const lineH = lineHeightOf(size, 1.3);
-  const blockH = lineHeightOf(size, 1.2) + 4 + lines.length * lineH;
-  let top = y + Math.max(6, (h - blockH) / 2);
-  put(ctx, tokens, label, x + w / 2, top, { size, weight: 600, color: cssColor(palette.quiet), align: "center", em: 0.06 });
-  top += lineHeightOf(size, 1.2) + 4;
+  const blockH = lines.length * lineH;
+  const top = y + Math.max(6, (h - blockH) / 2);
   lines.forEach((line, lineIndex) => {
     put(ctx, tokens, line, x + w / 2, top + lineIndex * lineH, { size, weight: 500, color: cssColor(palette.secondary), align: "center" });
   });
@@ -790,92 +957,67 @@ function drawPrintFrame(ctx: CanvasRenderingContext2D, tokens: PageTokens, x: nu
   roundRectPath(ctx, x, y, w, h, radius);
   ctx.fillStyle = cssColor(tokens.palette.page);
   ctx.fill();
+  ctx.save();
+  roundRectPath(ctx, x, y, w, h, radius);
+  ctx.clip();
   if (!print.image) {
-    ctx.save();
-    roundRectPath(ctx, x, y, w, h, radius);
-    ctx.clip();
-    drawPrintPlaceholder(ctx, tokens, x, y, w, h, print.index);
-    ctx.restore();
+    drawPrintPlaceholder(ctx, tokens, x, y, w, h);
   } else {
-    ctx.save();
-    roundRectPath(ctx, x, y, w, h, radius);
-    ctx.clip();
     const box = contain(print.image, x, y, w, h);
     ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
-    ctx.restore();
   }
+  ctx.restore();
   roundRectPath(ctx, x, y, w, h, radius);
   ctx.strokeStyle = cssColor(tokens.palette.border);
   ctx.lineWidth = 1;
   ctx.stroke();
 }
 
-function measurePrintsCard(prints: ExportReviewPrint[], chosen: ExportReviewPrint, tokens: PageTokens, ctx: CanvasRenderingContext2D, w: number): CardPlan {
+/** The live page's `Print N` chip: every stage carries the number of its print. */
+function drawPrintBadge(ctx: CanvasRenderingContext2D, tokens: PageTokens, text: string, x: number, y: number): void {
   const { type, palette } = tokens;
+  const badgeW = Math.ceil(textWidth(ctx, tokens, text, type.micro, 500) + 16);
+  const badgeH = Math.round(lineHeightOf(type.micro) + 4);
+  roundRectPath(ctx, x, y, badgeW, badgeH, REVIEW_PAGE_LAYOUT.print.badgeRadius);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+  ctx.fill();
+  put(ctx, tokens, text, x + badgeW / 2, y + 2, { size: type.micro, weight: 500, color: cssColor(palette.ink), align: "center", em: 0.04 });
+}
+
+interface PrintsPlan extends CardPlan {
+  /** The stages in card coordinates, so the layout can report them on the page. */
+  frames: ExportPrintCell[];
+}
+
+function measurePrintsCard(prints: ExportReviewPrint[], chosen: ExportReviewPrint | null, tokens: PageTokens, ctx: CanvasRenderingContext2D, w: number): PrintsPlan {
   const { paddingX, paddingY } = REVIEW_PAGE_LAYOUT.card;
   const innerLeft = 1 + paddingX;
   const innerW = w - 2 - paddingX * 2;
   const titleH = headHeight(tokens);
-  // The live stage: a 16:9 frame, at least 240 tall, never taller than 500.
-  const stageH = Math.round(Math.min(500, Math.max(240, innerW * 9 / 16)));
-  const others = prints.filter((print) => print !== chosen);
-  const { thumbGap, thumbMin, thumbImage } = REVIEW_PAGE_LAYOUT.print;
-  const columns = Math.max(1, Math.floor((innerW + thumbGap) / (thumbMin + thumbGap)));
-  const thumbW = (innerW - thumbGap * (columns - 1)) / columns;
-  const thumbH = 2 * 2 + 4 * 2 + thumbImage + 4 + lineHeightOf(type.small);
-  const thumbRows = others.length ? Math.ceil(others.length / columns) : 0;
-  const thumbBlockH = others.length ? thumbGap + thumbRows * thumbH + (thumbRows - 1) * thumbGap : 0;
-  const height = Math.round(2 + paddingY * 2 + titleH + stageH + thumbBlockH);
+  // The page's own order: the main print first, then the rest as the note holds
+  // them. With two prints the pair reads the same whichever one is main; the
+  // badge, not the size, says which one the trader called main.
+  const ordered = chosen ? [chosen, ...prints.filter((print) => print !== chosen)] : prints;
+  const grid = planPrintGrid(ordered.map((print) => ({ index: print.index, aspect: printAspect(print) })), innerW);
+  const contentTop = 1 + paddingY + titleH;
+  const frames = grid.cells.map((cell) => ({ ...cell, x: innerLeft + cell.x, y: contentTop + cell.y }));
+  const height = Math.round(contentTop + grid.height + paddingY + 1);
 
   return {
     height,
+    frames,
     draw: (ctx, x, y, w, cardH) => {
       // The right rail fills the row, as the live panel does; its content still
       // sits at the top, so a taller row leaves air below the prints rather than
       // stretching a chart.
       cardSurface(ctx, tokens, x, y, w, cardH);
-      const left = x + innerLeft;
-      let top = y + 1 + paddingY;
-      drawCardHead(ctx, tokens, "Visual analysis", left, top);
-      top += titleH;
-      const stageY = top;
-      drawPrintFrame(ctx, tokens, left, stageY, innerW, stageH, chosen, REVIEW_PAGE_LAYOUT.print.radius);
-      const badgeText = `Print ${chosen.index + 1}`;
-      const badgeW = Math.ceil(textWidth(ctx, tokens, badgeText, type.micro, 500) + 16);
-      const badgeH = Math.round(lineHeightOf(type.micro) + 4);
-      roundRectPath(ctx, left + 8, stageY + 8, badgeW, badgeH, REVIEW_PAGE_LAYOUT.print.badgeRadius);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-      ctx.fill();
-      put(ctx, tokens, badgeText, left + 8 + badgeW / 2, stageY + 8 + 2, { size: type.micro, weight: 500, color: cssColor(palette.ink), align: "center", em: 0.04 });
-      top += stageH;
-      if (!others.length) return;
-      top += thumbGap;
-      others.forEach((print, index) => {
-        const column = index % columns;
-        const row = Math.floor(index / columns);
-        const tileX = left + column * (thumbW + thumbGap);
-        const tileY = top + row * (thumbH + thumbGap);
-        roundRectPath(ctx, tileX, tileY, thumbW, thumbH, REVIEW_PAGE_LAYOUT.print.thumbRadius);
-        ctx.strokeStyle = cssColor(palette.border);
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        const imageX = tileX + 2 + 4;
-        const imageY = tileY + 2 + 4;
-        const imageW = thumbW - 12;
-        roundRectPath(ctx, imageX, imageY, imageW, thumbImage, 5);
-        ctx.fillStyle = cssColor(palette.page);
-        ctx.fill();
-        ctx.save();
-        roundRectPath(ctx, imageX, imageY, imageW, thumbImage, 5);
-        ctx.clip();
-        if (print.image) {
-          const box = contain(print.image, imageX, imageY, imageW, thumbImage);
-          ctx.drawImage(print.image, box.x, box.y, box.w, box.h);
-        } else {
-          drawPrintPlaceholder(ctx, tokens, imageX, imageY, imageW, thumbImage, print.index);
-        }
-        ctx.restore();
-        put(ctx, tokens, `Print ${print.index + 1}`, imageX, imageY + thumbImage + 4, { size: type.small, weight: 500, color: cssColor(palette.quiet) });
+      drawCardHead(ctx, tokens, "Visual analysis", x + innerLeft, y + 1 + paddingY);
+      ordered.forEach((print, index) => {
+        const frame = frames[index];
+        const frameX = x + frame.x;
+        const frameY = y + frame.y;
+        drawPrintFrame(ctx, tokens, frameX, frameY, frame.width, frame.height, print, REVIEW_PAGE_LAYOUT.print.radius);
+        drawPrintBadge(ctx, tokens, `Print ${print.index + 1}`, frameX + 8, frameY + 8);
       });
     },
   };
@@ -1032,6 +1174,7 @@ export async function renderReviewPage(
   hero.draw(ctx, x, REVIEW_PAGE_PADDING.top, contentWidth);
 
   const cards: ExportReviewBox[] = [];
+  const printBoxes: ExportPrintCell[] = [];
   const sections: string[] = ["the header"];
   const leftX = x + columns.offset;
   if (leftSections.length) {
@@ -1051,6 +1194,11 @@ export async function renderReviewPage(
     const printX = x + columns.offset + (hasLeft ? columns.left + columns.gap : 0);
     printsCard.draw(ctx, printX, bodyTop, columns.right, rowH);
     cards.push({ label: "Visual analysis", x: printX, y: bodyTop, width: columns.right, height: rowH });
+    // Each stage, on the page and at 1x: the evidence a print is readable, not
+    // a claim that it is.
+    for (const frame of printsCard.frames) {
+      printBoxes.push({ ...frame, x: printX + frame.x, y: bodyTop + frame.y });
+    }
     sections.push("the prints");
   }
 
@@ -1064,6 +1212,7 @@ export async function renderReviewPage(
       columnGap: columns.gap,
       hero: { x, y: REVIEW_PAGE_PADDING.top, width: contentWidth, height: hero.height },
       cards,
+      prints: printBoxes,
       box: {
         heroPaddingX: REVIEW_PAGE_LAYOUT.hero.paddingX,
         heroPaddingY: REVIEW_PAGE_LAYOUT.hero.paddingY,

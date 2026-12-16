@@ -131,7 +131,7 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     }
     const response = await cdp("Runtime.evaluate", { expression: "window.ReviewPagePictures.runReviewPageCases()", awaitPromise: true, returnByValue: true, timeout: 150000 });
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
-    const { cases, live, layout, frame } = response.result.value ?? {};
+    const { cases, live, layout, frame, floor } = response.result.value ?? {};
     assert.ok(Array.isArray(cases) && cases.length >= 20, `the review page cases did not run: ${JSON.stringify({ keys: Object.keys(response.result.value ?? {}), count: cases?.length })}`);
     await writeFile(path.join(dir, "cases.json"), JSON.stringify(cases, null, 2));
     await writeFile(path.join(dir, "live.json"), JSON.stringify({ live, layout, frame }, null, 2));
@@ -160,7 +160,7 @@ test("real Chromium wide review page: states, switches, growth and the live box"
       assert.equal(picture.warnings.length, 0, `${key}: an unexpected warning: ${picture.warnings.join(" ")}`);
     }
     assert.equal(byKey["wide-one-dark"].images.length, 1, "one print is one picture");
-    assert.equal(byKey["wide-three-dark"].images.length, 3, "three prints are the large one plus two thumbs");
+    assert.equal(byKey["wide-three-dark"].images.length, 3, "three prints are three stages, not one and two thumbnails");
 
     // The save buttons' own path: the same canvas encodes as both formats.
     const formats = byKey["wide-three-dark"].formats;
@@ -173,10 +173,11 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     assert.ok(dark.every((value) => value < 80), `dark page background is not dark: ${byKey["wide-three-dark"].background}`);
     assert.ok(light.every((value) => value > 200), `light page background is not light: ${byKey["wide-three-light"].background}`);
 
-    // The chosen print is the large one: a portrait chart leading is a portrait
-    // frame, not a stretched 16:9 stage.
-    const chosen = [...byKey["wide-chosen-second"].images].sort((a, b) => b.w * b.h - a.w * a.h)[0];
-    assert.ok(chosen.sourceRatio < 1, `the portrait chart was not the chosen print (${chosen.sourceRatio})`);
+    // The chosen print leads: a portrait chart leading is a portrait stage, not
+    // a stretched 16:9 one, and it is the first stage on the page.
+    const chosen = [...byKey["wide-chosen-second"].printStages].sort((a, b) => a.y - b.y)[0];
+    assert.equal(chosen.index, 1, "the chosen print is not the one that leads");
+    assert.equal(chosen.imageWidth, chosen.imageHeight * 0.64, "the portrait chart was not the chosen print");
 
     // ---- Each include switch off, then all off ----
     const noPrints = byKey["wide-no-prints"];
@@ -233,14 +234,18 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     closeTo(none.cards[0].x, byKey["wide-no-prints"].cards[0].x, 0.01, "no print chosen is not centred like prints off");
     assert.equal(none.height, byKey["wide-no-prints"].height, "no print chosen is not the same page as prints off");
 
-    // Two chosen, the second of them the lead: the ultra-wide chart is the large
-    // one and it sits at the top of the right column, above the remaining thumb.
+    // Two chosen, the second of them the lead: the ultra-wide chart leads the
+    // column, and both prints stay above the floor whichever one is main.
     const twoSecondLead = byKey["wide-print-two-second-lead"];
     assert.equal(twoSecondLead.images.length, 2, "two chosen prints are not two pictures");
-    const large = [...twoSecondLead.images].sort((a, b) => b.w * b.h - a.w * a.h)[0];
-    const small = [...twoSecondLead.images].sort((a, b) => b.w * b.h - a.w * a.h)[1];
-    assert.ok(large.sourceRatio > 2, `the lead is not the ultra-wide chart (${large.sourceRatio})`);
-    assert.ok(large.y <= small.y, "the lead is not the top picture in the column");
+    const [leadStage, otherStage] = [...twoSecondLead.printStages].sort((a, b) => a.y - b.y);
+    assert.equal(leadStage.index, 2, "the chosen lead is not the first stage in the column");
+    assert.ok(leadStage.imageWidth > 2 * leadStage.imageHeight, "the lead is not the ultra-wide chart");
+    assert.ok(leadStage.y < otherStage.y, "the lead is not above the other print");
+    assert.ok(
+      otherStage.imageWidth >= floor.width && otherStage.imageHeight >= floor.height,
+      `the print under the lead fell under the floor (${otherStage.imageWidth.toFixed(0)}×${otherStage.imageHeight.toFixed(0)})`,
+    );
     assert.ok(!textOf(twoSecondLead).includes("Print 2"), "the print that was left out is still on the page");
     assert.ok(twoSecondLead.text.includes("Print 3"), "the chosen lead lost its own number");
 
@@ -248,18 +253,86 @@ test("real Chromium wide review page: states, switches, growth and the live box"
     const missingThumb = byKey["wide-print-missing-thumb"];
     assert.deepEqual(missingThumb.sections, ["the header", "Execution & Risk", "Executions", "Review", "the prints"], "a missing print dropped its section");
     assert.equal(missingThumb.images.length, 2, "the readable prints were not drawn");
-    const thumbNotice = missingThumb.placedText.find((entry) => entry.text === "Print 2".toUpperCase());
-    assert.ok(thumbNotice, "the missing print has no slot on the page");
-    assert.ok(textOf(missingThumb).includes("missing or unreadable"), "the missing print's slot says nothing");
+    const thumbNotice = missingThumb.placedText.find((entry) => entry.text === "Print 2");
+    assert.ok(thumbNotice, "the missing print has no stage on the page");
+    assert.ok(textOf(missingThumb).includes("missing or unreadable"), "the missing print's stage says nothing");
     assert.equal(missingThumb.warnings.length, 1, "a missing print must be reported");
     assert.match(missingThumb.warnings[0], /Print 2/);
 
     const missingLead = byKey["wide-print-missing-lead"];
-    const leadNotice = missingLead.placedText.find((entry) => entry.text === "Print 2".toUpperCase());
-    assert.ok(leadNotice, "the missing lead has no slot on the page");
-    const thumbImage = [...missingLead.images].sort((a, b) => a.y - b.y)[0];
-    assert.ok(leadNotice.y < thumbImage.y, "the missing lead was not kept at the top of the column");
+    assert.equal(missingLead.printStages[0].index, 1, "the missing lead is not the first stage in the column");
+    const leadNotice = missingLead.placedText.find((entry) => entry.text === "Print 2");
+    assert.ok(leadNotice, "the missing lead has no stage on the page");
+    const missingLeadStage = missingLead.printStages[0];
+    assert.ok(
+      leadNotice.y >= missingLeadStage.y && leadNotice.y <= missingLeadStage.y + missingLeadStage.height,
+      "the missing lead's badge is not inside its own stage",
+    );
     assert.ok(textOf(missingLead).includes("missing or unreadable"), "the missing lead says nothing on the page");
+
+    // ---- The column divides itself between the prints ----
+    const stageFloor = (picture) => {
+      assert.ok(picture.printStages.length > 0, `${picture.key}: a page with prints has no stages`);
+      for (const stage of picture.printStages) {
+        assert.ok(stage.imageWidth >= floor.width - 0.5, `${picture.key}: print ${stage.index + 1} is ${stage.imageWidth.toFixed(0)} wide, under the ${floor.width} px floor`);
+        assert.ok(stage.imageHeight >= floor.height - 0.5, `${picture.key}: print ${stage.index + 1} is ${stage.imageHeight.toFixed(0)} tall, under the ${floor.height} px floor`);
+      }
+    };
+    const rows = (picture) => new Set(picture.printStages.map((stage) => Math.round(stage.y))).size;
+    const printColumn = byKey["wide-three-dark"].cards.find((card) => card.label === "Visual analysis");
+
+    // One print is the live stage, exactly: a 16:9 500 px frame at this width.
+    const oneWide = byKey["wide-print-one-wide"];
+    assert.equal(oneWide.printStages.length, 1, "one print is one stage");
+    closeTo(oneWide.printStages[0].height, 500, 0.01, "one print's stage height");
+    closeTo(oneWide.printStages[0].imageHeight, 500, 0.01, "one print's chart height");
+    closeTo(oneWide.printStages[0].imageWidth, 500 * 1440 / 810, 0.01, "one print's chart width");
+    stageFloor(oneWide);
+
+    // Two of a wide shape split the column, both readable, one row.
+    const twoWide = byKey["wide-print-two-wide"];
+    stageFloor(twoWide);
+    assert.equal(twoWide.printStages.length, 2, "two prints are two stages");
+    assert.equal(rows(twoWide), 1, "two wide prints did not share a row");
+    const halfColumn = (printColumn.width - 2 - 32 - 10) / 2;
+    for (const stage of twoWide.printStages) closeTo(stage.width, halfColumn, 0.01, "two prints split the column");
+    assert.ok(twoWide.printStages[0].imageWidth > 500, "half the column is narrower than the old stage");
+
+    // Two portrait prints: the same split, and the page is taller rather than
+    // either chart being shrunk to fit the short page the wide pair makes.
+    const twoPortrait = byKey["wide-print-two-portrait"];
+    stageFloor(twoPortrait);
+    assert.equal(twoPortrait.printStages.length, 2, "two prints are two stages");
+    assert.equal(rows(twoPortrait), 1, "two portrait prints did not share a row");
+    assert.ok(twoPortrait.printStages[0].imageHeight > 2 * twoWide.printStages[0].imageHeight, "a portrait print is not taller than a wide one at the same width");
+    assert.ok(twoPortrait.height > twoWide.height, "the portrait pair did not make a taller page");
+
+    // Four and six: a grid whose cells keep the floor, and the page grows by a
+    // row each time instead of the prints getting smaller.
+    const four = byKey["wide-print-four"];
+    stageFloor(four);
+    assert.equal(four.printStages.length, 4);
+    assert.equal(rows(four), 2, "four prints are a 2 × 2 grid");
+    const six = byKey["wide-print-six"];
+    stageFloor(six);
+    assert.equal(six.printStages.length, 6);
+    assert.equal(rows(six), 3, "six prints are three rows");
+    assert.ok(six.height > four.height, `six prints did not grow the page (${six.height} vs ${four.height})`);
+
+    // Four 8:3 strips cannot sit two to a row above the floor: each takes the
+    // whole column and the page is four rows tall rather than four strips.
+    const fourUltra = byKey["wide-print-four-ultra"];
+    stageFloor(fourUltra);
+    assert.equal(fourUltra.printStages.length, 4);
+    assert.equal(rows(fourUltra), 4, "the ultra-wide prints were not stacked one to a row");
+    for (const stage of fourUltra.printStages) closeTo(stage.width, fourUltra.printStages[0].width, 0.01, "a stacked print does not take the column");
+    assert.ok(fourUltra.height > four.height * 1.5, `the page did not grow for the stacked prints (${fourUltra.height} vs ${four.height})`);
+
+    // Nothing in the left column moves because of what the prints do.
+    const leftBox = (picture) => picture.cards.find((card) => card.label === "Review workspace");
+    for (const key of ["wide-print-one-wide", "wide-print-two-wide", "wide-print-two-portrait", "wide-print-four", "wide-print-six", "wide-print-four-ultra"]) {
+      assert.deepEqual(leftBox(byKey[key]), leftBox(byKey["wide-three-dark"]), `${key}: the left column moved with the prints`);
+    }
 
     // ---- The fill ledger ----
     const oneFill = byKey["wide-one-fill"];
@@ -294,7 +367,10 @@ test("real Chromium wide review page: states, switches, growth and the live box"
 
     // ---- 400 words in What happened: the page grows, nothing is clipped ----
     const long = byKey["wide-long-review"];
-    assert.ok(long.height >= byKey["wide-three-dark"].height + 300, `the long review did not grow the page (${long.height} vs ${byKey["wide-three-dark"].height})`);
+    const longLeft = long.cards.find((card) => card.label === "Review workspace");
+    const baseLeft = byKey["wide-three-dark"].cards.find((card) => card.label === "Review workspace");
+    assert.ok(longLeft.height >= baseLeft.height + 300, `the long review did not grow its column (${longLeft.height} vs ${baseLeft.height})`);
+    assert.ok(long.height >= longLeft.y + longLeft.height, `the page cut the review column short (${long.height} < ${longLeft.y + longLeft.height})`);
     assert.ok(textOf(long).includes("FINAL_WORD_OF_THE_LONG_REVIEW."), "the long review's last word is missing");
     assert.ok(!long.text.some((value) => value.endsWith("\u2026")), "the long review was shortened with an ellipsis");
 

@@ -183,7 +183,11 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
         label: textOf(entry),
         aria: entry.getAttribute("aria-label"),
       })),
-      includes: includeRows().slice(0, 4).map((row) => ({ label: row.getAttribute("aria-label"), checked: row.getAttribute("aria-checked") })),
+      includes: includeRows().slice(0, 4).map((row) => ({
+        label: row.getAttribute("aria-label"),
+        checked: row.getAttribute("aria-checked"),
+        desc: textOf(row.querySelector(".tj-export-option-desc") ?? null),
+      })),
       printHelp: textOf(field(panel, ".tj-export-print-help")),
       prints: printState(),
       money: {
@@ -242,7 +246,7 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
     const allThree = { drawn: lastFrame(), sections: previewSections(panel), prints: printState() };
 
     // Two chosen with the second one set as the main print: prints 1 and 2 stay
-    // on, print 3 is left out, and print 2 is made the large one.
+    // on, print 3 is left out, and print 2 is made the lead.
     pickPrint("Print 3");
     await waitForPrints(2);
     mainPrint("Print 2");
@@ -307,11 +311,18 @@ export async function runDialogCases(): Promise<{ cases: unknown[] }> {
     await waitFor(() => canvas().width === 3840, "2x output");
 
     // Money: off by default in both privacy states; operable only when privacy
-    // mode is off, and turning it on changes the picture.
+    // mode is off, and turning it on changes the picture. The wait is a new
+    // preview frame, not a fixed sleep: the page is taller now, so a copied
+    // canvas can land later than a stopwatch assumes.
     const moneyRow = rowByLabel("Include money in the picture");
     const beforeMoney = canvas().toDataURL();
+    const moneyMark = frames.length;
+    // A locked switch paints nothing, so only an operable one owes a new page.
+    const moneyLocked = moneyRow?.getAttribute("aria-disabled") === "true";
     moneyRow?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await sleep(400);
+    if (moneyLocked) await sleep(200);
+    else await waitFor(() => frames.length > moneyMark, "the money preview");
+    await sleep(150);
     const money = {
       before: initial.money.checked,
       after: moneyRow?.getAttribute("aria-checked"),
