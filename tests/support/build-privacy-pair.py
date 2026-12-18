@@ -6,14 +6,23 @@ off on the left, privacy on on the right, cropped to where money lives. Below
 them, the foot of the sidebar from the privacy-on frame, enlarged, because the
 eye that turns it on rests almost invisible at 100%.
 
+    NOTES_PICTURES_RAW=<dir of the captured frames> \
+    NOTES_PICTURES_OUT=<dir to write the pair into> \
     python3 build-privacy-pair.py light dark
+
+Both directories must be passed: nothing here names a folder on a machine.
 """
+import os
 import sys
+
 from PIL import Image, ImageDraw, ImageFont
 
-RAW = "/home/hugo/.hermes/cache/scratch/notes-raw"
-OUT = "/home/hugo/.hermes/cache/scratch/notes-pair"
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+RAW = os.environ.get("NOTES_PICTURES_RAW")
+OUT = os.environ.get("NOTES_PICTURES_OUT")
+FONT = os.environ.get("NOTES_PICTURES_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+
+if not RAW or not OUT:
+    raise SystemExit("set NOTES_PICTURES_RAW and NOTES_PICTURES_OUT to the captured frames and the output folder")
 
 # Both frames are 1800x866 (2x of a 900x433 pane). The note pane starts at
 # x=520 and the money runs from the hero to the foot of Execution & Risk.
