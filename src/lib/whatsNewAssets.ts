@@ -21,6 +21,8 @@ import homePrivacyDark from "../../assets/whats-new/1.1.4-notes-home-privacy-dar
 import homePrivacyLight from "../../assets/whats-new/1.1.4-notes-home-privacy-light.png";
 import tradeDetailNoCostDark from "../../assets/whats-new/1.1.4-notes-trade-detail-nocost-dark.png";
 import tradeDetailNoCostLight from "../../assets/whats-new/1.1.4-notes-trade-detail-nocost-light.png";
+import exportDialogDark from "../../assets/whats-new/1.1.4-notes-export-dialog-dark.png";
+import exportDialogLight from "../../assets/whats-new/1.1.4-notes-export-dialog-light.png";
 
 /** File name below `assets/whats-new/` → the picture that ships inside main.js. */
 export const WHATS_NEW_IMAGES: Readonly<Record<string, string>> = {
@@ -35,6 +37,8 @@ export const WHATS_NEW_IMAGES: Readonly<Record<string, string>> = {
   "1.1.4-notes-home-privacy-light.png": homePrivacyLight,
   "1.1.4-notes-trade-detail-nocost-dark.png": tradeDetailNoCostDark,
   "1.1.4-notes-trade-detail-nocost-light.png": tradeDetailNoCostLight,
+  "1.1.4-notes-export-dialog-light.png": exportDialogLight,
+  "1.1.4-notes-export-dialog-dark.png": exportDialogDark,
 };
 
 /**
@@ -74,11 +78,18 @@ export const TRADE_DETAIL_NO_COST_SHOT = {
   alt: "A trade with no recorded costs: the Fees row shows a dash and the Net P&L carries no best-case qualifier, while points and R stay readable.",
 } satisfies WhatsNewSubject;
 
+/** The export dialog: what goes on the page, and the page already composed beside it. */
+export const EXPORT_DIALOG_SHOT = {
+  file: "1.1.4-notes-export-dialog-light.png",
+  dark: "1.1.4-notes-export-dialog-dark.png",
+  alt: "The export dialog with prints, written review, Execution and Risk and executions ticked, and the review page it will save on the right, with money masked.",
+} satisfies WhatsNewSubject;
+
 /** The three subjects of 1.1.4, in the order the release tells them. */
 export const WHATS_NEW_SUBJECTS: readonly WhatsNewSubject[] = [
   TRADE_DETAIL_PRIVACY_SHOT,
   HOME_PRIVACY_SHOT,
-  TRADE_DETAIL_NO_COST_SHOT,
+  EXPORT_DIALOG_SHOT,
 ];
 
 /** The embedded picture for a file name, or null when nothing ships under it. */

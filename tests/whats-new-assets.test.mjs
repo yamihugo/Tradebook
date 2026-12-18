@@ -38,8 +38,8 @@ const NAMES = [
   "1.1.4-notes-trade-detail-privacy-dark.png",
   "1.1.4-notes-home-privacy-light.png",
   "1.1.4-notes-home-privacy-dark.png",
-  "1.1.4-notes-trade-detail-nocost-light.png",
-  "1.1.4-notes-trade-detail-nocost-dark.png",
+  "1.1.4-notes-export-dialog-light.png",
+  "1.1.4-notes-export-dialog-dark.png",
 ];
 
 function pngFrom(name) {
@@ -88,7 +88,7 @@ test("the embedded bytes are the committed pictures, byte for byte", () => {
 });
 
 test("the alt text describes the change, not the pixels", () => {
-  const wanted = [/privacy mode on/i, /Costs card/i, /no recorded costs/i];
+  const wanted = [/privacy mode on/i, /Costs card/i, /export dialog/i];
   assets.WHATS_NEW_SUBJECTS.forEach((shot, index) => {
     const alt = String(shot.alt ?? "").trim();
     assert.ok(alt.length >= 60, `subject ${index + 1} says enough to be useful`);

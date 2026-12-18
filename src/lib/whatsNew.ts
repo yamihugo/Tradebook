@@ -354,6 +354,65 @@ export function isEditingTarget(target: unknown): boolean {
  */
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
   {
+    version: "1.1.4",
+    date: "2026-12-18",
+    headline: "Money stays hidden, and a trade leaves as your page.",
+    intro:
+      "This is 1.1.4. Repairs, mostly. Privacy hides money on every page now, the cost figures stopped contradicting each other, and the export prints the page you reviewed.",
+    important: false,
+    preserved: false,
+    items: [
+      {
+        group: "fixed",
+        text: "Privacy hides dollars everywhere, not on a few pages.",
+        how: "Home, the trade log, the trade page, the accounts, the sidebar and the dialogs. Points, R, prices and counts stay readable.",
+        shot: {
+          file: "1.1.4-notes-trade-detail-privacy-light.png",
+          dark: "1.1.4-notes-trade-detail-privacy-dark.png",
+          alt: "Trade Detail with privacy mode on: the dollar figures are masked while entry and exit prices, contracts, points and R stay readable, and the privacy eye sits at the foot of the sidebar.",
+          caption: "Privacy on a real trade",
+        },
+      },
+      {
+        group: "added",
+        text: "The eye at the foot of the sidebar turns privacy on in one click.",
+        how: "The switch in Settings still works and the two stay in step.",
+      },
+      {
+        group: "fixed",
+        text: "One cost, counted once.",
+        how: "A trade with commission recorded is costed, not missing fees. The warning only appears when nothing is recorded, and it says best case, not floor.",
+        shot: {
+          file: "1.1.4-notes-home-privacy-light.png",
+          dark: "1.1.4-notes-home-privacy-dark.png",
+          alt: "Home with privacy mode on: the Costs card shows one ring and one Costs line, and the KPI band masks dollars while the trade count, win rate and expectancy R stay readable.",
+          caption: "One ring, one Costs line",
+        },
+      },
+      {
+        group: "improved",
+        text: "The export prints the page you reviewed.",
+        how: "Your figures, your review, the prints you tick and every fill at the foot. Money stays masked unless you tick it.",
+        shot: {
+          file: "1.1.4-notes-export-dialog-light.png",
+          dark: "1.1.4-notes-export-dialog-dark.png",
+          alt: "The export dialog with prints, written review, Execution and Risk and executions ticked, and the review page it will save on the right, with money masked.",
+          caption: "The export dialog",
+        },
+      },
+      {
+        group: "fixed",
+        text: "Two fills in the same second are two fees.",
+        how: "An imported cash history stamps four lines per fill in one second, and the second fill used to be read as the first one again, so costs came out short.",
+      },
+    ],
+    minor: [
+      "The Fees row shows a dash instead of a zero when nothing is recorded.",
+      "A masked figure keeps its place, so the summary bar and tables do not jump.",
+      "The NinjaTrader Web import names its cost report properly, and the limits page is accurate again.",
+    ],
+  },
+  {
     version: "1.1.3",
     date: "2026-12-08",
     intro:
