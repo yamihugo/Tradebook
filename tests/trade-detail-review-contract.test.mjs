@@ -17,6 +17,7 @@ const load = async (name, rel) => {
 
 const tags = await load("tags", "../src/lib/tags.ts");
 const detailSource = readFileSync(new URL("../src/views/tradeDetailView.ts", import.meta.url), "utf8");
+const exportPageSource = readFileSync(new URL("../src/lib/exportReviewPage.ts", import.meta.url), "utf8");
 const mainSource = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
 const dropdownSource = readFileSync(new URL("../src/lib/dropdown.ts", import.meta.url), "utf8");
 const styleSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
@@ -90,7 +91,10 @@ test("Export offers the review page and nothing more", () => {
   assert.match(detailSource, /includeReview: choice\.includeReview/);
   assert.match(detailSource, /includeExecution: choice\.includeExecution/);
   assert.match(detailSource, /includeExecutions: choice\.includeExecutions/);
-  assert.match(detailSource, /scale: 2/);
+  // One quality, and there is nothing to choose: the page is painted at the
+  // export scale rather than a size picked in the dialog.
+  assert.match(exportPageSource, /export const EXPORT_SCALE = 2/);
+  assert.doesNotMatch(detailSource, /scale: 1\b/);
   // The print list decides the lead and which prints the painter is given.
   assert.match(detailSource, /opts\.printIndices = kept\.map\(\(control\) => control\.index\)/);
   assert.match(detailSource, /opts\.primaryPrint = lead \? lead\.index : 0/);
