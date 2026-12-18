@@ -358,36 +358,29 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
     date: "2026-12-18",
     headline: "Money stays hidden, and a trade leaves as your page.",
     intro:
-      "This is 1.1.4. Repairs, mostly. Privacy hides money on every page now, the cost figures stopped contradicting each other, and the export prints the page you reviewed.",
+      "This is 1.1.4. Repairs, mostly. Privacy turns every dollar into four dots, the cost figures stopped contradicting each other, NinjaTrader Web imports work end to end, and the export prints the page you reviewed.",
     important: false,
     preserved: false,
     items: [
       {
         group: "fixed",
-        text: "Privacy hides dollars everywhere, not on a few pages.",
-        how: "Home, the trade log, the trade page, the accounts, the sidebar and the dialogs. Points, R, prices and counts stay readable.",
-        shot: {
-          file: "1.1.4-notes-trade-detail-privacy-light.png",
-          dark: "1.1.4-notes-trade-detail-privacy-dark.png",
-          alt: "Trade Detail with privacy mode on: the dollar figures are masked while entry and exit prices, contracts, points and R stay readable, and the privacy eye sits at the foot of the sidebar.",
-          caption: "Privacy on a real trade",
-        },
-      },
-      {
-        group: "added",
-        text: "The eye at the foot of the sidebar turns privacy on in one click.",
-        how: "The switch in Settings still works and the two stay in step.",
+        text: "Privacy turns every dollar amount into four dots, on every page.",
+        how: "Home, the trade log, the trade page, the accounts and the dialogs. Points, R, prices and counts stay readable, and the eye at the foot of the sidebar turns it on in one click.",
       },
       {
         group: "fixed",
         text: "One cost, counted once.",
-        how: "A trade with commission recorded is costed, not missing fees. The warning only appears when nothing is recorded, and it says best case, not floor.",
-        shot: {
-          file: "1.1.4-notes-home-privacy-light.png",
-          dark: "1.1.4-notes-home-privacy-dark.png",
-          alt: "Home with privacy mode on: the Costs card shows one ring and one Costs line, and the KPI band masks dollars while the trade count, win rate and expectancy R stay readable.",
-          caption: "One ring, one Costs line",
-        },
+        how: "Commission and fees are one bill. A trade with either one recorded is costed, not missing fees.",
+      },
+      {
+        group: "fixed",
+        text: "Two fills in the same second are two fees.",
+        how: "An imported cash history can stamp four lines per fill in one second, and the second fill used to be read as the first one again.",
+      },
+      {
+        group: "improved",
+        text: "NinjaTrader Web imports work end to end now.",
+        how: "Orders and the account's cost history both import, and I checked it against a real export.",
       },
       {
         group: "improved",
@@ -400,16 +393,11 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
           caption: "The export dialog",
         },
       },
-      {
-        group: "fixed",
-        text: "Two fills in the same second are two fees.",
-        how: "An imported cash history stamps four lines per fill in one second, and the second fill used to be read as the first one again, so costs came out short.",
-      },
     ],
     minor: [
+      "The cost warning says best case, not floor, and only appears when nothing is recorded.",
       "The Fees row shows a dash instead of a zero when nothing is recorded.",
       "A masked figure keeps its place, so the summary bar and tables do not jump.",
-      "The NinjaTrader Web import names its cost report properly, and the limits page is accurate again.",
     ],
   },
   {

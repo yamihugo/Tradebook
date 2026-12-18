@@ -8,23 +8,24 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 
 ### Improved
 
-- Privacy mode hides dollar amounts everywhere, not on some pages: Home and its calendar, the trade log
-  and its ledger, the trade page, the accounts, the sidebar and every dialog. It is a mask now, not a
-  blur, because a blurred figure can be recovered and it came back the moment the pointer passed over
-  it. Points, R, prices, contracts, ratios and counts stay readable, and the eye at the foot of the
-  sidebar turns it on in one click.
+- Privacy turns every dollar amount into four dots, on every page: Home and its calendar, the trade log
+  and its ledger, the trade page, the accounts and the dialogs. It is a mask now, not a blur, because a
+  blurred figure can be recovered and it came back the moment the pointer passed over it. Points, R,
+  prices, contracts and counts stay readable, and the eye at the foot of the sidebar turns it on in one
+  click.
+- NinjaTrader Web imports work end to end: the orders export and the account's cost history are both
+  read, and I checked it against a real export.
 - The export is the page you reviewed, not a card: your figures across the top, Execution & Risk, your
   review with its coloured psychology and mistake tags, the prints you tick, and every fill in its own
   card at the foot. One quality, no size switch, and money stays masked in the picture unless you tick
   it.
-- The NinjaTrader Web import names its cost report properly, and the limits page says plainly what it
-  can and cannot price.
 
 ### Fixed
 
-- One cost, counted once. Fees and commission are one bill and the product now says so. A trade with
-  commission recorded is costed, not missing fees, and the warning only appears when nothing is
-  recorded. It says best case, never floor, which was backwards.
+- One cost, counted once. Commission and fees are one bill and the product now says so, and the Costs
+  card on Home shows one ring and one line. A trade with either one recorded is costed, not missing
+  fees, and the warning only appears when nothing is recorded. It says best case, never floor, which
+  was backwards.
 - Two fills in the same second are two fees. An imported cash history stamps four lines per fill with
   the same second, and the second fill's lines used to be read as the first one seen again, so costs
   came out short.
