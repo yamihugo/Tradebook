@@ -175,7 +175,22 @@ export class AccountDashboardView extends ItemView {
         .join("") || "?";
 
     const overlay = document.body.createDiv({ cls: "tj-modal-overlay" });
-    const modal = overlay.createDiv({ cls: "tj-modal tj-acc-settings" });
+    const modal = overlay.createDiv({
+      cls: "tj-modal tj-acc-settings",
+      attr: { role: "dialog", "aria-modal": "true", "aria-label": `${acc.name} settings`, tabindex: "-1" },
+    });
+    /* Escape, with a cleanup that does not depend on the four places this panel
+       is closed from: the listener drops itself as soon as the overlay is gone. */
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (!overlay.isConnected) { document.removeEventListener("keydown", onEscape, true); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      overlay.remove();
+      document.removeEventListener("keydown", onEscape, true);
+    };
+    document.addEventListener("keydown", onEscape, true);
+    modal.focus();
 
     // ---- Header ----
     const head = modal.createDiv({ cls: "tj-as-head" });

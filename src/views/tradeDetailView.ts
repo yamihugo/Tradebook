@@ -249,6 +249,22 @@ export class TradeDetailView extends ItemView {
     this.render();
   }
 
+  /** Back to where the trader came from: the account page, or the trade log. */
+  private goBack(): void {
+    const origin = this.origin;
+    if (origin.type === "account" && origin.accountId) void this.plugin.openAccountDashboard(undefined, origin.accountId);
+    else void this.plugin.openTradeLog();
+  }
+
+  /* The thumb buttons on a mouse. Back leaves the trade the same way the Back
+     button does, when the pointer is over this page; forward stays with
+     Obsidian, which owns the tabs. */
+  private auxClickHandler = (e: MouseEvent) => {
+    if (e.button !== 3) return;
+    e.preventDefault();
+    this.goBack();
+  };
+
   private keydownHandler = (e: KeyboardEvent) => {
     // A modifier means the trader is using a shortcut (Ctrl+← is "word left"),
     // and a text field means the arrows belong to the caret. The review editor
@@ -256,6 +272,11 @@ export class TradeDetailView extends ItemView {
     // let ←/→ jump to another trade while a review was being written.
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     if (isTypingTarget(e.target)) return;
+    /* Only the trade page the trader is looking at answers the arrows. This
+       listener is on the window, so without the gate a Trade Detail sitting in
+       a background tab paged itself while the arrows were walking the ledger. */
+    const workspace = this.app?.workspace;
+    if (workspace?.getActiveViewOfType && workspace.getActiveViewOfType(TradeDetailView) !== this) return;
     // A tag chip row is a group of buttons: ← and → walk it, and stop at its ends.
     // Without this the same keys meant "previous/next trade" from inside a row of
     // chips, so stepping through tags threw the reader out of the trade.
@@ -279,6 +300,7 @@ export class TradeDetailView extends ItemView {
   };
 
   async onOpen(): Promise<void> {
+    this.contentEl.addEventListener("auxclick", this.auxClickHandler);
     if (!this.trade) {
       // Try to restore from view state (survives Obsidian reload)
       let saved: { tradeId?: string; from?: { type: "tradelog" | "account"; accountId?: string; tradeIds?: string[] } } | undefined;
@@ -298,6 +320,7 @@ export class TradeDetailView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.contentEl.removeEventListener("auxclick", this.auxClickHandler);
     if (!await this.flushReviewSaves()) {
       new Notice("A review edit could not be saved before closing. Check the note and recover the text if needed.");
     }
@@ -442,10 +465,7 @@ export class TradeDetailView extends ItemView {
       attr: { "aria-label": backToAccount ? "Back to account" : "Back to trade log" },
     });
     setIcon(backBtn, "chevron-left");
-    backBtn.addEventListener("click", () => {
-      if (backToAccount) void this.plugin.openAccountDashboard(undefined, origin.accountId as string);
-      else void this.plugin.openTradeLog();
-    });
+    backBtn.addEventListener("click", () => this.goBack());
     if (backToAccount) {
       const tlBtn = navBtns.createEl("button", { cls: "tj-seg-btn", text: "Trade log" });
       tlBtn.addEventListener("click", () => void this.plugin.openTradeLogForAccount(origin.accountId as string));
@@ -1987,14 +2007,28 @@ export class TradeDetailView extends ItemView {
     pop.createDiv({ cls: "tj-td-execs-note" })
       .setText("One decision, separate account results.");
 
-    const close = () => { pop.setCssStyles({ display: "none" }); document.removeEventListener("mousedown", onDoc); };
+    const close = () => {
+      pop.setCssStyles({ display: "none" });
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey, true);
+    };
     const onDoc = (e: MouseEvent) => { if (!host.contains(e.target as Node)) close(); };
+    /* Escape closes the popover and gives the chip its focus back, as the shared
+       popover helper already does for the others. */
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      btn.focus();
+    };
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const open = pop.style.display !== "none";
       if (open) { close(); return; }
       pop.setCssStyles({ display: "" });
       document.addEventListener("mousedown", onDoc);
+      document.addEventListener("keydown", onKey, true);
     });
   }
 

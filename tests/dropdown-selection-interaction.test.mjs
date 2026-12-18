@@ -101,3 +101,19 @@ test("Why did I close? forwards the selected reason and closes the single-select
 });
 
 test.after(() => dom.window.close());
+
+test("Escape belongs to the open list, so a panel listener behind it does not also close", async () => {
+  const host = document.body.createDiv();
+  const picker = dropdown.mountDropdown(host, [{ id: "a", label: "A" }], "", () => {});
+  const trigger = picker.querySelector(".tj-mg-dd-btn");
+  let panelSawEscape = 0;
+  const panelListener = (event) => { if (event.key === "Escape") panelSawEscape += 1; };
+  document.addEventListener("keydown", panelListener);
+  pointerClick(trigger);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true", "the list is open");
+  trigger.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await tick();
+  document.removeEventListener("keydown", panelListener);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false", "Escape closes the list");
+  assert.equal(panelSawEscape, 0, "the Escape that closed the list never reaches the document, so a drawer behind it stays open");
+});

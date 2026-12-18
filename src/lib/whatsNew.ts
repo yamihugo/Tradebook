@@ -400,6 +400,11 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
           caption: "The export dialog",
         },
       },
+      {
+        group: "improved",
+        text: "Escape closes every panel, and the back button on your mouse works.",
+        how: "Add account, account settings and linked accounts no longer need the small ✕. On a trade, the back thumb button returns you to the trade log.",
+      },
     ],
     minor: [
       "The cost warning says best case, not floor, and only appears when nothing is recorded.",

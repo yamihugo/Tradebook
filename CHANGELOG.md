@@ -19,6 +19,10 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
   review with its coloured psychology and mistake tags, the prints you tick, and every fill in its own
   card at the foot. One quality, no size switch, and money stays masked in the picture unless you tick
   it.
+- Escape now closes every panel it should: the Add account wizard, the account settings page and the
+  linked accounts list each answered only to their small ✕ before. On a trade, the back thumb button on
+  a mouse returns to the trade log, the date picker keeps your place after you pick a day, and the left
+  and right arrows no longer flip a trade page you cannot see.
 
 ### Fixed
 

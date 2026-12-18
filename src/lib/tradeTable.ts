@@ -1060,6 +1060,10 @@ export function renderTradeTable(host: HTMLElement, opts: TradeTableOpts): void 
       const to = nextRowIndex(from, all.length, event.key);
       if (to === null) return;
       event.preventDefault();
+      /* The ledger owns the arrow it just moved with: without this it keeps
+         bubbling to the window, where the Trade Detail's own handler would page
+         whatever trade page happened to be open behind it. */
+      event.stopPropagation();
       setRovingTabStop(body, all[to]);
       all[to].focus();
     });

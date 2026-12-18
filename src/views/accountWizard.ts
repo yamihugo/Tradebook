@@ -105,17 +105,34 @@ export function openAccountWizard(plugin: TradebookPlugin, opts: AccountWizardOp
   let sizeHint: HTMLElement | null = null;
 
   const overlay = document.body.createDiv({ cls: "tj-modal-overlay" });
-  const modal = overlay.createDiv({ cls: "tj-modal tj-account-wizard", attr: { "data-tour": "wizard" } });
+  const modal = overlay.createDiv({
+    cls: "tj-modal tj-account-wizard",
+    attr: { "data-tour": "wizard", role: "dialog", "aria-modal": "true", "aria-label": "Add account", tabindex: "-1" },
+  });
   const root = modal;
 
   const head = modal.createDiv({ cls: "tj-modal-head" });
   head.createEl("h2", { text: "Add account" });
   const closeBtn = head.createEl("button", { text: "✕", cls: "tj-btn tj-mini", attr: { type: "button" } });
-  const close = () => overlay.remove();
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    overlay.remove();
+  };
+  /* Escape, as every host modal answers it. This overlay is built by hand, so
+     Obsidian's own Escape never reaches it. Capture phase, and a
+     defaultPrevented guard so a picker inside the wizard closes itself first. */
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
+  document.addEventListener("keydown", onKey, true);
   closeBtn.addEventListener("click", close);
   overlay.addEventListener("mousedown", (e) => {
     if (e.target === overlay) close();
   });
+  modal.focus();
 
   const steps = modal.createDiv({ cls: "tj-wz-steps" });
   const body = modal.createDiv({ cls: "tj-wz-body" });

@@ -40,6 +40,9 @@ function deferred() {
 
 function makeView() {
   const view = Object.create(detail.TradeDetailView.prototype);
+  /* The host gives every ItemView a contentEl; the fake needs one too, because
+     onOpen and onClose add and remove the mouse-button listener on it. */
+  view.contentEl = { addEventListener() {}, removeEventListener() {} };
   view._saveTimers = {};
   view._pendingReviewWrites = new Set();
   view._reviewWriteQueue = Promise.resolve();
