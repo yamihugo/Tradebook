@@ -34,10 +34,8 @@ const PREFIX = "data:image/png;base64,";
 
 /** Every name a subject needs, light then dark, in the release's order. */
 const NAMES = [
-  "1.1.4-notes-trade-detail-privacy-light.png",
-  "1.1.4-notes-trade-detail-privacy-dark.png",
-  "1.1.4-notes-home-privacy-light.png",
-  "1.1.4-notes-home-privacy-dark.png",
+  "1.1.4-notes-privacy-pair-light.png",
+  "1.1.4-notes-privacy-pair-dark.png",
   "1.1.4-notes-export-dialog-light.png",
   "1.1.4-notes-export-dialog-dark.png",
 ];
@@ -49,9 +47,9 @@ function pngFrom(name) {
   return Buffer.from(data.slice(PREFIX.length), "base64");
 }
 
-test("the three 1.1.4 subjects are one picture per change, light paired with dark", () => {
+test("the two 1.1.4 subjects are one picture per change, light paired with dark", () => {
   const subjects = assets.WHATS_NEW_SUBJECTS;
-  assert.equal(subjects.length, 3, "one subject per change the release makes");
+  assert.equal(subjects.length, 2, "one subject per change the release tells with a picture");
   assert.deepEqual(
     subjects.map((shot) => shot.file),
     NAMES.filter((name) => name.endsWith("-light.png")),
@@ -88,7 +86,7 @@ test("the embedded bytes are the committed pictures, byte for byte", () => {
 });
 
 test("the alt text describes the change, not the pixels", () => {
-  const wanted = [/privacy mode on/i, /Costs card/i, /export dialog/i];
+  const wanted = [/privacy off/i, /export dialog/i];
   assets.WHATS_NEW_SUBJECTS.forEach((shot, index) => {
     const alt = String(shot.alt ?? "").trim();
     assert.ok(alt.length >= 60, `subject ${index + 1} says enough to be useful`);

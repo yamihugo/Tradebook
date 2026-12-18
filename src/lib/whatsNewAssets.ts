@@ -23,6 +23,8 @@ import tradeDetailNoCostDark from "../../assets/whats-new/1.1.4-notes-trade-deta
 import tradeDetailNoCostLight from "../../assets/whats-new/1.1.4-notes-trade-detail-nocost-light.png";
 import exportDialogDark from "../../assets/whats-new/1.1.4-notes-export-dialog-dark.png";
 import exportDialogLight from "../../assets/whats-new/1.1.4-notes-export-dialog-light.png";
+import privacyPairDark from "../../assets/whats-new/1.1.4-notes-privacy-pair-dark.png";
+import privacyPairLight from "../../assets/whats-new/1.1.4-notes-privacy-pair-light.png";
 
 /** File name below `assets/whats-new/` → the picture that ships inside main.js. */
 export const WHATS_NEW_IMAGES: Readonly<Record<string, string>> = {
@@ -39,6 +41,8 @@ export const WHATS_NEW_IMAGES: Readonly<Record<string, string>> = {
   "1.1.4-notes-trade-detail-nocost-light.png": tradeDetailNoCostLight,
   "1.1.4-notes-export-dialog-light.png": exportDialogLight,
   "1.1.4-notes-export-dialog-dark.png": exportDialogDark,
+  "1.1.4-notes-privacy-pair-light.png": privacyPairLight,
+  "1.1.4-notes-privacy-pair-dark.png": privacyPairDark,
 };
 
 /**
@@ -85,10 +89,17 @@ export const EXPORT_DIALOG_SHOT = {
   alt: "The export dialog with prints, written review, Execution and Risk and executions ticked, and the review page it will save on the right, with money masked.",
 } satisfies WhatsNewSubject;
 
-/** The three subjects of 1.1.4, in the order the release tells them. */
+/** The same trade twice: dollars on the left, four dots on the right, and the eye that switches it. */
+export const PRIVACY_PAIR_SHOT = {
+  file: "1.1.4-notes-privacy-pair-light.png",
+  dark: "1.1.4-notes-privacy-pair-dark.png",
+  alt: "The same trade twice. With privacy off the dollar figures are visible; with privacy on every dollar amount is four dots, while points, R, prices and counts stay readable. The eye at the foot of the sidebar turns it on.",
+  wide: true,
+} satisfies WhatsNewSubject;
+
+/** The two subjects of 1.1.4, in the order the release tells them. */
 export const WHATS_NEW_SUBJECTS: readonly WhatsNewSubject[] = [
-  TRADE_DETAIL_PRIVACY_SHOT,
-  HOME_PRIVACY_SHOT,
+  PRIVACY_PAIR_SHOT,
   EXPORT_DIALOG_SHOT,
 ];
 

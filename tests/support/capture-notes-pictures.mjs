@@ -36,7 +36,7 @@ const outDir = path.resolve(
     return at >= 0 && argv[at + 1] ? argv[at + 1] : path.join(root, "../../previews");
   })(),
 );
-const assetDir = path.join(root, "assets/whats-new");
+const assetDir = path.resolve(process.env.NOTES_PICTURES_ASSET_DIR || path.join(root, "assets/whats-new"));
 
 if (spawnSync(chrome, ["--version"], { encoding: "utf8", timeout: 5000 }).status !== 0) {
   console.error(`Chromium not found (${chrome}). Set CHROMIUM_BIN to a Chromium binary.`);
@@ -266,6 +266,12 @@ const SHOTS = [
   { surface: "home-privacy", kind: "home", privacy: true, window: 900, page: 900 },
 ];
 
+/* The same trade with privacy off, for the before/after pair. Opt-in, so the
+   three shipped subjects are unchanged by default. */
+if (process.env.NOTES_PICTURES_EXTRA === "privacy-off") {
+  SHOTS.push({ surface: "trade-detail-plain", kind: "detail", fixture: "privacy", privacy: false, rail: true, window: 900, page: 640, plain: true });
+}
+
 try {
   await cdp("Page.enable");
   await cdp("Runtime.enable");
@@ -337,9 +343,11 @@ try {
         }
         if (definition.rail) {
           inside(clip, geo.rail.button.box, `${where}: the privacy eye`);
-          equal(`${where}: the eye's glyph`, geo.rail.button.icon, "eye-off");
-          equal(`${where}: the eye's label`, geo.rail.button.label, "Privacy mode: on");
-          equal(`${where}: the eye is pressed`, geo.rail.button.pressed, "true");
+          if (definition.privacy) {
+            equal(`${where}: the eye's glyph`, geo.rail.button.icon, "eye-off");
+            equal(`${where}: the eye's label`, geo.rail.button.label, "Privacy mode: on");
+            equal(`${where}: the eye is pressed`, geo.rail.button.pressed, "true");
+          }
           if (Math.abs(geo.rail.button.opacity - 0.7) > 0.001) fail(`${where}: the eye rests at ${geo.rail.button.opacity}`);
           inside(clip, geo.rail.footer, `${where}: the rail's footer strip`);
           for (const item of geo.rail.items) {
@@ -362,6 +370,22 @@ try {
           const visible = `${geo.colophon.heroText} ${geo.colophon.execText}`;
           if (/\p{Sc}\s?\d/u.test(visible)) fail(`${where}: a dollar figure is still visible: ${visible}`);
           if (/best case|missing fees|incomplete/i.test(visible)) fail(`${where}: the net carries a qualifier`);
+        } else if (definition.plain) {
+          /* The same trade with the mask off. The pair only works if both
+             pictures are one trade, so every value the masked shot pins has to
+             match here, with money visible and the eye at rest. */
+          equal(`${where}: the eye's label`, geo.rail.button.label, "Privacy mode: off");
+          equal(`${where}: the eye is pressed`, geo.rail.button.pressed, "false");
+          equal(`${where}: Max points`, geo.colophon.points, "+17.25 pts");
+          equal(`${where}: R`, geo.rRow.value, "+2.08R | +2.65R");
+          equal(`${where}: prices`, geo.prices, ["5,432.25", "5,445.75"]);
+          equal(`${where}: contracts`, geo.colophon.contracts, "4");
+          for (const [label, value] of [["Net P&L", geo.colophon.net], ["Gross P&L", geo.colophon.gross], ["Risk", geo.colophon.risk]]) {
+            if (value === MASK) fail(`${where}: ${label} is masked, so the before frame shows nothing`);
+          }
+          if (!/\p{Sc}\s?\d/u.test(`${geo.colophon.heroText} ${geo.colophon.execText}`)) {
+            fail(`${where}: no dollar figure is visible, so the before frame proves nothing`);
+          }
         } else {
           equal(`${where}: Fees`, geo.colophon.fees, "—");
           equal(`${where}: Net P&L`, geo.colophon.net, "+$120.00");

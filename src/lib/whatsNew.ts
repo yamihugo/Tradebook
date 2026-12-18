@@ -366,6 +366,13 @@ export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
         group: "fixed",
         text: "Privacy turns every dollar amount into four dots, on every page.",
         how: "Home, the trade log, the trade page, the accounts and the dialogs. Points, R, prices and counts stay readable, and the eye at the foot of the sidebar turns it on in one click.",
+        shot: {
+          file: "1.1.4-notes-privacy-pair-light.png",
+          dark: "1.1.4-notes-privacy-pair-dark.png",
+          alt: "The same trade twice. With privacy off the dollar figures are visible; with privacy on every dollar amount is four dots, while points, R, prices and counts stay readable. The eye at the foot of the sidebar turns it on.",
+          caption: "Privacy off, then on",
+          wide: true,
+        },
       },
       {
         group: "fixed",
