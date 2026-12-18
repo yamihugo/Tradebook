@@ -15662,7 +15662,7 @@ body.theme-light:has(> .tj-modal-overlay > .tj-modal.tj-acc-settings:not([style*
   gap: 16px;
 }
 .tj-wn-item-page.is-wide .tj-wn-figure { width: 100%; }
-.tj-wn-item-page.is-wide .tj-wn-shot img { max-height: 30vh; }
+.tj-wn-item-page.is-wide .tj-wn-shot img { width: 100%; max-height: 46vh; }
 .tj-wn-item-page.is-marked {
   grid-template-columns: minmax(0, 620px);
   justify-content: center;
