@@ -142,7 +142,13 @@ export function tradeReferencedPrintPaths(host: PrintReferenceHost, trade: Scree
 export async function collectNoteReferencedPrintPaths(host: PrintReferenceHost): Promise<Set<string>> {
   const root = host.getTradesFolder?.() ?? "";
   const paths = new Set<string>();
-  if (!root) return paths;
+  // Fail closed. An unknown root used to return an empty set, and an empty set
+  // reads downstream as "no trade references any print", which is exactly the
+  // sentence that let a clear take 120 files on 18 December 2025 with 54 of them
+  // still named by trades. "I cannot tell" must stop the caller, never reassure it.
+  if (!root) {
+    throw new Error("TradeBook cannot tell which prints the trades still use, so nothing will be deleted.");
+  }
   const prefix = `${normalized(root)}/`;
   const systemPrefix = `${prefix}_tradebook/`;
   const vault = host.app.vault;

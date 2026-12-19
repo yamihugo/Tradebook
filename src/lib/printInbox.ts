@@ -232,6 +232,31 @@ export async function deletePrintInboxEntry(app: App, root: string, entry: Print
   if (image && !(image instanceof TFile)) throw new Error("Print image path is not a file.");
   if (sidecar && !(sidecar instanceof TFile)) throw new Error("Print metadata path is not a file.");
   const sidecarText = sidecar instanceof TFile ? await app.vault.cachedRead(sidecar) : "";
+
+  // Clearing the queue takes a print out of the queue; it never destroys it.
+  // A screenshot is the trader's evidence, and the ownership check that decides
+  // whether it may leave can be wrong — a journal folder that has not loaded, a
+  // note the index is still catching up on. So the file is moved into the
+  // journal's own set-aside folder, where it can be put back, instead of being
+  // handed to the trash. On 18 December 2025 a clear took 120 files, 54 of them
+  // still named by trades; those were only recovered because the vault happened
+  // to be under version control.
+  const aside = printQueueSetAsideFolder(root);
+  try {
+    if (typeof app.vault.rename === "function") {
+      if (!app.vault.getAbstractFileByPath(aside)) await app.vault.createFolder(aside);
+      if (sidecar instanceof TFile) await app.vault.rename(sidecar, `${aside}/${sidecar.name}`);
+      if (image instanceof TFile) await app.vault.rename(image, `${aside}/${image.name}`);
+      return;
+    }
+  } catch (error) {
+    if (sidecarText) {
+      try { await app.vault.create(entry.metadataPath, sidecarText); }
+      catch (rollbackError) { console.error("[tradebook] failed to restore Print Queue metadata", rollbackError); }
+    }
+    throw error;
+  }
+
   if (sidecar instanceof TFile) await app.fileManager.trashFile(sidecar);
   try {
     if (image instanceof TFile) await app.fileManager.trashFile(image);
@@ -242,4 +267,11 @@ export async function deletePrintInboxEntry(app: App, root: string, entry: Print
     }
     throw error;
   }
+}
+
+/** Where a cleared print waits, inside the journal, before anyone decides to forget it. */
+export function printQueueSetAsideFolder(root: string): string {
+  const base = (root || "").replace(/\/+$/, "");
+  const day = new Date().toISOString().slice(0, 10);
+  return base ? `${base}/_tradebook/queue-trash/${day}` : `_tradebook/queue-trash/${day}`;
 }

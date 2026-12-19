@@ -33,6 +33,12 @@ To update, open Obsidian's Settings → Community plugins, check for updates and
 - Two fills in the same second are two fees. An imported cash history stamps four lines per fill with
   the same second, and the second fill's lines used to be read as the first one seen again, so costs
   came out short.
+- Clearing the Print Queue can no longer take a print a trade still uses. It used to decide ownership
+  from a list that came back empty whenever the journal folder was not readable yet, and an empty list
+  read as "no trade needs this". On 18 December that emptied 120 files, 54 of them still named by
+  trades. Now the check refuses to run at all when it cannot read the journal, a cleared print is moved
+  into the journal's own set-aside folder instead of being destroyed, and a copy of the notes is taken
+  before anything leaves the queue.
 
 ## [1.1.3] - 2026-12-08
 
