@@ -2,6 +2,7 @@ import { ItemView, Modal, Notice, TFile, setIcon, type App, type WorkspaceLeaf }
 import type TradebookPlugin from "../main";
 import {
   deletePrintInboxEntry,
+  pruneQueueSetAside,
   listPrintInboxEntries,
   savePrintInboxEntry,
   type PrintInboxEntry,
@@ -374,6 +375,8 @@ export class PrintQueueView extends ItemView {
       // current ownership, never the modal's original pending-group snapshot.
       // A group sidecar is only a convenience: the note is the record, so a
       // print any trade note references is owned and never cleared.
+      try { await pruneQueueSetAside(this.plugin.app, this.plugin.getTradesFolder()); }
+      catch (pruneError) { console.error("[tradebook] could not trim the set-aside prints", pruneError); }
       const referenced = await collectNoteReferencedPrintPaths(this.plugin);
       const groups = await listPrintGroups(this.plugin.app, base);
       const pendingGroups = groups.filter((group) => group.state !== "attached");
@@ -435,6 +438,8 @@ export class PrintQueueView extends ItemView {
       // `print-groups/` is at the vault root and is absent from a backup, so it
       // cannot be the only source of ownership: read every trade note first and
       // treat a referenced print as owned whatever the sidecars say.
+      try { await pruneQueueSetAside(this.plugin.app, this.plugin.getTradesFolder()); }
+      catch (pruneError) { console.error("[tradebook] could not trim the set-aside prints", pruneError); }
       const referenced = await collectNoteReferencedPrintPaths(this.plugin);
       const groups = await listPrintGroups(this.plugin.app, base);
       const previousGroups = groups.filter((group) =>

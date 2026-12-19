@@ -1,4 +1,4 @@
-import { TFile, normalizePath, type App } from "obsidian";
+import { TFile, normalizePath, type App, type TAbstractFile } from "obsidian";
 
 export type PrintInboxSource = "paste" | "drop" | "file";
 export type PrintInboxStatus = "unassigned";
@@ -269,9 +269,55 @@ export async function deletePrintInboxEntry(app: App, root: string, entry: Print
   }
 }
 
-/** Where a cleared print waits, inside the journal, before anyone decides to forget it. */
-export function printQueueSetAsideFolder(root: string): string {
+/**
+ * How long a cleared print is held before it is forgotten for good.
+ *
+ * The set-aside folder is an undo, not an archive: two weeks is long enough to
+ * notice a screenshot went missing, and short enough that a trader who clears
+ * every day is not carrying months of dead images.
+ */
+export const PRINT_QUEUE_SET_ASIDE_DAYS = 14;
+
+/** The set-aside folder for cleared prints, one folder per day. */
+export function printQueueSetAsideFolder(root: string, now: Date = new Date()): string {
   const base = (root || "").replace(/\/+$/, "");
-  const day = new Date().toISOString().slice(0, 10);
+  const day = now.toISOString().slice(0, 10);
   return base ? `${base}/_tradebook/queue-trash/${day}` : `_tradebook/queue-trash/${day}`;
+}
+
+/**
+ * Forget the set-aside prints whose day has passed.
+ *
+ * Runs before a clear and on load, so the folder holds a rolling two weeks and
+ * never becomes a second vault. A failure here must never stop the clear: the
+ * newest files are the ones with any chance of mattering.
+ */
+export async function pruneQueueSetAside(
+  app: App,
+  root: string,
+  now: Date = new Date(),
+  keepDays: number = PRINT_QUEUE_SET_ASIDE_DAYS,
+): Promise<string[]> {
+  const base = (root || "").replace(/\/+$/, "");
+  const parent = base ? `${base}/_tradebook/queue-trash` : `_tradebook/queue-trash`;
+  const folder = app.vault.getAbstractFileByPath(parent) as unknown as { children?: unknown[] } | null;
+  // Duck-typed on purpose: a folder is a path with children, and requiring the
+  // class identity here would make every caller — including test doubles —
+  // depend on an obsidian export that has nothing to do with the rule.
+  if (!folder || !Array.isArray(folder.children)) return [];
+
+  const cutoff = new Date(now.getTime() - keepDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const removed: string[] = [];
+  type Node = TAbstractFile & { children?: unknown[] };
+  for (const child of folder.children as Node[]) {
+    const name = (child as unknown as { name?: string }).name ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(name) || name >= cutoff) continue;
+    if (!Array.isArray(child.children)) continue;
+    for (const grandchild of [...child.children] as Node[]) {
+      try { await app.fileManager.trashFile(grandchild); removed.push(grandchild.path); }
+      catch (error) { console.error("[tradebook] could not forget a set-aside print", error); }
+    }
+    try { await app.fileManager.trashFile(child); } catch { /* the day folder may already be empty */ }
+  }
+  return removed;
 }

@@ -24,6 +24,7 @@ const bundleResult = await build({
       'export * from "./src/lib/printInbox";',
       'export * from "./src/lib/printGroup";',
       'export * from "./src/lib/printReferences";',
+      'export { TFile as __TFile, TFolder as __TFolder } from "obsidian";',
     ].join("\n"),
     resolveDir: path.join(path.dirname(new URL(import.meta.url).pathname), ".."),
     sourcefile: "print-prune-references-entry.ts",
@@ -41,6 +42,7 @@ const bundleResult = await build({
           contents: [
             "export const normalizePath = (p) => (p || '').replace(/^\\//, '');",
             "export class TFile { constructor(path){ this.path = path; this.name = (path||'').split('/').pop(); this.extension = (this.name.split('.').pop() || '').toLowerCase(); } }",
+            "export class TFolder { constructor(path){ this.path = path; this.name = (path||'').split('/').pop(); this.children = []; } }",
             "export class App {}",
             "export class WorkspaceLeaf {}",
             "export class Notice { constructor(message){ this.message = message; Notice.instances.push(this); } }",
@@ -443,4 +445,28 @@ test("a clear with nothing to clear does not take a copy", async () => {
 
     assert.deepEqual(calls, [], "no pointless copy when the queue is already empty");
   });
+});
+
+test("a cleared print is held for two weeks, then forgotten for good", async () => {
+  const now = new Date("2026-12-19T12:00:00.000Z");
+  const older = new vq.__TFolder("Tradebook/_tradebook/queue-trash/2026-12-01");
+  const recent = new vq.__TFolder("Tradebook/_tradebook/queue-trash/2026-12-18");
+  const parent = new vq.__TFolder("Tradebook/_tradebook/queue-trash");
+  const oldImage = new vq.__TFile("Tradebook/_tradebook/queue-trash/2026-12-01/old.png");
+  const newImage = new vq.__TFile("Tradebook/_tradebook/queue-trash/2026-12-18/new.png");
+  older.children.push(oldImage);
+  recent.children.push(newImage);
+  parent.children.push(older, recent);
+
+  const byPath = new Map([[parent.path, parent]]);
+  const trashed = [];
+  const app = {
+    vault: { getAbstractFileByPath: (path) => byPath.get(path) ?? null },
+    fileManager: { trashFile: async (file) => { trashed.push(file.path); } },
+  };
+
+  const removed = await vq.pruneQueueSetAside(app, "Tradebook", now);
+
+  assert.deepEqual(removed, [oldImage.path], "only the print past its grace period is forgotten");
+  assert.ok(!trashed.includes(newImage.path), "the recent one is still there to be recovered");
 });
