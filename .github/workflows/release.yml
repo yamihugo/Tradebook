@@ -38,7 +38,22 @@ jobs:
         with:
           node-version: "22.x"
       - name: Release preflight
-        run: node scripts/preflight-release.mjs --stage ci --tag "${GITHUB_REF_NAME}"
+        # The step's own log sits behind a sign-in, so a crash on the runner reads
+        # as "Process completed with exit code 1" and nothing else. Every line the
+        # script prints is repeated as an annotation here, which is readable
+        # without an account — the difference between a diagnosable red run and a
+        # blind re-cut.
+        run: |
+          set +e
+          node scripts/preflight-release.mjs --stage ci --tag "${GITHUB_REF_NAME}" > /tmp/preflight.log 2>&1
+          code=$?
+          cat /tmp/preflight.log
+          if [ "$code" -ne 0 ]; then
+            grep -v '^::' /tmp/preflight.log | tail -n 40 | while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error title=Preflight::${line}"
+            done
+          fi
+          exit "$code"
         env:
           GITHUB_ACTIONS: "true"
 
