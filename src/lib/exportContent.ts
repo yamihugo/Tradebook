@@ -465,21 +465,24 @@ export function readExportTokens(theme: ExportTheme): PageTokens {
   const probe = document.createElement("span");
   probe.className = `tj-app theme-${theme}`;
   probe.setAttribute("aria-hidden", "true");
-  probe.style.cssText = "position:absolute;left:-10000px;top:0;width:0;height:0;margin:0;padding:0;border:0;pointer-events:none;visibility:hidden;";
+  probe.setCssStyles({
+    position: "absolute", left: "-10000px", top: "0", width: "0", height: "0",
+    margin: "0", padding: "0", border: "0", pointerEvents: "none", visibility: "hidden",
+  });
   document.body.appendChild(probe);
   try {
     const computed = (): CSSStyleDeclaration => getComputedStyle(probe);
     const color = (token: string, fallbackColor: RGB): RGB => {
-      probe.style.color = `var(${token}, ${cssColor(fallbackColor)})`;
+      probe.setCssProps({ color: `var(${token}, ${cssColor(fallbackColor)})` });
       return rgbOf(computed().color, fallbackColor);
     };
     const size = (token: string, fallbackPx: number): number => {
-      probe.style.fontSize = `var(${token}, ${fallbackPx}px)`;
+      probe.setCssProps({ fontSize: `var(${token}, ${fallbackPx}px)` });
       const value = parseFloat(computed().fontSize);
       return Number.isFinite(value) && value > 0 ? value : fallbackPx;
     };
     const space = (token: string, fallbackPx: number): number => {
-      probe.style.paddingTop = `var(${token}, ${fallbackPx}px)`;
+      probe.setCssProps({ paddingTop: `var(${token}, ${fallbackPx}px)` });
       const value = parseFloat(computed().paddingTop);
       return Number.isFinite(value) && value > 0 ? value : fallbackPx;
     };

@@ -141,7 +141,7 @@ export function measureMoneyWidth(el: HTMLElement, text: string): number | null 
     const probe = doc.createElement("span");
     probe.textContent = text.replace(/\d/g, "0");
     probe.setAttribute("aria-hidden", "true");
-    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;pointer-events:none;";
+    probe.setCssStyles({ position: "absolute", visibility: "hidden", whiteSpace: "pre", pointerEvents: "none" });
     el.appendChild(probe);
     let width = 0;
     try {
@@ -182,7 +182,7 @@ export function measureMoneyWidth(el: HTMLElement, text: string): number | null 
   const probe = doc.createElement("span");
   probe.textContent = "0000000000";
   probe.setAttribute("aria-hidden", "true");
-  probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;pointer-events:none;";
+  probe.setCssStyles({ position: "absolute", visibility: "hidden", whiteSpace: "pre", pointerEvents: "none" });
   el.appendChild(probe);
   const tabularDigit = probe.getBoundingClientRect().width / 10;
   probe.remove();
@@ -231,15 +231,15 @@ function reserveWidth(width: number): string {
 }
 
 function reserveMoney(el: HTMLElement, shown: string, clipped = isClipped(el)): void {
-  if (!el.style || typeof el.style.setProperty !== "function") return;
-  el.style.setProperty("--tj-money-ch", String(Math.max(4, shown.length)));
+  if (typeof el.setCssProps !== "function") return;
+  el.setCssProps({ "--tj-money-ch": String(Math.max(4, shown.length)) });
   if (clipped) {
-    el.style.setProperty("--tj-money-px", "0px");
+    el.setCssProps({ "--tj-money-px": "0px" });
     return;
   }
   if (el.isConnected) {
     const width = measureMoneyWidth(el, shown);
-    if (width !== null) el.style.setProperty("--tj-money-px", reserveWidth(width));
+    if (width !== null) el.setCssProps({ "--tj-money-px": reserveWidth(width) });
     return;
   }
   pendingWidth.set(el, shown);
@@ -263,11 +263,11 @@ function drainPending(keepDetached: boolean): void {
       continue;
     }
     if (isClipped(el)) {
-      el.style.setProperty("--tj-money-px", "0px");
+      el.setCssProps({ "--tj-money-px": "0px" });
       continue;
     }
     const width = measureMoneyWidth(el, shown);
-    if (width !== null) el.style.setProperty("--tj-money-px", reserveWidth(width));
+    if (width !== null) el.setCssProps({ "--tj-money-px": reserveWidth(width) });
   }
 }
 
