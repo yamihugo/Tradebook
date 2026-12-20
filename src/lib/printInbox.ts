@@ -187,7 +187,9 @@ export async function savePrintInboxEntry(
   } catch (error) {
     const createdImage = app.vault.getAbstractFileByPath(imagePath);
     if (createdImage) {
-      try { await app.vault.delete(createdImage); }
+      // Not Vault.delete: an image we clean up after a failed write should still
+      // follow the user's deletion setting, the same as every other print.
+      try { await app.fileManager.trashFile(createdImage); }
       catch (rollbackError) { console.error("[tradebook] failed to roll back orphaned Print Queue image", rollbackError); }
     }
     throw error;
