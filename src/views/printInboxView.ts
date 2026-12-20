@@ -1619,8 +1619,8 @@ class ClearPrintQueueModal extends Modal {
     contentEl.createEl("p", {
       cls: "tj-confirm-body",
       text: previousDaysOnly
-        ? "Move queued prints and groups from previous days to your configured trash? Today's queue and attached trades will stay untouched."
-        : "Move all queued prints and empty groups from every date to your configured trash? Attached trades will stay untouched.",
+        ? "Set aside queued prints and groups from previous days? They wait in the journal for two weeks, then they are gone, and any print a trade still uses is kept. Today's queue and attached trades stay untouched."
+        : "Set aside every queued print and empty group? They wait in the journal for two weeks, then they are gone, and any print a trade still uses is kept. Attached trades stay untouched.",
     });
     const row = contentEl.createDiv({ cls: "tj-confirm-actions" });
     row

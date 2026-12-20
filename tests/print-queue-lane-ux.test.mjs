@@ -503,8 +503,8 @@ test("queue is date-first, sorts by displayed time, and keeps later additions wi
 });
 
 test("Clear all copy states that queued prints from every date are included", () => {
-  assert.match(viewSource, /from every date/);
-  assert.match(viewSource, /Attached trades will stay untouched/);
+  assert.match(viewSource, /Set aside every queued print/);
+  assert.match(viewSource, /Attached trades stay untouched/);
 });
 
 test("Clear previous days option removes only past-date queue data and preserves today's and attached data", async () => {
@@ -710,8 +710,8 @@ test("Clear previous days is hidden when a previous date has no queued prints", 
 
 test("Clear previous days confirmation is limited to prior dates and preserves current and attached trades", () => {
   assert.match(viewSource, /Clear queued prints from previous days only/);
-  assert.match(viewSource, /Move queued prints and groups from previous days to your configured trash\?/);
-  assert.match(viewSource, /Today's queue and attached trades will stay untouched/);
+  assert.match(viewSource, /Set aside queued prints and groups from previous days\?/);
+  assert.match(viewSource, /Today's queue and attached trades stay untouched/);
 });
 
 test("Clear all starts a fresh queue at Group 1 while attached groups remain untouched", async () => {
