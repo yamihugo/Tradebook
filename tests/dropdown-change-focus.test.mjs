@@ -136,22 +136,22 @@ test("a picker that redraws its panel keeps the keyboard on the picker", async (
 });
 
 test("a picker whose panel redraws after an await still gets the keyboard back", async () => {
-  const { state } = panelWithPicker({
-    rebuild: (render) => {
-      setTimeout(render, 10);
-    },
-  });
+  // Deterministic on purpose: the redraw is handed to the test and fired after an
+  // await instead of being scheduled on a timer. The timer version still asserted
+  // nothing wrong, but under a parallel suite it occasionally fired after the
+  // bounded wait and reported a failure that was the clock's, not the code's.
+  let redraw = null;
+  const { state } = panelWithPicker({ rebuild: (render) => { redraw = render; } });
   await chooseOption("Evaluation");
+
   const before = state.button;
   assert.equal(document.activeElement, before, "the old picker still holds the keyboard");
+  assert.ok(typeof redraw === "function", "the panel asked for a redraw");
 
-  // Wait for the rebuild instead of assuming 40ms is enough: the suite runs
-  // files in parallel, and under load this assertion failed once in a while
-  // without anything being wrong. Bounded, so a real failure still reports.
-  const deadline = Date.now() + 2000;
-  while (state.button === before && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+  await Promise.resolve();
+  redraw();
+  await tick();
+
   assert.notEqual(state.button, before, "the panel was rebuilt");
   assert.equal(document.activeElement, state.button, "the keyboard followed the picker");
 });

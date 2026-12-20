@@ -4,7 +4,7 @@ I keep the changes for each Tradebook release here.
 
 To update, open Obsidian's Settings → Community plugins, check for updates and update Tradebook. Back up your vault before updating.
 
-## [1.1.4] - 2026-12-18
+## [1.1.4] - 2026-12-20
 
 ### Improved
 

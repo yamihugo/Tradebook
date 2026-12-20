@@ -355,7 +355,7 @@ export function isEditingTarget(target: unknown): boolean {
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
   {
     version: "1.1.4",
-    date: "2026-12-18",
+    date: "2026-12-20",
     headline: "Money stays hidden, and a trade leaves as your page.",
     intro:
       "This is 1.1.4. Repairs, mostly. Privacy turns every dollar into four dots, the cost figures stopped contradicting each other, NinjaTrader Web imports work end to end, and the export prints the page you reviewed.",
