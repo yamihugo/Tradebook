@@ -59,10 +59,14 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    # A hung test used to hold a shard open for as long as GitHub allows. The
+    # per-test timeout below turns that into a named failure; this one bounds the
+    # job even if the hang is in the bundling step before any test starts.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,10 +97,10 @@ jobs:
           CHROMIUM_BIN: /nonexistent/chromium
         run: |
           set -o pipefail
-          files=$(ls tests/*.test.mjs | sort | awk -v n="$SHARD" '(NR-1)%4==n')
+          files=$(ls tests/*.test.mjs | sort | awk -v n="$SHARD" '(NR-1)%8==n')
           count=$(printf '%s\n' "$files" | wc -l)
           echo "shard $SHARD: $count files"
-          node --test $files 2>&1 | tee "$RUNNER_TEMP/test-output.log" || {
+          node --test --test-timeout=180000 $files 2>&1 | tee "$RUNNER_TEMP/test-output.log" || {
             # The job log needs a sign-in. An annotation does not: name the failing
             # tests where anyone can read them.
             grep -E "^not ok" "$RUNNER_TEMP/test-output.log" | head -8 | while IFS= read -r line; do
