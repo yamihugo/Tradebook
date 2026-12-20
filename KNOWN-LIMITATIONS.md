@@ -155,6 +155,12 @@ If you use a platform not listed above and can share an **anonymized export samp
 - Queue groups are organizational capture containers, not trades. A timestamp does not
   identify or attach a group to a trade; attach the group to the correct Trade Detail
   explicitly after the trade record exists. The queue does not interpret chart images.
+- Clearing the queue sets a print aside instead of destroying it. It moves to
+  `<journal>/_tradebook/queue-trash/<date>/` and is deleted fourteen days later, so a print you
+  cleared by mistake can be moved back into its day's queue folder within that window. A print any
+  trade note still references is never moved at all.
+- If TradeBook cannot read the journal folder, the clear refuses to run rather than deciding that
+  nothing is in use.
 
 ## File names and screenshot links
 
