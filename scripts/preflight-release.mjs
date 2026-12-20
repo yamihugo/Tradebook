@@ -193,8 +193,18 @@ if (base && tagExistsLocal(base)) {
     );
   }
 
-  const cfgName = git(repo, "config", "user.name") || "";
-  const cfgEmail = git(repo, "config", "user.email") || "";
+  // Read defensively: a machine with no identity makes `git config user.name`
+  // exit 1, and an uncaught throw here killed the whole run before any check
+  // could report. The runner has no identity by design, so it is not consulted.
+  const readIdentity = (key) => {
+    try {
+      return git(repo, "config", key) || "";
+    } catch {
+      return "";
+    }
+  };
+  const cfgName = STAGE === "ci" ? "" : readIdentity("user.name");
+  const cfgEmail = STAGE === "ci" ? "" : readIdentity("user.email");
   if (STAGE === "ci") {
     pass("git-identity", "not checked on the runner (the run reads committed identities)");
   } else if (cfgName === expectedName && cfgEmail === expectedEmail) {
