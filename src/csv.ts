@@ -98,6 +98,16 @@ export function parseCsv(text: string, canonicalHeaders: readonly string[] = [])
   return rows;
 }
 
+/**
+ * The column aliases every broker report is read with.
+ *
+ * A platform that writes an existing report under its own brand needs no entry
+ * here and no adapter: NinjaTrader Web's Orders export is this same report with
+ * `Venue`, `Notional Value` and `Currency` appended, so it lands on these
+ * aliases unchanged. A second parser would only become a dialect to keep in
+ * step with this one — verified against a real export, fills and cancelled
+ * bracket tickets alike.
+ */
 const EXEC_KEYS = {
   timestamp: ["Fill Time", "fill time", "FillTime", "Timestamp", "timestamp", "Date/Time", "date/time", "Create Time", "create time", "Time"],
   account: ["Account", "account", "Account/AccountId", "Account ID", "_accountId", "AccountName", "Account Name"],
@@ -227,6 +237,12 @@ const CASH_CONTRACT_KEYS = ["Contract", "contract"];
 const CASH_STAMP_KEYS = ["Timestamp", "timestamp", "Date/Time", "date/time"];
 /** The two spellings the reader takes the cost's own kind from. */
 const CASH_KIND_KEYS = ["Cash Change Type", "Cash Change"];
+/**
+ * The platform's identity for one cash line, when the export writes one. Every
+ * coin the account moved carries its own id, so two lines of the same shape are
+ * two payments and the same line seen twice is one.
+ */
+const CASH_TXN_KEYS = ["Transaction ID", "TransactionId", "transactionId", "Transaction Id"];
 
 /**
  * How a fill finds the money it was actually charged.
@@ -417,9 +433,17 @@ export function parseCashHistoryCsv(text: string): CashCosts {
     const amount = Math.abs(delta);
     const stamp = firstNonEmpty(row, CASH_STAMP_KEYS);
     const contract = firstNonEmpty(row, CASH_CONTRACT_KEYS);
-    // A line is one decision: the same stamp, contract, kind and amount twice is
-    // the same money, never two fees.
-    const rowKey = `${cashKey(stamp, contract)}|${kind}|${amount}`;
+    // What makes two lines the same money. The platform writes four fee lines per
+    // fill, all stamped with the second the fill happened, so two fills of the
+    // same size in the same second write lines of an identical shape — and the
+    // account paid for both. Its own line id is the identity; only a file that
+    // states none falls back to the shape, where the same stamp, contract, kind
+    // and amount twice is read as the same money rather than two fees.
+    const txnId = firstNonEmpty(row, CASH_TXN_KEYS);
+    const account = firstNonEmpty(row, EXEC_KEYS.account);
+    const rowKey = txnId
+      ? `id:${account}|${txnId}|${kind}|${amount}`
+      : `${cashKey(stamp, contract)}|${kind}|${amount}`;
     if (seenRows.has(rowKey)) continue;
     seenRows.add(rowKey);
     rows.push({ key: rowKey, kind, amount, stamp, contract });

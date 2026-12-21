@@ -4,6 +4,7 @@ import { PropAccount, Trade } from "../types";
 import { accountFilters, renderAppShell } from "../ui";
 import { firmLabel as catalogLabel } from "../lib/firmLogos";
 import { fmtMoney2, fmtMoneyAbs, fmtMoneyCompact, fmtMoneyTier, isFiniteNumber, todayKey, zoneWallParts } from "../tz";
+import { MASK, moneyText, privacyOn, showFigure, showMoneyText } from "../lib/privacy";
 import { bindPopover } from "../lib/a11y";
 import { attachTip, refreshTipDescription } from "../lib/tip";
 
@@ -34,6 +35,7 @@ import { holdMinutesOf, tradeHourInZone } from "../lib/instant";
 import { accountResolver, accountScope, analyticsTrades, journalDayKey } from "../lib/scope";
 import { excludeSuperseded } from "../lib/copySupersession";
 import { summarizeFinancials, FinancialScope, FinancialSummary } from "../lib/money";
+import { noCostRecordedNote } from "../lib/costs";
 import { isTrackedTrade, trackingStartOf, historyAvailability, trackedReading, NO_TRACKED_DATA_NOTE } from "../lib/tracking";
 import { computeTrends, rankTrendMoves, isBetter } from "../lib/trends";
 import { computeScore, recentScoreWindow } from "../lib/score";
@@ -2615,6 +2617,7 @@ export abstract class WidgetGridView extends ItemView {
                 dateFormat: this.plugin.settings.dateFormat,
                 showWeekends: this.plugin.settings.showWeekends === true,
                 weekStart: this.plugin.settings.weekStart,
+                privacy: privacyOn(this.plugin.settings),
               });
             else this.renderMetricBody(body, trades, item.i, prevTrades, comparison ?? undefined);
           } catch (err) {
@@ -2677,6 +2680,7 @@ export abstract class WidgetGridView extends ItemView {
                 animate: this._intro && this.plugin.settings.animations !== false,
                 dateFormat: this.plugin.settings.dateFormat,
                 showWeekends: this.plugin.settings.showWeekends === true,
+                privacy: privacyOn(this.plugin.settings),
               });
               break;
           }
@@ -2757,7 +2761,7 @@ export abstract class WidgetGridView extends ItemView {
     const titleEl = wrap.createDiv({ cls: "tj-eq-title", text: title });
     attachTip(titleEl, {
       title,
-      sub: `Trading results after fees. Payouts and adjustments do not change trade results.${this.incompleteCostNote(financials)}`,
+      sub: `Trading results after costs. Payouts and adjustments do not change trade results.${this.incompleteCostNote(financials)}`,
     });
   }
 
@@ -2801,9 +2805,12 @@ export abstract class WidgetGridView extends ItemView {
   }
 
   private costCoverageWarning(financials: FinancialSummary): string {
-    const { missingCommission, missingFees } = financials.costCoverage;
-    if (!financials.eligibleLegCount || (!missingCommission && !missingFees)) return "";
-    return " Some trade cost data is missing.";
+    // One cost truth: the summary's completeLegs counts legs with any recorded
+    // cost figure. Only legs with nothing recorded at all produce a note, and
+    // that note is the count alone — no qualifier on the net.
+    const unCosted = financials.eligibleLegCount - financials.costCoverage.completeLegs;
+    if (!financials.eligibleLegCount || unCosted <= 0) return "";
+    return ` ${noCostRecordedNote(unCosted)}`;
   }
 
   private incompleteCostNote(financials: FinancialSummary): string {
@@ -2989,9 +2996,9 @@ export abstract class WidgetGridView extends ItemView {
       (!financials.decisions.length || (!Number.isFinite(factor) && factor !== Infinity));
     const res = missingFactor ? { value: "—", tone: "neutral" as const } : calculated;
     const financialTips: Record<string, string> = {
-      "m.netpnl": "Portfolio result after commission and fees — every account a decision reached. Payouts and deposits are not trading results.",
+      "m.netpnl": "Portfolio result after costs — every account a decision reached. Payouts and deposits are not trading results.",
       "m.profitfactor": "Net trading profit factor for this selection.",
-      "m.grossprofitfactor": "Gross trading profit factor before fees.",
+      "m.grossprofitfactor": "Gross trading profit factor before costs.",
       "m.expectancy": "Average Net Trading P&L per trade.",
       "m.bestday": "Best daily Net Trading P&L.",
       "m.worstday": "Worst daily Net Trading P&L.",
@@ -3065,7 +3072,20 @@ export abstract class WidgetGridView extends ItemView {
     const parsed = parseMetricNumber(res.value);
     const prev = this.metricDisplay.get(id);
     const animationsOn = this.plugin.settings.animations !== false;
-    if (parsed !== null && (prev === undefined || Math.abs(prev - parsed) > 1e-9) && animationsOn) {
+    // Money is the one thing privacy mode hides. A count-up would write the real
+    // digits frame by frame, so a money metric goes straight to the helper.
+    const moneyMetric = MONEY_DELTA_METRICS.has(id);
+    if (moneyMetric) {
+      // Always through the helper: the class and the reserved width must exist in
+      // both states, or the mask would shrink the box when privacy is toggled.
+      showFigure(val, this.plugin.settings, res.value, { label: labelText });
+      if (!privacyOn(this.plugin.settings) && parsed !== null && (prev === undefined || Math.abs(prev - parsed) > 1e-9) && animationsOn) {
+        const from = prev === undefined ? 0 : prev;
+        val.textContent = metricFormatter(res.value)(from);
+        this.metricTarget.set(id, parsed);
+        this.animateNumber(val, id, from, parsed, res.value);
+      }
+    } else if (parsed !== null && (prev === undefined || Math.abs(prev - parsed) > 1e-9) && animationsOn) {
       const from = prev === undefined ? 0 : prev;
       val.textContent = metricFormatter(res.value)(from);
       this.metricTarget.set(id, parsed);
@@ -3100,7 +3120,7 @@ export abstract class WidgetGridView extends ItemView {
           const deltaTone = metricDeltaTone(id, delta);
           if (deltaTone > 0) sub.addClass("tj-pos");
           else if (deltaTone < 0) sub.addClass("tj-neg");
-          sub.setText(`${this.formatMetricDelta(id, delta)} vs prev`);
+          showMoneyText(sub, this.plugin.settings, `${this.formatMetricDelta(id, delta)} vs prev`);
         }
       }
     }
@@ -3195,7 +3215,7 @@ export abstract class WidgetGridView extends ItemView {
       const firm = catalogLabel(acc.firmId) ?? "Other";
       const label = acc.name && acc.name !== "Custom Account"
         ? acc.name
-        : `${firm}${acc.size ? ` ${fmtMoneyCompact(acc.size)}` : ""} ${typeLabel(acc.type)}`.trim();
+        : moneyText(this.plugin.settings, `${firm}${acc.size ? ` ${fmtMoneyCompact(acc.size)}` : ""} ${typeLabel(acc.type)}`.trim());
       const on = this._accountIds.includes(acc.id);
       const row = accList.createEl("button", {
         cls: "tj-pop-acc" + (on ? " is-on" : ""),
@@ -3312,7 +3332,8 @@ export abstract class WidgetGridView extends ItemView {
     const head = summary.createDiv({ cls: "tj-payout-summary-head" });
     const icon = head.createSpan({ cls: "tj-payout-summary-icon" });
     setIcon(icon, "wallet");
-    const amount = head.createDiv({ cls: "tj-payout-summary-value", text: money(total) });
+    const amount = head.createDiv({ cls: "tj-payout-summary-value" });
+    showFigure(amount, this.plugin.settings, money(total), { label: "Paid out" });
     attachTip(amount, {
       title: "Paid out",
       value: money(total),
@@ -3325,16 +3346,17 @@ export abstract class WidgetGridView extends ItemView {
       const year = dateInZone(this.plugin.settings.timeZone).slice(0, 4);
       const yearTotal = payoutsOf(paidRows.filter((p) => p.date.startsWith(year)));
       sub = summary.createDiv({ cls: "tj-payout-summary-sub" });
-      sub.createSpan({
-        text: paidRows.length
+      const subLine = sub.createSpan();
+      showMoneyText(
+        subLine,
+        this.plugin.settings,
+        paidRows.length
           ? `${paidRows.length} paid · ${money(yearTotal)} in ${year}`
           : "Nothing paid yet in this period",
-      });
+      );
       if (requestedRows.length) {
-        sub.createSpan({
-          cls: "tj-payout-summary-pending",
-          text: ` · requested ${money(requested)}, not received`,
-        });
+        const pending = sub.createSpan({ cls: "tj-payout-summary-pending" });
+        showMoneyText(pending, this.plugin.settings, ` · requested ${money(requested)}, not received`);
       }
     }
     if (!rows.length) summary.createDiv({ cls: "tj-payout-summary-empty", text: "No payouts this period" });
@@ -3344,7 +3366,7 @@ export abstract class WidgetGridView extends ItemView {
   }
 
   /**
-   * Costs — what the recorded trades cost in commission and fees, plus how
+   * Costs — what the recorded trades cost in total, plus how
    * much of a profitable period those costs ate. It reports the rule and the
    * room left; it never blocks, limits or enforces anything. Gross and Net are
    * deliberately absent: they belong to the charts that already carry them.
@@ -3375,27 +3397,26 @@ export abstract class WidgetGridView extends ItemView {
     }
     const costsTotal = commissionTotal + feesTotal;
     if (costsTotal === 0) {
-      wrap.createDiv({ cls: "tj-costs-empty", text: "No commissions or fees recorded." });
+      wrap.createDiv({ cls: "tj-costs-empty", text: "No costs recorded." });
       return;
     }
 
     const grossTotal = financials.gross.total;
 
     const main = wrap.createDiv({ cls: "tj-costs-main" });
-    const value = main.createDiv({ cls: "tj-costs-value", text: fmtMoneyAbs(costsTotal, 2) });
+    const value = main.createDiv({ cls: "tj-costs-value" });
+    showFigure(value, this.plugin.settings, fmtMoneyAbs(costsTotal, 2), { label: "Costs" });
     attachTip(value, {
       title: "Costs",
-      sub: "Total commission and fees paid on the recorded trades in this period.",
+      sub: "Total costs paid on the recorded trades in this period.",
     });
     // Average per recorded leg, and the move against the previous window, share
     // the label line: the card has a fixed height and the picture is what pays
     // for it, so the text never grows with the box.
     const perTrade = trades.length ? costsTotal / trades.length : 0;
     const subrow = main.createDiv({ cls: "tj-costs-subrow" });
-    subrow.createDiv({
-      cls: "tj-costs-sub",
-      text: `commission & fees · ${fmtMoneyAbs(perTrade, 2)} / trade`,
-    });
+    const costsPer = subrow.createDiv({ cls: "tj-costs-sub" });
+    showMoneyText(costsPer, this.plugin.settings, `costs · ${fmtMoneyAbs(perTrade, 2)} / trade`);
 
     // Travel against the previous window of the same length. Costs falling is
     // the improvement, so the tone is the inverse of a P&L move — the arrow and
@@ -3405,10 +3426,8 @@ export abstract class WidgetGridView extends ItemView {
       const delta = costsTotal - previous;
       const arrow = delta > 0 ? "\u2191" : delta < 0 ? "\u2193" : "=";
       const sign = delta > 0 ? "+" : delta < 0 ? "\u2212" : "";
-      const line = subrow.createDiv({
-        cls: "tj-costs-delta",
-        text: `${arrow} ${sign}${fmtMoneyAbs(delta, 2)} vs prev`,
-      });
+      const line = subrow.createDiv({ cls: "tj-costs-delta" });
+      showMoneyText(line, this.plugin.settings, `${arrow} ${sign}${fmtMoneyAbs(delta, 2)} vs prev`);
       if (delta > 0) line.addClass("is-neg");
       else if (delta < 0) line.addClass("is-pos");
       attachTip(line, {
@@ -3420,46 +3439,38 @@ export abstract class WidgetGridView extends ItemView {
     const row = (host: HTMLElement, label: string, text: string, key = ""): void => {
       const r = host.createDiv({ cls: "tj-costs-row" });
       r.createDiv({ cls: ("tj-costs-row-label " + key).trim(), text: label });
-      r.createDiv({ cls: "tj-costs-row-value", text });
+      const cell = r.createDiv({ cls: "tj-costs-row-value" });
+      showFigure(cell, this.plugin.settings, text, { label });
     };
 
     // This card reports what the trades cost and nothing else: Gross and Net
-    // belong to the charts that already carry them. The ring splits what was
-    // paid and the rows beside it print that split as numbers — both draw
-    // whatever the period did (the old waterfall only drew when Gross was
-    // positive, which left the card bare and lost the footer).
+    // belong to the charts that already carry them. The ring and the row beside
+    // it read one number — the trader paid one bill, whatever the platform
+    // called its parts — and both draw whatever the period did (the old
+    // waterfall only drew when Gross was positive, which left the card bare and
+    // lost the footer).
     const viz = wrap.createDiv({ cls: "tj-costs-viz" });
     const donut = viz.createDiv({ cls: "tj-costs-donut" });
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 72 72");
-    // The legend beside it prints both figures in words — the drawing itself
+    // The legend beside it prints the figure in words — the drawing itself
     // carries no text, so it is noise for a screen reader.
     svg.setAttribute("aria-hidden", "true");
-    // Two arcs, not a masked gradient: a CSS mask paints a hard edge and the
-    // ring reads pixelated at card scale; the renderer antialiases an arc.
-    const arcOf = (stroke: string): SVGElement => {
-      const c = document.createElementNS(NS, "circle");
-      c.setAttribute("cx", "36"); c.setAttribute("cy", "36"); c.setAttribute("r", "30");
-      c.setAttribute("fill", "none"); c.setAttribute("stroke", stroke); c.setAttribute("stroke-width", "12");
-      return c;
-    };
-    const base = arcOf("var(--tj-costs-comm)");
-    const feesArc = arcOf("var(--tj-costs-fees)");
-    const feesShare = Math.max(0, Math.min(100, (feesTotal / costsTotal) * 100));
-    feesArc.setAttribute("pathLength", "100");
-    feesArc.setAttribute("stroke-dasharray", `${feesShare.toFixed(1)} 100`);
-    feesArc.setAttribute("transform", "rotate(-90 36 36)");
-    svg.appendChild(base);
-    svg.appendChild(feesArc);
+    // One arc, not a masked gradient: a CSS mask paints a hard edge and the
+    // ring reads pixelated at card scale; the renderer antialiases an arc. One
+    // tone for the whole ring because the card reports one cost, not a split.
+    const ring = document.createElementNS(NS, "circle");
+    ring.setAttribute("cx", "36"); ring.setAttribute("cy", "36"); ring.setAttribute("r", "30");
+    ring.setAttribute("fill", "none"); ring.setAttribute("stroke", "var(--tj-tone-bad)"); ring.setAttribute("stroke-width", "12");
+    svg.appendChild(ring);
     donut.appendChild(svg);
 
     const legend = viz.createDiv({ cls: "tj-costs-rows" });
-    // The share rides on the label: the ring is only ever a picture, so the
-    // split has to exist as a number next to the word it belongs to (§6).
-    const share = (v: number): string => ((v / costsTotal) * 100).toFixed(1);
-    row(legend, `Commission · ${share(commissionTotal)}%`, fmtMoneyAbs(commissionTotal, 2), "is-comm");
-    row(legend, `Fees · ${share(feesTotal)}%`, fmtMoneyAbs(feesTotal, 2), "is-fees");
+    // The card has one cost to report, so the legend has one row: the figure
+    // beside the ring is the same total as the headline, and the split between
+    // the two persisted fields never reaches the reader.
+    row(legend, "Costs", fmtMoneyAbs(costsTotal, 2), "is-cost");
 
     if (grossTotal > 0) {
       wrap.createDiv({ cls: "tj-costs-footer", text: `${((costsTotal / grossTotal) * 100).toFixed(1)}% of Gross P&L` });
@@ -3469,7 +3480,7 @@ export abstract class WidgetGridView extends ItemView {
     // that can give height back, and this card has a floor it must survive
     // (MIN_H = 3 rows, and it can be a sixth of the width too). Take the ring
     // down while the body clips; if even the floor will not fit, the numbers
-    // stand alone — the legend prints every figure, so no reading is lost — and
+    // stand alone — the legend prints the total, so no reading is lost — and
     // in the smallest box the headline keeps the share line and drops both.
     if (body.clientHeight > 0) {
       const clips = (): boolean => body.scrollHeight > body.clientHeight;
@@ -3527,7 +3538,8 @@ export abstract class WidgetGridView extends ItemView {
     const scale = underwater.reduce((max, point) => Math.max(max, point.depth), maxDepthPct) || 1e-9;
 
     const header = wrap.createDiv({ cls: "tj-dd-header" });
-    const value = header.createDiv({ cls: "tj-dd-value", text: fmtMoney2(-maxDepth) });
+    const value = header.createDiv({ cls: "tj-dd-value" });
+    showFigure(value, this.plugin.settings, fmtMoney2(-maxDepth), { label: "Max drawdown" });
     attachTip(value, {
       title: "Max drawdown",
       sub: "Largest peak-to-trough fall of the recorded account value within the selected period, at that episode's peak.",
@@ -3818,7 +3830,8 @@ export abstract class WidgetGridView extends ItemView {
     const impact = detail.createDiv({ cls: "tj-rv-impact" });
     const lead = impact.createDiv({ cls: "tj-rv-impact-lead" });
     lead.createSpan({ text: `These ${revengeRows.length} revenge decisions netted ` });
-    lead.createSpan({ cls: `tj-rv-impact-net ${netRevenge < 0 ? "is-neg" : ""}`.trim(), text: money(netRevenge) });
+    const revengeValue = lead.createSpan({ cls: `tj-rv-impact-net ${netRevenge < 0 ? "is-neg" : ""}`.trim() });
+    showFigure(revengeValue, this.plugin.settings, money(netRevenge), { label: "Net from revenge decisions" });
     const meta = impact.createDiv({ cls: "tj-rv-impact-meta" });
     let first = true;
     const item = (text: string): void => {
@@ -4042,10 +4055,10 @@ export abstract class WidgetGridView extends ItemView {
       const impact = detail.createDiv({ cls: "tj-tilt-impact" });
       const lead = impact.createDiv({ cls: "tj-tilt-impact-lead" });
       lead.createSpan({ text: "In an adverse state: " });
-      lead.createSpan({
+      const adverseValue = lead.createSpan({
         cls: `tj-tilt-impact-net ${netAdverse < 0 ? "is-neg" : ""}`.trim(),
-        text: fmtMoney2(netAdverse),
       });
+      showFigure(adverseValue, this.plugin.settings, fmtMoney2(netAdverse), { label: "Net in adverse state" });
       lead.createSpan({ text: ` over ${adverseRows.length} decision${adverseRows.length === 1 ? "" : "s"}` });
       const meta = impact.createDiv({ cls: "tj-tilt-impact-meta" });
       meta.createSpan({ text: `Win ${pctText(winRate(adverseRows))} vs ${pctText(winRate(calmRows))} rest` });
@@ -4092,7 +4105,7 @@ export abstract class WidgetGridView extends ItemView {
       if (v === null || !Number.isFinite(v)) return unit === "factor" ? "\u221e" : "\u2014";
       switch (unit) {
         case "money":
-          return fmtMoney2(v);
+          return moneyText(this.plugin.settings, fmtMoney2(v));
         case "r":
           return `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`;
         case "percent":
@@ -4118,7 +4131,12 @@ export abstract class WidgetGridView extends ItemView {
       const mag = Math.abs(v);
       switch (unit) {
         case "money":
-          return `${arrow} ${sign}${fmtMoney2(mag).replace(/^\+/, "")}`;
+          // The arrow and the sign are the same disclosure as the colour: both
+          // say which way the metric moved. Mask the whole delta, not just the
+          // currency token inside it.
+          return privacyOn(this.plugin.settings)
+            ? MASK
+            : `${arrow} ${sign}${fmtMoney2(mag).replace(/^\+/, "")}`;
         case "r":
           return `${arrow} ${sign}${mag.toFixed(2)}R`;
         case "percent":
@@ -4537,7 +4555,8 @@ export abstract class WidgetGridView extends ItemView {
     const info = head.createDiv({ cls: "tj-ha-hero-info" });
     info.createDiv({ cls: "tj-ha-hero-name", text: selected.account.name });
     info.createDiv({ cls: "tj-ha-hero-type", text: subOf(selected) });
-    const balance = head.createDiv({ cls: "tj-ha-hero-bal", text: fmtMoneyAbs(selected.balance, 2) });
+    const balance = head.createDiv({ cls: "tj-ha-hero-bal" });
+    showFigure(balance, this.plugin.settings, fmtMoneyAbs(selected.balance, 2), { label: "Journal-recorded value" });
     attachTip(balance, {
       title: "Journal-recorded value",
       value: fmtMoneyAbs(selected.balance, 2),
@@ -4583,21 +4602,26 @@ export abstract class WidgetGridView extends ItemView {
     const targetPct = type === "eval" && target > 0 && !untracked ? (netTrading / target) * 100 : null;
 
     const facts = hero.createDiv({ cls: "tj-ha-facts" });
-    const fact = (label: string, text: string, tone = ""): HTMLElement => {
+    const fact = (label: string, text: string, tone = "", isMoney = false): HTMLElement => {
       const cell = facts.createDiv({ cls: "tj-ha-fact" });
       cell.createDiv({ cls: "tj-ha-fact-k", text: label });
-      cell.createDiv({ cls: ("tj-ha-fact-v " + tone).trim(), text });
+      const v = cell.createDiv({ cls: ("tj-ha-fact-v " + tone).trim() });
+      if (isMoney) showFigure(v, this.plugin.settings, text, { label });
+      else v.setText(text);
       return cell;
     };
     const toneOf = (n: number): string => (n > 0 ? "tj-pos" : n < 0 ? "tj-neg" : "");
     const netFact = facts.createDiv({ cls: "tj-ha-fact" });
     netFact.createDiv({ cls: "tj-ha-fact-k", text: "Net trading" });
-    netFact.createDiv({
+    const netValue = netFact.createDiv({
       cls: ("tj-ha-fact-v " + (untracked ? "is-na" : toneOf(netTrading))).trim(),
-      text: trackedReading(selected.account, accountTrades.length, fmtMoney2(netTrading)),
     });
+    // `trackedReading` can be a note instead of a figure ("Not tracked yet"),
+    // so the mask is applied to the currency part of the sentence, not the whole
+    // cell.
+    showMoneyText(netValue, this.plugin.settings, trackedReading(selected.account, accountTrades.length, fmtMoney2(netTrading)));
     if (untracked) attachTip(netFact, { title: "Net trading", sub: NO_TRACKED_DATA_NOTE });
-    if (payoutType) fact("Payouts", fmtMoneyAbs(payouts, 2));
+    if (payoutType) fact("Payouts", fmtMoneyAbs(payouts, 2), "", true);
     else if (type === "eval") {
       fact(
         "Target progress",
@@ -4605,12 +4629,12 @@ export abstract class WidgetGridView extends ItemView {
         targetPct !== null && targetPct >= 100 ? "tj-pos" : "",
       );
     }
-    const capitalFact = fact("Capital", fmtMoneyAbs(capital, 2));
+    const capitalFact = fact("Capital", fmtMoneyAbs(capital, 2), "", true);
     attachTip(capitalFact, {
       title: "Account capital",
       sub: "The size this account was configured with \u2014 what your firm's rules are written against. It does not change when the account gains or loses.",
     });
-    fact("Value change", fmtMoney2(valueChange), toneOf(valueChange));
+    fact("Value change", fmtMoney2(valueChange), toneOf(valueChange), true);
     attachTip(facts.lastChild as HTMLElement, {
       title: "Value change",
       sub: "Recorded value less this account's value when Tradebook started tracking it. Payouts, deposits and corrections move it; the configured account size does not.",
@@ -4625,13 +4649,19 @@ export abstract class WidgetGridView extends ItemView {
           attr: {
             type: "button",
             "aria-pressed": String(on),
-            "aria-label": `${snapshot.account.name}, ${subOf(snapshot)}, journal-recorded value ${fmtMoneyAbs(snapshot.balance, 2)}`,
+            "aria-label": moneyText(
+              this.plugin.settings,
+              `${snapshot.account.name}, ${subOf(snapshot)}, journal-recorded value ${fmtMoneyAbs(snapshot.balance, 2)}`,
+            ),
           },
         });
         row.createSpan({ cls: "tj-ha-row-name", text: snapshot.account.name });
         const meta = row.createSpan({ cls: "tj-ha-row-meta" });
         meta.createSpan({ cls: "tj-ha-row-sub", text: subOf(snapshot) });
-        meta.createSpan({ cls: "tj-ha-row-bal", text: fmtMoneyAbs(snapshot.balance, 2) });
+        const rowBal = meta.createSpan({ cls: "tj-ha-row-bal" });
+        showFigure(rowBal, this.plugin.settings, fmtMoneyAbs(snapshot.balance, 2), {
+          label: `Journal-recorded value ${fmtMoneyAbs(snapshot.balance, 2)}`,
+        });
         row.addEventListener("click", () => {
           if (snapshot.account.id === this._homeAccountsSelectedId) return;
           this._homeAccountsSelectedId = snapshot.account.id;
@@ -4984,7 +5014,7 @@ export abstract class WidgetGridView extends ItemView {
       const tiles = dimensionTiles(trades, dim.key, {
         labelOf: dim.labelOf,
         orderOf: dim.orderOf,
-        formatMoney: fmtMoney2,
+        formatMoney: (v: number) => moneyText(this.plugin.settings, fmtMoney2(v)),
         countPopulation: this.plugin.settings.includeCopiesInPortfolioAnalytics === true ? "account leg" : "trade",
         dayKey: (t) => this.scoreDayKey(t),
       });
@@ -5021,7 +5051,8 @@ export abstract class WidgetGridView extends ItemView {
           const row = list.createDiv({ cls: "tj-bd-row" });
           row.createDiv({ cls: "tj-bd-row-name", text: t.label });
           row.createDiv({ cls: "tj-bd-row-win", text: t.decided ? `${Math.round((t.wins / t.decided) * 100)}%` : "—" });
-          row.createDiv({ cls: "tj-bd-row-val " + (t.net >= 0 ? "tj-pos" : "tj-neg"), text: fmtMoney2(t.net) });
+          const rowVal = row.createDiv({ cls: "tj-bd-row-val " + (t.net >= 0 ? "tj-pos" : "tj-neg") });
+          showFigure(rowVal, this.plugin.settings, fmtMoney2(t.net), { label: `${t.label} · Net` });
           attachTip(row, { title: `${t.label} · Net`, value: fmtMoney2(t.net), sub: `${t.count} ${this.plugin.settings.includeCopiesInPortfolioAnalytics ? "account legs" : "trades"} · Net win rate` });
           row.addEventListener("click", () => openTile(t));
         }
@@ -5031,9 +5062,9 @@ export abstract class WidgetGridView extends ItemView {
         tiles,
         className: "tj-bd-treemap",
         maxTiles: dim.timeline ? tiles.length : undefined,
-        formatMoney: fmtMoneyTier,
+        formatMoney: (v: number) => moneyText(this.plugin.settings, fmtMoneyTier(v)),
         // The tile is a label; its own hover card keeps the cents.
-        formatTip: fmtMoney2,
+        formatTip: (v: number) => moneyText(this.plugin.settings, fmtMoney2(v)),
         onTileClick: openTile,
       });
     };
@@ -5159,10 +5190,12 @@ export abstract class WidgetGridView extends ItemView {
       const clean: Trade[] = [];
       for (const t of trades) (tagsOf(t).length ? tagged : clean).push(t);
       const money = (rows: Trade[]): string => (rows.length ? fmtMoney2(netOf(rows)) : "—");
-      footer = wrap.createDiv({
-        cls: "tj-tags-footer",
-        text: `${occurrences} occurrence${occurrences === 1 ? "" : "s"} · net ${money(tagged)} vs ${money(clean)}`,
-      });
+      footer = wrap.createDiv({ cls: "tj-tags-footer" });
+      showMoneyText(
+        footer,
+        this.plugin.settings,
+        `${occurrences} occurrence${occurrences === 1 ? "" : "s"} · net ${money(tagged)} vs ${money(clean)}`,
+      );
       attachTip(footer, {
         title: "Tagged vs clean",
         sub: `Net of ${tagged.length} ${current === "mistakes" ? "execution-mistake" : "psychology"}-tagged trades vs ${clean.length} clean.`,

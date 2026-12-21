@@ -29,7 +29,7 @@ const ROOT = new URL("..", import.meta.url).pathname;
 const PUBLISHED = { version: "1.1.2", commit: "42bd6bf1d92b8a6b35e66ade1518bd0d09174ad4" };
 const CANDIDATE_VERSION = JSON.parse(readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;
 /** The version this line is building. The manifest carries the published number until ship day. */
-const TARGET_VERSION = "1.1.3";
+const TARGET_VERSION = "1.1.4";
 const EXTRACT = ["manifest.json", "versions.json", "package.json"];
 
 /** The host's `obsidian` module: every name the bundled modules import must exist. */

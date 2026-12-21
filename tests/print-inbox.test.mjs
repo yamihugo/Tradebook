@@ -95,6 +95,7 @@ test("a failed metadata write rolls back the captured image", async () => {
       create: async () => { throw new Error("metadata failed"); },
       delete: async (file) => { deleted.push(file.path); },
     },
+    fileManager: { trashFile: async (file) => { deleted.push(file.path); } },
   };
   const file = { name: "chart.png", type: "image/png", arrayBuffer: async () => new ArrayBuffer(1) };
   await assert.rejects(() => inbox.savePrintInboxEntry(app, "Tradebook", file, "2026-10-05", "paste"), /metadata failed/);

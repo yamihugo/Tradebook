@@ -4,6 +4,42 @@ I keep the changes for each Tradebook release here.
 
 To update, open Obsidian's Settings → Community plugins, check for updates and update Tradebook. Back up your vault before updating.
 
+## [1.1.4] - 2026-12-20
+
+### Improved
+
+- Privacy turns every dollar amount into four dots, on every page: Home and its calendar, the trade log
+  and its ledger, the trade page, the accounts and the dialogs. It is a mask now, not a blur, because a
+  blurred figure can be recovered and it came back the moment the pointer passed over it. Points, R,
+  prices, contracts and counts stay readable, and the eye at the foot of the sidebar turns it on in one
+  click.
+- NinjaTrader Web imports work end to end: the orders export and the account's cost history are both
+  read, and I checked it against a real export.
+- The export is the page you reviewed, not a card: your figures across the top, Execution & Risk, your
+  review with its coloured psychology and mistake tags, the prints you tick, and every fill in its own
+  card at the foot. One quality, no size switch, and money stays masked in the picture unless you tick
+  it.
+- Escape now closes every panel it should: the Add account wizard, the account settings page and the
+  linked accounts list each answered only to their small ✕ before. On a trade, the back thumb button on
+  a mouse returns to the trade log, the date picker keeps your place after you pick a day, and the left
+  and right arrows no longer flip a trade page you cannot see.
+
+### Fixed
+
+- One cost, counted once. Commission and fees are one bill and the product now says so, and the Costs
+  card on Home shows one ring and one line. A trade with either one recorded is costed, not missing
+  fees, and the warning only appears when nothing is recorded. It says best case, never floor, which
+  was backwards.
+- Two fills in the same second are two fees. An imported cash history stamps four lines per fill with
+  the same second, and the second fill's lines used to be read as the first one seen again, so costs
+  came out short.
+- Clearing the Print Queue can no longer take a print a trade still uses. It used to decide ownership
+  from a list that came back empty whenever the journal folder was not readable yet, and an empty list
+  read as "no trade needs this". On 18 December that emptied 120 files, 54 of them still named by
+  trades. Now the check refuses to run at all when it cannot read the journal, a cleared print is moved
+  into the journal's own set-aside folder instead of being destroyed, and a copy of the notes is taken
+  before anything leaves the queue.
+
 ## [1.1.3] - 2026-12-08
 
 ### Added

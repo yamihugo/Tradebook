@@ -49,6 +49,12 @@ mistaken for a missing feature.
   - **Fills**: `Fill ID`, `Account`, `Symbol`, `Side`, `Quantity`, `Price`, `Commission`, `Fees`, `Fill Time`, `Order ID`
   - **Cash History**: platform's own line items with timestamps, amounts and descriptions
 
+- **NinjaTrader Web Orders and Cash History** — from the web platform's Reports widget, downloaded as CSV
+  - **Orders**: the same columns as the Tradovate Orders export, with `Venue`, `Notional Value` and `Currency` appended; the reader ignores them
+  - **Cash History**: the same four fee lines per fill, with `Trade Paired` and `Fund Transaction` rows read the way they are everywhere else
+  - Filled orders, the bracket stop and target on cancelled tickets, and never-filled tickets all import the same way
+  - `Fills` from the same widget is not verified yet; import Orders with Cash History and the costs recorded are the ones the account was charged
+
 - **TradeSea orders export** — the checked orders export file
   - Must have the complete observed header: `Time, Symbol, Qty, Side, Order Type, Limit Price, Stop Price, Avg Price, Commission, Status`
   - No account column (the importer assigns "TradeSea" as the account label)
@@ -74,6 +80,14 @@ mistaken for a missing feature.
 3. Click **Export CSV** for each report type
 4. In Tradebook, use **Import CSV** and select the files (Orders + Fills together, Cash History separately if available)
 
+**NinjaTrader Web** (web.ninjatrader.com):
+1. Click **Customize your workspace (+)** below your initials and add the **Reports** widget
+2. Set **Report Type** to **Orders**, choose the date range, then click **GO**; repeat with **Cash History** for the costs
+3. Click the download button — the file saves as a CSV
+4. In Tradebook, use **Import CSV** and select the Orders file, with the Cash History in the costs slot
+
+The **Statements** page in the NinjaTrader Dashboard writes PDFs only, and a PDF cannot be read.
+
 **TradeSea** (web):
 1. Open TradeSea → Reports → Orders Export
 2. Download the CSV
@@ -82,7 +96,7 @@ mistaken for a missing feature.
 ### Not currently supported
 
 - **Tradovate Performance Report** — it's a screen, not a ledger
-- **Rithmic / NinjaTrader exports** — format not yet verified
+- **Rithmic exports, and NinjaTrader Desktop's own Trade Performance and Executions exports** — format not yet verified; export from NinjaTrader Web instead
 - **Interactive Brokers Flex Queries / Activity Statements** — not yet implemented
 - **Topstep / Earn2Trade / Gauntlet Mini / TFT / FTMO / Apex** — export formats not yet verified
 - **Generic/arbitrary CSV** — no generic importer; each format must be verified
@@ -141,6 +155,12 @@ If you use a platform not listed above and can share an **anonymized export samp
 - Queue groups are organizational capture containers, not trades. A timestamp does not
   identify or attach a group to a trade; attach the group to the correct Trade Detail
   explicitly after the trade record exists. The queue does not interpret chart images.
+- Clearing the queue sets a print aside instead of destroying it. It moves to
+  `<journal>/_tradebook/queue-trash/<date>/` and is deleted fourteen days later, so a print you
+  cleared by mistake can be moved back into its day's queue folder within that window. A print any
+  trade note still references is never moved at all.
+- If TradeBook cannot read the journal folder, the clear refuses to run rather than deciding that
+  nothing is in use.
 
 ## File names and screenshot links
 

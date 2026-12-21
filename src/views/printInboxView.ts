@@ -2,6 +2,7 @@ import { ItemView, Modal, Notice, TFile, setIcon, type App, type WorkspaceLeaf }
 import type TradebookPlugin from "../main";
 import {
   deletePrintInboxEntry,
+  pruneQueueSetAside,
   listPrintInboxEntries,
   savePrintInboxEntry,
   type PrintInboxEntry,
@@ -374,6 +375,8 @@ export class PrintQueueView extends ItemView {
       // current ownership, never the modal's original pending-group snapshot.
       // A group sidecar is only a convenience: the note is the record, so a
       // print any trade note references is owned and never cleared.
+      try { await pruneQueueSetAside(this.plugin.app, this.plugin.getTradesFolder()); }
+      catch (pruneError) { console.error("[tradebook] could not trim the set-aside prints", pruneError); }
       const referenced = await collectNoteReferencedPrintPaths(this.plugin);
       const groups = await listPrintGroups(this.plugin.app, base);
       const pendingGroups = groups.filter((group) => group.state !== "attached");
@@ -388,6 +391,17 @@ export class PrintQueueView extends ItemView {
       const entriesToTrash = queuedEntries.filter((entry) => !noteReferencesPrint(referenced, entry.imagePath));
       const keptCount = queuedEntries.length - entriesToTrash.length;
       const trashedIds = new Set(entriesToTrash.map((entry) => entry.id));
+      // A copy of the journal before anything leaves the queue. The copy holds
+      // the notes and the print paths they name; the prints themselves are moved
+      // into the journal's set-aside folder rather than deleted, so a wrong
+      // ownership answer costs a restore instead of a screenshot.
+      try {
+        if (entriesToTrash.length && typeof this.plugin.runSnapshotNow === "function") {
+          await this.plugin.runSnapshotNow("manual");
+        }
+      } catch (snapshotError) {
+        console.error("[tradebook] snapshot before clearing the queue failed", snapshotError);
+      }
       for (const group of pendingGroups) {
         for (const entryId of new Set(group.entryIds)) {
           // A kept print (or an id with no readable entry) stays attached to
@@ -424,6 +438,8 @@ export class PrintQueueView extends ItemView {
       // `print-groups/` is at the vault root and is absent from a backup, so it
       // cannot be the only source of ownership: read every trade note first and
       // treat a referenced print as owned whatever the sidecars say.
+      try { await pruneQueueSetAside(this.plugin.app, this.plugin.getTradesFolder()); }
+      catch (pruneError) { console.error("[tradebook] could not trim the set-aside prints", pruneError); }
       const referenced = await collectNoteReferencedPrintPaths(this.plugin);
       const groups = await listPrintGroups(this.plugin.app, base);
       const previousGroups = groups.filter((group) =>
@@ -440,6 +456,17 @@ export class PrintQueueView extends ItemView {
       const entriesToTrash = prunableEntries.filter((entry) => !noteReferencesPrint(referenced, entry.imagePath));
       const keptCount = prunableEntries.length - entriesToTrash.length;
       const trashedIds = new Set(entriesToTrash.map((entry) => entry.id));
+      // A copy of the journal before anything leaves the queue. The copy holds
+      // the notes and the print paths they name; the prints themselves are moved
+      // into the journal's set-aside folder rather than deleted, so a wrong
+      // ownership answer costs a restore instead of a screenshot.
+      try {
+        if (entriesToTrash.length && typeof this.plugin.runSnapshotNow === "function") {
+          await this.plugin.runSnapshotNow("manual");
+        }
+      } catch (snapshotError) {
+        console.error("[tradebook] snapshot before clearing the queue failed", snapshotError);
+      }
 
       for (const group of previousGroups) {
         for (const entryId of new Set(group.entryIds)) {
@@ -1592,8 +1619,8 @@ class ClearPrintQueueModal extends Modal {
     contentEl.createEl("p", {
       cls: "tj-confirm-body",
       text: previousDaysOnly
-        ? "Move queued prints and groups from previous days to your configured trash? Today's queue and attached trades will stay untouched."
-        : "Move all queued prints and empty groups from every date to your configured trash? Attached trades will stay untouched.",
+        ? "Set aside queued prints and groups from previous days? They wait in the journal for two weeks, then they are gone, and any print a trade still uses is kept. Today's queue and attached trades stay untouched."
+        : "Set aside every queued print and empty group? They wait in the journal for two weeks, then they are gone, and any print a trade still uses is kept. Attached trades stay untouched.",
     });
     const row = contentEl.createDiv({ cls: "tj-confirm-actions" });
     row

@@ -295,6 +295,10 @@ export function mountDropdown(
   btn.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && wrap.hasClass("open")) {
       e.preventDefault();
+      /* Escape belongs to the open list. Without this it keeps bubbling to the
+         document, where a panel listener (the Trade Log filter drawer) closes
+         itself as well, one Escape shutting two things. */
+      e.stopPropagation();
       close();
       return;
     }
@@ -472,7 +476,7 @@ export function mountMultiDropdown(
   };
   btn.addEventListener("click", (e) => { e.stopPropagation(); open(); });
   btn.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isOpen) { e.preventDefault(); close(); return; }
+    if (e.key === "Escape" && isOpen) { e.preventDefault(); e.stopPropagation(); close(); return; }
     if (!isOpen) {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
       return;
@@ -686,6 +690,7 @@ export function mountAutocomplete(
       choose(activeIndex);
     } else if (event.key === "Escape" && isOpen) {
       event.preventDefault();
+      event.stopPropagation();
       close();
     }
   });

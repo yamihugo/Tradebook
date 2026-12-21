@@ -4,6 +4,7 @@ import { csvKind, hasTradeSeaBatchConflict, mergeCashCosts, parseCashHistoryCsv,
 import type { CashCosts, CsvKind } from "../csv";
 import type { ImportCosts, ParsedResult, PropAccount, TimeIssues, Trade } from "../types";
 import { TIMEZONE_OPTIONS, detectSystemZone, fmtMoney2, zoneShortLabel } from "../tz";
+import { moneyText, showFigure } from "../lib/privacy";
 import { copierPresentation } from "../lib/copy";
 import { excludeSuperseded } from "../lib/copySupersession";
 import { effectiveSelection, newImportSelection } from "../lib/importSelection";
@@ -194,7 +195,7 @@ class ImportCsvModal extends Modal {
     // moment a file is being read, not to the moment it is being chosen.
     this.headSubEl = txt.createEl("p", {
       cls: "tj-import-sub",
-      text: "Import Tradovate, TradeSea or TradingView Replay reports.",
+      text: "Import Tradovate, NinjaTrader Web, TradeSea or TradingView Replay reports.",
     });
 
     // The journey, so the reader always knows where he is and what is left. It
@@ -257,7 +258,7 @@ class ImportCsvModal extends Modal {
     cb.checked = this.wantCosts;
     this.costToggle = cb;
     sw.createSpan({ cls: "tj-import-switch-track" });
-    head.createDiv({ cls: "tj-import-coststitle", text: "Record the platform's fees" });
+    head.createDiv({ cls: "tj-import-coststitle", text: "Record the platform's costs" });
     // One line: what it needs and where it comes from.
     box.createDiv({
       cls: "tj-import-costssub",
@@ -286,7 +287,7 @@ class ImportCsvModal extends Modal {
       setIcon(off.createSpan({ cls: "tj-import-costsoff-ico" }), "info");
       off.createSpan({
         text:
-          "Fees not recorded — the trades keep their gross P&L.",
+          "The platform's cost history was not imported — each trade keeps the costs its own file states.",
       });
       return;
     }
@@ -295,7 +296,7 @@ class ImportCsvModal extends Modal {
       const ok = this.cashEl.createDiv({ cls: "tj-import-cashok" });
       setIcon(ok.createSpan({ cls: "tj-import-cashok-ico" }), "check");
       ok.createSpan({
-        text: `${this.cashName} recognised — ${this.cashCosts.lines} cost lines, ${fmtMoney2(-this.cashCosts.charged)} charged over this range.`,
+        text: moneyText(this.plugin.settings, `${this.cashName} recognised — ${this.cashCosts.lines} cost lines, ${fmtMoney2(-this.cashCosts.charged)} charged over this range.`),
       });
       const swap = ok.createEl("button", { cls: "tj-import-cashswap", text: "Choose another" });
       swap.addEventListener("click", () => {
@@ -885,7 +886,7 @@ class ImportCsvModal extends Modal {
         });
       } else {
         err.createDiv({
-          text: "Export from Tradovate → Reports → Orders (recommended) or Fills, or from TradeSea → Export orders, and check the columns. The Performance report cannot be read — it is a screen, not a ledger.",
+          text: "Export from Tradovate → Reports → Orders (recommended) or Fills, from NinjaTrader Web → add the Reports widget → Orders → GO → download CSV, or from TradeSea → Export orders, and check the columns. A PDF statement cannot be read, and neither can the Performance report — it is a screen, not a ledger.",
           cls: "tj-error-detail",
         });
       }
@@ -1346,19 +1347,25 @@ class ImportCsvModal extends Modal {
         text: `Simulated Replay source. The report's commission is recorded on each trade.${heldText}`,
       });
     } else if (!costs) {
+      // One cost truth: the trade file's own commission is a recorded cost. What
+      // the file does not carry is the platform's exchange, clearing and NFA
+      // lines — say that, without calling the trade incomplete and without
+      // filling the gap with a guessed number.
       costLine.createSpan({
-        text: "Costs are not recorded: the export carries commission but not the exchange, clearing and NFA lines, and half a cost would be a wrong number.",
+        text: "Commission stated in the trade file is recorded. The platform's exchange, clearing and NFA lines are not in the file — those fields stay unrecorded, never a guessed zero.",
       });
     } else {
       const inAccount = this.round2(Math.max(0, costs.charged - costs.recorded));
       costLine.createSpan({
-        text:
+        text: moneyText(
+          this.plugin.settings,
           `The platform charged ${fmtMoney2(-costs.charged)}; ${fmtMoney2(-costs.recorded)} tied to these trades` +
           (inAccount > 0.005
             ? ` and ${fmtMoney2(-inAccount)} logged in the account, on their own day — ${orphanCount} line${
                 orphanCount === 1 ? "" : "s"
               } with no matching fill.`
             : "."),
+        ),
       });
       const check = this.balanceCheck(costs);
       if (check) {
@@ -1366,9 +1373,12 @@ class ImportCsvModal extends Modal {
         const line = costLine.createDiv({ cls: "tj-import-balance " + (ok ? "is-ok" : "is-warn") });
         setIcon(line.createSpan({ cls: "tj-import-balanceico" }), ok ? "check" : "alert-triangle");
         line.createSpan({
-          text: `The account lands at ${fmtMoney2(check.journal)}; the platform's own ledger ends at ${fmtMoney2(
-            check.platform
-          )}.`,
+          text: moneyText(
+            this.plugin.settings,
+            `The account lands at ${fmtMoney2(check.journal)}; the platform's own ledger ends at ${fmtMoney2(
+              check.platform
+            )}.`,
+          ),
         });
       }
     }
@@ -1615,7 +1625,9 @@ class ImportCsvModal extends Modal {
         tr.createEl("td", { cls: "num", text: String(trade.quantity) });
         tr.createEl("td", { cls: "num", text: `${trade.entryPrice} → ${trade.exitPrice}` });
         const pnl = Number.isFinite(trade.pnl) ? trade.pnl : 0;
-        tr.createEl("td", { cls: "num " + (pnl >= 0 ? "pos" : "neg"), text: fmtMoney2(pnl) });
+        const pnlCell = tr.createEl("td", { cls: "num " + (pnl >= 0 ? "pos" : "neg") });
+        const pnlText = fmtMoney2(pnl);
+        showFigure(pnlCell, this.plugin.settings, pnlText, { label: `P&L ${pnlText}` });
         // The list mixed rows that will be written with rows that will not, with
         // nothing on screen saying which was which \u2014 and the Net below counts
         // only the writable ones. Each row now carries its own fate.
@@ -1639,7 +1651,9 @@ class ImportCsvModal extends Modal {
 
       const foot = box.createDiv({ cls: "tj-import-reviewfoot" });
       foot.createSpan({ text: this.tradeFiles.some((file) => file.kind === "tradesea") ? "P&L before TradeSea costs" : "Net" });
-      foot.createSpan({ cls: "tj-import-net " + (net >= 0 ? "pos" : "neg"), text: fmtMoney2(net) });
+      const netEl = foot.createSpan({ cls: "tj-import-net " + (net >= 0 ? "pos" : "neg") });
+      const netText = fmtMoney2(net);
+      showFigure(netEl, this.plugin.settings, netText, { label: `Net ${netText}` });
       foot.createSpan({ cls: "tj-import-dot", text: "·" });
       foot.createSpan({ text: `${new Set(t.map((x) => x.symbol)).size} symbol${new Set(t.map((x) => x.symbol)).size === 1 ? "" : "s"}` });
       foot.createSpan({ cls: "tj-import-dot", text: "·" });

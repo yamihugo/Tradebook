@@ -269,7 +269,7 @@ export interface TradebookSettings {
     pinned?: string[];
     order?: string[];
   };
-  /** Blur monetary values for screenshots/streams. */
+  /** Hide dollar amounts for screenshots/streams; points, R and sizes stay visible. */
   privacyMode?: boolean;
   /** Copy trading: count copy legs into "all accounts" analytics.
    *  false (default) = money sums all legs but counts/win-rate dedupe by trade. */
@@ -674,6 +674,22 @@ export default class TradebookPlugin extends Plugin {
       id: "open-print-queue",
       name: "Open print queue (right sidebar)",
       callback: () => this.ensurePrintQueueLeaf(),
+    });
+
+    // The 1.1.4 review-page export: one command, the same dialog the Trade
+    // Detail head button opens. The old Trade Card is gone (git is its fallback),
+    // so there is exactly one picture a trade leaves the journal as.
+    this.addCommand({
+      id: "export-review-page",
+      name: "Export review page",
+      callback: () => {
+        const view = this.app.workspace.getActiveViewOfType(TradeDetailView);
+        if (!view?.trade) {
+          new Notice("Open a trade to export its review page.");
+          return;
+        }
+        view.showExportPanel();
+      },
     });
 
     // Discovery in v1 is deliberately two quiet surfaces — this command and the

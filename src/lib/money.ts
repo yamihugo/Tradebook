@@ -21,6 +21,7 @@ import { netPnl } from "./fees";
 import { fillSet } from "./fills";
 import { isLeg, logicalDecisionKey } from "./copy";
 import { byEntryInstant } from "./instant";
+import { hasRecordedCosts } from "./costs";
 
 /** What "a day" is. Injected so the timezone logic stays with the caller. */
 export type DayKey = (t: Trade) => string;
@@ -310,9 +311,16 @@ export interface FinancialSummary {
   gross: BasisAggregate;
   net: BasisAggregate;
   costCoverage: {
+    /** Legs with at least one recorded cost figure — commission or fees. */
     completeLegs: number;
+    /**
+     * Raw per-field presence counts. A leg with commission and no fees is costed
+     * (see `hasRecordedCosts`) yet still counts here; these are facts about the
+     * note's fields, not a statement that the trade's cost is incomplete.
+     */
     missingCommission: number;
     missingFees: number;
+    /** Decisions whose every leg carries at least one recorded cost figure. */
     completeDecisions: number;
   };
 }
@@ -505,7 +513,7 @@ export function summarizeFinancials(
     const money = tradeMoney(leg.trade, "net")!;
     grossTotal += money.gross;
     netTotalValue += money.net;
-    if (money.costCoverage.commission && money.costCoverage.fees) completeLegs++;
+    if (hasRecordedCosts(leg.trade)) completeLegs++;
     if (!money.costCoverage.commission) missingCommission++;
     if (!money.costCoverage.fees) missingFees++;
     const day = leg.trade.timeUnresolved ? "" : options.dayKey(leg.trade);
@@ -529,10 +537,7 @@ export function summarizeFinancials(
       gross,
       net,
       legCount: legs.length,
-      costCoverageComplete: legs.every((leg) => {
-        const coverage = tradeCostCoverage(leg.trade);
-        return coverage.commission && coverage.fees;
-      }),
+      costCoverageComplete: legs.every((leg) => hasRecordedCosts(leg.trade)),
       representative,
     };
   });

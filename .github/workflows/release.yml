@@ -22,12 +22,52 @@ permissions:
   attestations: write
 
 jobs:
+  # The checks that cost four re-cuts on 1.1.3, run before anything is drafted.
+  # A tag push still happens first — git cannot be stopped from that — but no
+  # draft release and no published asset is created from a tree that carries a
+  # tool name, a machine path, a vault name or a foreign commit identity.
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - name: Release preflight
+        # The step's own log sits behind a sign-in, so a crash on the runner reads
+        # as "Process completed with exit code 1" and nothing else. Every line the
+        # script prints is repeated as an annotation here, which is readable
+        # without an account — the difference between a diagnosable red run and a
+        # blind re-cut.
+        run: |
+          set +e
+          node scripts/preflight-release.mjs --stage ci --tag "${GITHUB_REF_NAME}" > /tmp/preflight.log 2>&1
+          code=$?
+          cat /tmp/preflight.log
+          if [ "$code" -ne 0 ]; then
+            grep -v '^::' /tmp/preflight.log | tail -n 40 | while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error title=Preflight::${line}"
+            done
+          fi
+          exit "$code"
+        env:
+          GITHUB_ACTIONS: "true"
+
   test:
     runs-on: ubuntu-latest
+    # Each test file bundles the plugin before it runs, and on a two-core runner
+    # that is about a minute a file. Sixteen machines keep every job near eleven
+    # files instead of forty, which is the difference between a quarter of an
+    # hour and over an hour. The per-test timeout still names a real hang.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -58,10 +98,10 @@ jobs:
           CHROMIUM_BIN: /nonexistent/chromium
         run: |
           set -o pipefail
-          files=$(ls tests/*.test.mjs | sort | awk -v n="$SHARD" '(NR-1)%4==n')
+          files=$(ls tests/*.test.mjs | sort | awk -v n="$SHARD" '(NR-1)%16==n')
           count=$(printf '%s\n' "$files" | wc -l)
           echo "shard $SHARD: $count files"
-          node --test $files 2>&1 | tee "$RUNNER_TEMP/test-output.log" || {
+          node --test --test-timeout=180000 $files 2>&1 | tee "$RUNNER_TEMP/test-output.log" || {
             # The job log needs a sign-in. An annotation does not: name the failing
             # tests where anyone can read them.
             grep -E "^not ok" "$RUNNER_TEMP/test-output.log" | head -8 | while IFS= read -r line; do
@@ -83,7 +123,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   release:
-    needs: test
+    needs: [preflight, test]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

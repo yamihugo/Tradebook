@@ -5,13 +5,15 @@ import { resolveAccountView } from "../lib/accountRules";
 import { firmLabel } from "../lib/firmLogos";
 import { clamp, openPluginSettings as openSettings, renderAppShell } from "../ui";
 import { attachTip } from "../lib/tip";
+import { moneyText, showFigure, showMoneyText, settleMoneyWidths } from "../lib/privacy";
 import { fmtMoney, isFiniteNumber, todayKey } from "../tz";
 import { tradeDayInZone } from "../lib/instant";
 import { renderLineChart } from "../lib/lineChart";
 import { computeAccountMetrics, drawdownUsage, AccountMetrics } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
-import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
+import { fmtProfitFactor } from "../lib/money";
+import { noCostRecordedNote, unCostedLegCount } from "../lib/costs";
 import { activatable, bindPopover } from "../lib/a11y";
 import { netOutcomes } from "../lib/process";
 import { analyticsTrades } from "../lib/scope";
@@ -341,6 +343,11 @@ export class AccountsListView extends ItemView {
     // ---------------- archived ----------------
     // Optional: some journals keep past evals out of the way entirely.
     if (this.plugin.settings.accountsShowArchived !== false) this.renderArchived(main);
+
+    // The cards are filled before they are inserted into this root. Now that
+    // every figure is in the document, give the masks the figures' widths so a
+    // caller reading geometry right after render() sees final boxes.
+    settleMoneyWidths();
   }
 
   private isDemo(acc: PropAccount): boolean {
@@ -426,7 +433,10 @@ export class AccountsListView extends ItemView {
         setIcon(i, "info");
         attachTip(i, { title: label, sub: info });
       }
-      m.createDiv({ cls: `tj-acct-strip-v ${tone}`.trim(), text: value });
+      const v = m.createDiv({ cls: `tj-acct-strip-v ${tone}`.trim() });
+      // A strip cell is money or a count; only the money is masked.
+      if (/\p{Sc}/u.test(value)) showFigure(v, this.plugin.settings, value, { label });
+      else v.setText(value);
       if (sub) m.createDiv({ cls: "tj-acct-strip-sub", text: sub });
     };
 
@@ -448,7 +458,7 @@ export class AccountsListView extends ItemView {
       fmtMoney(accountValueChange),
       sub("since tracking started", "all time"),
       accountValueChange >= 0 ? "tj-pos" : "tj-neg",
-      "Tracked trading results, fees, payouts and adjustments since each account's tracking start. Measured from the account's own opening balance, so an account tracked from halfway is never credited with the difference between its opening balance and its configured size.",
+      "Tracked trading results, costs, payouts and adjustments since each account's tracking start. Measured from the account's own opening balance, so an account tracked from halfway is never credited with the difference between its opening balance and its configured size.",
     );
     cell(
       "Recorded Value",
@@ -520,12 +530,9 @@ export class AccountsListView extends ItemView {
     const portfolio = this.portfolioAccounts(all);
     const w = this.chartWindow();
     const chartLegs = portfolio.flatMap((account) => this.tradesFor(account)).filter((trade) => !w.from || this.dayKeyOf(trade) >= w.from);
-    const incompleteLegs = chartLegs.filter((trade) => {
-      const coverage = tradeCostCoverage(trade);
-      return !coverage.commission || !coverage.fees;
-    }).length;
+    const incompleteLegs = unCostedLegCount(chartLegs);
     const costNote = incompleteLegs
-      ? ` Cost fields are incomplete on ${incompleteLegs} trade leg${incompleteLegs === 1 ? "" : "s"}.`
+      ? ` ${noCostRecordedNote(incompleteLegs)}`
       : " Net trading results include recorded costs.";
     const card = main.createDiv({ cls: "tj-acct-chartcard" });
 
@@ -638,7 +645,8 @@ export class AccountsListView extends ItemView {
 
     // The value lives up in the header (next to the window chip), so the plot is
     // left entirely to the curve.
-    val.createSpan({ cls: last >= 0 ? "tj-pos" : "tj-neg", text: fmtMoney(last) });
+    const headVal = val.createSpan({ cls: last >= 0 ? "tj-pos" : "tj-neg" });
+    showFigure(headVal, this.plugin.settings, fmtMoney(last), { label: "Account movement" });
     val.setCssStyles({ display: "" });
 
     const chart = card.createDiv({ cls: "tj-acct-chart" });
@@ -967,9 +975,12 @@ export class AccountsListView extends ItemView {
     const net = counted.reduce((s, a) => s + (stats.get(a.id)?.net ?? 0), 0);
     if (sec.heroId) {
       const copiers = Math.max(0, accs.length - 1);
-      return `Leader + ${copiers} copier${copiers === 1 ? "" : "s"} · Balance ${fmtMoney(total)} · Net ${fmtMoney(net)}`;
+      return moneyText(
+        this.plugin.settings,
+        `Leader + ${copiers} copier${copiers === 1 ? "" : "s"} · Balance ${fmtMoney(total)} · Net ${fmtMoney(net)}`,
+      );
     }
-    return `Balance ${fmtMoney(total)} · Net ${fmtMoney(net)}`;
+    return moneyText(this.plugin.settings, `Balance ${fmtMoney(total)} · Net ${fmtMoney(net)}`);
   }
 
   /**
@@ -1032,13 +1043,10 @@ export class AccountsListView extends ItemView {
     const meta = sh.createSpan({ cls: "tj-acct-h1-m", text: this.sectionMeta(sec, stats) });
     if (!onlyDemos) {
       const legs = this.portfolioAccounts(sec.accounts).flatMap((account) => this.tradesFor(account));
-      const incomplete = legs.filter((trade) => {
-        const coverage = tradeCostCoverage(trade);
-        return !coverage.commission || !coverage.fees;
-      }).length;
+      const incomplete = unCostedLegCount(legs);
       attachTip(meta, {
         title: "Account balance and Net trading result",
-        sub: `Net trading results plus payouts, deposits and signed adjustments — not live broker equity.${!legs.length ? " No trade legs recorded." : incomplete ? ` Cost fields missing on ${incomplete} leg${incomplete === 1 ? "" : "s"}; not confirmed zero.` : " Costs recorded."}`,
+        sub: `Net trading results plus payouts, deposits and signed adjustments — not live broker equity.${!legs.length ? " No trade legs recorded." : incomplete ? ` ${noCostRecordedNote(incomplete)}` : " Costs recorded."}`,
       });
     }
     if (sec.children) {
@@ -1129,24 +1137,25 @@ export class AccountsListView extends ItemView {
     txt.createDiv({ cls: "tj-acct-hd-1", text: t1 });
     if (t2) txt.createDiv({ cls: "tj-acct-hd-2", text: t2 });
     const bal = head.createDiv({ cls: "tj-acct-bal" });
-    bal.createDiv({ cls: "tj-acct-bal-v", text: fmtMoney(st.value) });
+    const balV = bal.createDiv({ cls: "tj-acct-bal-v" });
+    showFigure(balV, this.plugin.settings, fmtMoney(st.value), { label: "Recorded account value" });
     // The percentage is measured against the account's own value anchor — the
     // value it was trading from — so a tracked-in-halfway account is not judged
     // against a configured size it never started at. With no boundary the anchor
     // IS the size, and this is the old figure.
     const pctOfValue = ((st.net / (st.anchor || 1)) * 100).toFixed(1);
-    bal.createDiv({
+    const balG = bal.createDiv({
       cls: "tj-acct-bal-g " + (st.net < 0 ? "tj-neg" : "tj-pos"),
-      text: `Net ${st.net ? fmtMoney(st.net) : "$0"} · ${st.net < 0 ? "" : "+"}${pctOfValue}%`,
     });
+    // Only the dollars are hidden; the signed percentage stays readable as the
+    // analysis detail it is. The mask keeps the dollar token's own width, so the
+    // line does not re-wrap when the mode is toggled.
+    showMoneyText(balG, this.plugin.settings, `Net ${st.net ? fmtMoney(st.net) : "$0"} · ${st.net < 0 ? "" : "+"}${pctOfValue}%`);
     const accountLegs = this.tradesFor(acc);
-    const incomplete = accountLegs.filter((trade) => {
-      const coverage = tradeCostCoverage(trade);
-      return !coverage.commission || !coverage.fees;
-    }).length;
+    const incomplete = unCostedLegCount(accountLegs);
     attachTip(bal, {
       title: "Net account trading result and balance",
-      sub: `Lower figure: Net trading P&L since tracking, and the same result as a share of the account's value when it started being tracked. Upper figure: recorded balance incl. cash movements — not live broker equity.${!accountLegs.length ? " No trade legs recorded." : incomplete ? ` Cost fields missing on ${incomplete} leg${incomplete === 1 ? "" : "s"}; not confirmed zero.` : " Costs recorded."}`,
+      sub: `Lower figure: Net trading P&L since tracking, and the same result as a share of the account's value when it started being tracked. Upper figure: recorded balance incl. cash movements — not live broker equity.${!accountLegs.length ? " No trade legs recorded." : incomplete ? ` ${noCostRecordedNote(incomplete)}` : " Costs recorded."}`,
     });
 
     const tags = tile.createDiv({ cls: "tj-acct-tile-tags" });
@@ -1204,7 +1213,8 @@ export class AccountsListView extends ItemView {
       const prog = tile.createDiv({ cls: "tj-acct-prog" + (i === 0 ? " is-first" : "") });
       const lbl = prog.createDiv({ cls: "tj-acct-prog-lbl" });
       lbl.createSpan({ text: slot.label });
-      const val = lbl.createEl("b", { text: slot.value });
+      const val = lbl.createEl("b");
+      showMoneyText(val, this.plugin.settings, slot.value);
       if (slot.tone) val.addClass(slot.tone);
       const bar = prog.createDiv({ cls: "tj-acct-prog-bar" });
       // The bar explains itself on hover: the metric name, then the numbers.
@@ -1219,7 +1229,8 @@ export class AccountsListView extends ItemView {
     for (const [label, value] of this.miniFor(acc, st)) {
       const c = mini.createDiv();
       c.createDiv({ cls: "tj-acct-mini-k", text: label });
-      c.createDiv({ cls: "tj-acct-mini-v", text: value });
+      const mv = c.createDiv({ cls: "tj-acct-mini-v" });
+      showMoneyText(mv, this.plugin.settings, value);
     }
 
     // The whole tile opens the account, from a click or from Enter/Space.
@@ -1235,7 +1246,7 @@ export class AccountsListView extends ItemView {
     // A plain name (custom or single word): describe the account underneath from the
     // firm and the type — never the legacy program label — and drop anything the title
     // already says, so the card never repeats its own name on a second line.
-    const segs = [firmLabel(acc.firmId), typeLabel(acc.type), `$${Math.round(acc.size / 1000)}K`].filter(Boolean) as string[];
+    const segs = [firmLabel(acc.firmId), typeLabel(acc.type), moneyText(this.plugin.settings, `$${Math.round(acc.size / 1000)}K`)].filter(Boolean) as string[];
     const words = new Set(first.toLowerCase().split(/[\s·]+/).filter(Boolean));
     // A segment only repeats the title when *every* word of it is already there —
     // so a two-word brand ("AMP Futures") drops out just like a single word does.

@@ -370,7 +370,7 @@ test("clear-all action resets pending queue without leaving empty lanes", async 
     assert.match(viewSource, /new ClearPrintQueueModal\(this\.app/);
     assert.doesNotMatch(viewSource, /window\.confirm/);
     assert.match(viewSource, /class ClearPrintQueueModal extends Modal/);
-    assert.match(viewSource, /Attached trades will stay untouched/);
+    assert.match(viewSource, /Attached trades stay untouched/);
   });
 });
 

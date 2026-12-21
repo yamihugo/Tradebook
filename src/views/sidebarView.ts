@@ -2,6 +2,7 @@ import { ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
 import type TradebookPlugin from "../main";
 import { PropAccount, Trade } from "../types";
 import { fmtMoney2, fmtMoneyCompact, fmtPrice, isFiniteNumber } from "../tz";
+import { moneyText, privacyOn } from "../lib/privacy";
 import { dateSearchTokens, formatDate } from "../lib/dates";
 import { dateInZone } from "../lib/periods";
 import { legBaseKey } from "../lib/copy";
@@ -304,7 +305,7 @@ export class TradebookSidebarView extends ItemView {
           icon: "wallet",
           group: "PINNED",
           optional: true,
-          count: fmtMoneyCompact(acc.size),
+          count: moneyText(settings, fmtMoneyCompact(acc.size)),
           run: () => void this.plugin.openAccountDashboard(undefined, acc.id),
         });
       } else if (id === "lens:today") {
@@ -380,6 +381,57 @@ export class TradebookSidebarView extends ItemView {
       results.setCssStyles({ display: "none" });
       if (searchInput) this.wireSearch(searchInput, results, sections, entries);
     }
+    // The rail's one always-reachable control. It is a sibling of the scrolling
+    // list, not a child of it: the list keeps its own height and scroll, and the
+    // strip can never cover a page or scroll away with one.
+    this.renderFooter(root);
+  }
+
+  // ---------------------------------------------------------------- privacy
+
+  /**
+   * The footer strip: one button that turns privacy on and off.
+   *
+   * It lives here because Settings is not the only way a trader needs to hide
+   * dollars mid-session. The button keeps no copy of the state: every paint
+   * reads `settings.privacyMode`, so flipping the toggle in Settings (which
+   * reloads the views) and flipping it here can never disagree.
+   */
+  private renderFooter(root: HTMLElement): void {
+    const footer = root.createDiv({ cls: "tj-nav-footer" });
+    const btn = footer.createEl("button", { cls: "tj-nav-privacy", attr: { type: "button" } });
+    this.paintPrivacy(btn);
+    // A native button already maps Enter and Space to click; adding a keydown
+    // handler would toggle twice (the browser still fires the click).
+    btn.addEventListener("click", () => void this.togglePrivacy());
+  }
+
+  /** Repaint the toggle from the one setting it represents. */
+  private paintPrivacy(btn?: HTMLElement | null): void {
+    const el = btn ?? this.contentEl?.querySelector?.<HTMLElement>(".tj-nav-privacy") ?? null;
+    if (!el) return;
+    const on = privacyOn(this.plugin.settings);
+    const label = `Privacy mode: ${on ? "on" : "off"}`;
+    el.toggleClass("is-on", on);
+    // The accessible name is also the tooltip: Obsidian draws its hover card
+    // from aria-label, and a native title would put a second card under it.
+    el.setAttribute("aria-label", label);
+    el.setAttribute("aria-pressed", on ? "true" : "false");
+    setIcon(el, on ? "eye-off" : "eye");
+  }
+
+  /**
+   * Flip the setting, save it, and refresh every open view — the same two
+   * calls Settings → Look makes. The button repaints before the awaits so the
+   * glyph flips at once; `reloadAllViews` then re-renders this rail (and the
+   * open Home) from the same setting.
+   */
+  private async togglePrivacy(): Promise<void> {
+    this.plugin.settings.privacyMode = !privacyOn(this.plugin.settings);
+    this.paintPrivacy();
+    await this.plugin.saveSettings();
+    await this.plugin.reloadAllViews();
+    this.paintPrivacy();
   }
 
   private renderHeader(root: HTMLElement): void {
@@ -779,7 +831,7 @@ export class TradebookSidebarView extends ItemView {
         ["Review", t.review || ""],
         ["Thesis", t.thesis || ""],
         ["Tags", (t.tags ?? []).join(" ")],
-        ["P&L", `${t.pnl} ${Math.abs(t.pnl)} ${money} ${money.replace(/[^0-9.]/g, "")}`],
+        ["P&L", privacyOn(this.plugin.settings) ? "" : `${t.pnl} ${Math.abs(t.pnl)} ${money} ${money.replace(/[^0-9.]/g, "")}`],
         ["Realized points/contract", Number.isFinite(t.pnlPoints) ? `${t.pnlPoints}` : "—"],
         ["Qty", `${t.quantity}`],
         ["Entry", fmtPrice(t.entryPrice)],
@@ -823,7 +875,7 @@ export class TradebookSidebarView extends ItemView {
         icon: "file-text",
         label: `${formatDate(t.date, fmtDate)}  ${t.symbol}${t.direction ? " " + t.direction.toUpperCase() : ""}${accounts.length > 1 ? "  ⇄" : ""}`,
         sub,
-        value: fmtMoney2(total),
+        value: moneyText(this.plugin.settings, fmtMoney2(total)),
         valueTone: total >= 0 ? "pos" : "neg",
         action: () => void this.plugin.openTradeDetail({ id: t.id }),
         reviewed: review.complete,
@@ -860,7 +912,7 @@ export class TradebookSidebarView extends ItemView {
         icon: "flask-conical",
         label: name,
         sub: `${g.count} trades`,
-        value: fmtMoney2(g.net),
+        value: moneyText(this.plugin.settings, fmtMoney2(g.net)),
         valueTone: g.net >= 0 ? "pos" : "neg",
         action: () => this.plugin.openSetups(),
       }));

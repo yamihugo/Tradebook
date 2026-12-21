@@ -189,9 +189,16 @@ export function openCalendar(anchor: HTMLElement, opts: CalendarOpts): () => voi
     focusCursor();
   };
 
+  /** Give the field its caret back, unless the page has moved on without it. */
+  const restoreAnchor = (): void => {
+    if (anchor.isConnected) anchor.focus();
+  };
+
   const pick = (iso: string): void => {
+    const hadFocus = el.contains(doc.activeElement) || doc.activeElement === doc.body;
     close();
     opts.onPick(iso);
+    if (hadFocus) restoreAnchor();
   };
 
   const onDocDown = (e: Event): void => {
@@ -209,6 +216,7 @@ export function openCalendar(anchor: HTMLElement, opts: CalendarOpts): () => voi
       case "Escape":
         stop();
         close();
+        restoreAnchor();
         break;
       case "ArrowLeft":
         stop();

@@ -5,21 +5,13 @@ import { hasRecordedCosts } from "../lib/costs";
 import type { ExecutionEditCandidate } from "../lib/executionEdits";
 import { applyExecutionEdits } from "../lib/executionEdits";
 import { renderAppShell } from "../ui";
-import { fmtMoney, fmtMoney2, fmtMoneyAbs, fmtPrice, zoneShortLabel } from "../tz";
+import { fmtMoney, fmtMoney2, fmtMoneyAbs, fmtPrice, toZone, zoneShortLabel } from "../tz";
 import { formatDate, mountDateField, parseDateInput } from "../lib/dates";
 import { legBaseKey } from "../lib/copy";
 import { confirmAction } from "../lib/confirm";
 import { setTradeMistakeTags, updateTradeExecutions, updateTradeArrayFields, updateTradeFields, updateTradeScreenshots, setTradeStrategy } from "../storage";
 import { normalizeTags, reviewOptions, reviewTagGroups } from "../lib/tags";
-
-/**
- * Whether this trade carries a complete cost record.
- *
- * Commission without fees is the ordinary shape of an imported broker fill: the
- * export carries the commission and not the exchange, clearing and NFA lines.
- * The numbers are still computed from what is recorded \u2014 but they are a
- * floor, and the page has to say so rather than let a partial cost look final.
- */
+import { moneyText, privacyOn, showFigure } from "../lib/privacy";
 
 function isScreenshotEntry(entry: { file?: unknown } | null | undefined): boolean {
   return typeof entry?.file === "string" && entry.file.trim().length > 0;
@@ -49,7 +41,7 @@ import {
 } from "../lib/printGroupAttach";
 import { type PrintGroup } from "../lib/printGroup";
 import { attachTip } from "../lib/tip";
-import { fillIndex, fillLabel, fillSet, FillSet, isBreakEven, maxExitPoints, toneClass, tradePoints } from "../lib/fills";
+import { fillIndex, fillLabel, fillPoints, fillSet, FillSet, isBreakEven, maxExitPoints, toneClass, tradePoints } from "../lib/fills";
 import { maxExitR } from "../lib/risk";
 import { knownFuturesSpec } from "../futures";
 import { sessionOf } from "../lib/sessions";
@@ -61,12 +53,54 @@ import { mountManualTimeInput, parseManualTimeInput } from "./manualTimeInput";
 import { closeCalendar } from "../lib/calendar";
 import { freeNumeric } from "../lib/numeric";
 import { strategiesOf } from "../lib/strategySelection";
-import { feeForTrade, netPnl, round2, splitFeeTotal } from "../lib/fees";
+import { feeEditForTotal, feeForTrade, netPnl, round2 } from "../lib/fees";
 import { parsePlannedNumber, reviewStatus, planDifferences, type ReviewCheckKey, type ReviewState } from "../lib/review";
 
 export const TRADE_DETAIL_VIEW_TYPE = "tradebook-trade-detail-view";
 
-import { renderTradeCard, type ExportOptions, type ExportOrientation, type ExportTheme, type TradeCardResult } from "../lib/tradeCard";
+import { renderReviewPage, type ExportReviewOptions } from "../lib/exportReviewPage";
+
+/**
+ * The export dialog's choices, remembered for this app session only.
+ *
+ * What goes on one picture is a decision about that picture, not a property of
+ * the trade: a trader who shares one masked page must not have changed every
+ * later export, and a note is not a place to keep a UI preference. So this
+ * lives in memory, keyed by the trade, and dies with the session — nothing here
+ * is written to settings or to the trade note.
+ *
+ * The three things it does *not* remember are deliberate: money always starts
+ * hidden (a saved picture cannot be un-masked later, so it is never carried
+ * over), scale always starts at 2x, and the theme always follows the app.
+ */
+interface ExportChoice {
+  /** Print files the trader left out. Everything else is on, including new prints. */
+  hidden: string[];
+  /** The file the trader made the main print; null means "the first one left on". */
+  lead: string | null;
+  includePrints: boolean;
+  includeReview: boolean;
+  includeExecution: boolean;
+  includeExecutions: boolean;
+}
+
+const exportChoices = new Map<string, ExportChoice>();
+
+/** The session's choice for a trade, or a fresh all-on choice. */
+function exportChoiceFor(id: string, lead: string | null): ExportChoice {
+  const found = exportChoices.get(id);
+  if (found) return found;
+  const fresh: ExportChoice = {
+    hidden: [],
+    lead,
+    includePrints: true,
+    includeReview: true,
+    includeExecution: true,
+    includeExecutions: true,
+  };
+  exportChoices.set(id, fresh);
+  return fresh;
+}
 
 function reviewStateHint(state: ReviewState): string {
   switch (state) {
@@ -215,6 +249,22 @@ export class TradeDetailView extends ItemView {
     this.render();
   }
 
+  /** Back to where the trader came from: the account page, or the trade log. */
+  private goBack(): void {
+    const origin = this.origin;
+    if (origin.type === "account" && origin.accountId) void this.plugin.openAccountDashboard(undefined, origin.accountId);
+    else void this.plugin.openTradeLog();
+  }
+
+  /* The thumb buttons on a mouse. Back leaves the trade the same way the Back
+     button does, when the pointer is over this page; forward stays with
+     Obsidian, which owns the tabs. */
+  private auxClickHandler = (e: MouseEvent) => {
+    if (e.button !== 3) return;
+    e.preventDefault();
+    this.goBack();
+  };
+
   private keydownHandler = (e: KeyboardEvent) => {
     // A modifier means the trader is using a shortcut (Ctrl+← is "word left"),
     // and a text field means the arrows belong to the caret. The review editor
@@ -222,6 +272,11 @@ export class TradeDetailView extends ItemView {
     // let ←/→ jump to another trade while a review was being written.
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     if (isTypingTarget(e.target)) return;
+    /* Only the trade page the trader is looking at answers the arrows. This
+       listener is on the window, so without the gate a Trade Detail sitting in
+       a background tab paged itself while the arrows were walking the ledger. */
+    const workspace = this.app?.workspace;
+    if (workspace?.getActiveViewOfType && workspace.getActiveViewOfType(TradeDetailView) !== this) return;
     // A tag chip row is a group of buttons: ← and → walk it, and stop at its ends.
     // Without this the same keys meant "previous/next trade" from inside a row of
     // chips, so stepping through tags threw the reader out of the trade.
@@ -245,6 +300,7 @@ export class TradeDetailView extends ItemView {
   };
 
   async onOpen(): Promise<void> {
+    this.contentEl.addEventListener("auxclick", this.auxClickHandler);
     if (!this.trade) {
       // Try to restore from view state (survives Obsidian reload)
       let saved: { tradeId?: string; from?: { type: "tradelog" | "account"; accountId?: string; tradeIds?: string[] } } | undefined;
@@ -264,6 +320,7 @@ export class TradeDetailView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.contentEl.removeEventListener("auxclick", this.auxClickHandler);
     if (!await this.flushReviewSaves()) {
       new Notice("A review edit could not be saved before closing. Check the note and recover the text if needed.");
     }
@@ -408,10 +465,7 @@ export class TradeDetailView extends ItemView {
       attr: { "aria-label": backToAccount ? "Back to account" : "Back to trade log" },
     });
     setIcon(backBtn, "chevron-left");
-    backBtn.addEventListener("click", () => {
-      if (backToAccount) void this.plugin.openAccountDashboard(undefined, origin.accountId as string);
-      else void this.plugin.openTradeLog();
-    });
+    backBtn.addEventListener("click", () => this.goBack());
     if (backToAccount) {
       const tlBtn = navBtns.createEl("button", { cls: "tj-seg-btn", text: "Trade log" });
       tlBtn.addEventListener("click", () => void this.plugin.openTradeLogForAccount(origin.accountId as string));
@@ -461,10 +515,10 @@ export class TradeDetailView extends ItemView {
     const headActions = head.createDiv({ cls: "tj-td-head-actions" });
     const exportBtn = headActions.createEl("button", {
       cls: "tj-iconbtn",
-      attr: { type: "button", "aria-label": "Export trade card" },
+      attr: { type: "button", "aria-label": "Export review page" },
     });
     setIcon(exportBtn, "download");
-    attachTip(exportBtn, { title: "Export trade card", sub: "Choose what to include and save as PNG." });
+    attachTip(exportBtn, { title: "Export review page", sub: "Save the page you are reading as a picture." });
     exportBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.showExportPanel();
@@ -510,7 +564,7 @@ export class TradeDetailView extends ItemView {
         : " Its generated copies will be removed too.";
       const ok = await confirmAction(this.app, {
         title: `Delete ${t.symbol} (${t.date})?`,
-        body: `Net ${fmtMoney(t.pnl)}.${extra}`,
+        body: moneyText(this.plugin.settings, `Net ${fmtMoney(t.pnl)}.${extra}`),
         confirmLabel: "Delete",
         cancelLabel: "Keep it",
         destructive: true,
@@ -579,10 +633,26 @@ export class TradeDetailView extends ItemView {
     statusBadge.setAttr("aria-label", reviewState.label);
     statusBadge.setAttr("title", reviewStateHint(reviewState.state));
     const heroMetrics = hero.createDiv({ cls: "tj-td-hero-metrics" });
-    const heroMetric = (label: string, value: string, tone = "") => {
+    // One label line and one value line per metric, on every trade. An un-costed
+    // trade says so in the Fees row (a dash) and in the Net tooltip; the Net
+    // label itself carries no qualifier, so the summary bar is the same object
+    // whatever state the cost record is in.
+    const heroMetric = (label: string, value: string, tone = "", isMoney = false) => {
       const metric = heroMetrics.createDiv({ cls: "tj-td-hero-metric" });
       metric.createSpan({ cls: "tj-td-hero-k", text: label });
-      metric.createSpan({ cls: "tj-td-hero-v" + (tone ? " " + tone : ""), text: value });
+      const valueEl = metric.createSpan({ cls: "tj-td-hero-v" });
+      if (isMoney) {
+        // The mask is the whole value: no digits, no title, and no tone, because
+        // green or red would still say whether the trade won.
+        const fig = showFigure(valueEl, this.plugin.settings, value, {
+          label: `${label}: ${value}`,
+          hiddenLabel: `${label} — hidden while privacy mode is on`,
+        });
+        if (!fig.hidden && tone) valueEl.addClass(tone);
+      } else {
+        valueEl.setText(value);
+        if (tone) valueEl.addClass(tone);
+      }
       return metric;
     };
     // Deliberate, and pinned by tests/trade-review-metrics.test.mjs: the hero shows
@@ -605,24 +675,22 @@ export class TradeDetailView extends ItemView {
       "Net P&L",
       hasHeroNet ? fmtMoney2(heroNet) : "—",
       hasHeroNet ? (heroNet >= 0 ? "pos" : "neg") : "",
+      hasHeroNet,
     );
     attachTip(netMetric, {
       title: "Net P&L",
-      sub: !hasHeroNet
-        ? "P&L is unavailable from the recorded actuals; no estimate was substituted."
-        : !hasRecordedCosts(t)
-          ? `Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}, less whatever costs this trade recorded — commission alone is common when an import carries no fee lines, so this figure is a floor, not a final result.`
-          : `After recorded commission and fees. Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}; recorded costs ${fmtMoneyAbs(heroCosts)}. Payouts and deposits are not trading results.`,
+      sub: privacyOn(this.plugin.settings)
+        ? "Hidden while privacy mode is on."
+        : !hasHeroNet
+          ? "P&L is unavailable from the recorded actuals; no estimate was substituted."
+          : !hasRecordedCosts(t)
+            ? "No costs are recorded for this trade."
+            : `After recorded costs. Gross ${Number.isFinite(heroGross) ? fmtMoney2(heroGross) : "—"}; recorded costs ${fmtMoneyAbs(heroCosts)}. Payouts and deposits are not trading results.`,
     });
     if (!hasHeroNet) {
       heroMetrics.createDiv({
         cls: "tj-td-hero-warn",
         text: "P&L unavailable from the recorded actuals — no estimate was substituted.",
-      });
-    } else if (!hasRecordedCosts(t)) {
-      heroMetrics.createDiv({
-        cls: "tj-td-hero-warn",
-        text: "Costs on this trade are incomplete — commission is recorded, fees are not. Net is a floor.",
       });
     }
     const pointsMetric = heroMetric(
@@ -688,12 +756,30 @@ export class TradeDetailView extends ItemView {
       label: string,
       currentValue: string,
       onSave: (newVal: string) => Promise<void>,
-      opts?: { numeric?: boolean; tip?: string }
+      opts?: { numeric?: boolean; tip?: string; figure?: boolean }
     ) => {
       const r = host.createDiv({ cls: "tj-td-flip-row" });
       r.dataset.execLabel = label;
       r.createSpan({ cls: "tj-td-flip-key", text: label });
-      const valSpan = r.createSpan({ cls: "tj-td-flip-val", text: currentValue });
+      const valSpan = r.createSpan({ cls: "tj-td-flip-val" });
+      // A masked figure is not an editor: clicking it must not put the value in
+      // an input, and its tip must not repeat the number.
+      let masked = false;
+      if (opts?.figure) {
+        masked = showFigure(valSpan, this.plugin.settings, currentValue, {
+          label: `${label}: ${currentValue}`,
+          hiddenLabel: `${label} — hidden while privacy mode is on`,
+        }).hidden;
+      } else {
+        valSpan.setText(currentValue);
+      }
+      if (masked) {
+        attachTip(valSpan, {
+          title: "Hidden while privacy mode is on",
+          sub: `Turn privacy mode off to change ${label.toLowerCase()}.`,
+        });
+        return valSpan;
+      }
       valSpan.setCssStyles({ cursor: "pointer" });
       attachTip(
         valSpan,
@@ -732,11 +818,18 @@ export class TradeDetailView extends ItemView {
     };
 
     // Static (computed) row — not editable
-    const row = (host: HTMLElement, label: string, value: string, tone = "") => {
+    const row = (host: HTMLElement, label: string, value: string, tone = "", isFigure = false) => {
       const r = host.createDiv({ cls: "tj-td-flip-row" });
       r.dataset.execLabel = label;
       r.createSpan({ cls: "tj-td-flip-key", text: label });
-      r.createSpan({ cls: "tj-td-flip-val" + (tone ? " " + tone : ""), text: value });
+      const val = r.createSpan({ cls: "tj-td-flip-val" });
+      if (isFigure) {
+        const fig = showFigure(val, this.plugin.settings, value, { label: `${label}: ${value}` });
+        if (!fig.hidden && tone) val.addClass(tone);
+      } else {
+        val.setText(value);
+        if (tone) val.addClass(tone);
+      }
       return r;
     };
 
@@ -758,37 +851,57 @@ export class TradeDetailView extends ItemView {
     eeRow.dataset.execLabel = "Entry → Exit";
     eeRow.createSpan({ cls: "tj-td-flip-key", text: "Entry → Exit" });
     const eeVal = eeRow.createSpan({ cls: "tj-td-flip-val tj-td-top-prices" });
-    const entryButton = eeVal.createEl("button", { cls: "tj-td-ee-part tj-td-top-price", text: t.entryPrice ? fmtPrice(t.entryPrice) : "—", attr: { type: "button", "aria-label": "Edit entry price" } });
+    // A price is journal detail, not money: privacy mode leaves it readable, and
+    // the control stays the door to its editor.
+    const priceButton = (value: number | undefined, control: string) => {
+      const button = eeVal.createEl("button", { cls: "tj-td-ee-part tj-td-top-price", attr: { type: "button" } });
+      const text = value ? fmtPrice(value) : "—";
+      button.setText(text);
+      button.setAttr("aria-label", control);
+      return { button, hidden: false };
+    };
+    const entry = priceButton(t.entryPrice, "Edit entry price");
+    const entryButton = entry.button;
     eeVal.createSpan({ cls: "tj-td-ee-arrow", text: " → " });
     const entrySideForEdit = t.direction === "long" ? "buy" : "sell";
     const exitExists = fillSet(t).fills.some((fill) => fill.side !== entrySideForEdit);
-    const exitButton = eeVal.createEl("button", { cls: "tj-td-ee-part tj-td-top-price", text: t.exitPrice ? fmtPrice(t.exitPrice) : "—", attr: { type: "button", "aria-label": "Edit exit price" } });
+    const exit = priceButton(t.exitPrice, "Edit exit price");
+    const exitButton = exit.button;
     const topEditable = !t.isCopiedTrade && t.dataSource !== "reconstructed" && !t.supersededBy;
-    entryButton.disabled = !topEditable || fillSet(t).entries.length === 0;
-    exitButton.disabled = !topEditable || !exitExists;
-    entryButton.addEventListener("click", () => this.mountTopPriceEditor(entryButton, t, entrySideForEdit));
-    exitButton.addEventListener("click", () => this.mountTopPriceEditor(exitButton, t, entrySideForEdit === "buy" ? "sell" : "buy"));
+    entryButton.disabled = entry.hidden || !topEditable || fillSet(t).entries.length === 0;
+    exitButton.disabled = exit.hidden || !topEditable || !exitExists;
+    if (!entry.hidden) entryButton.addEventListener("click", () => this.mountTopPriceEditor(entryButton, t, entrySideForEdit));
+    if (!exit.hidden) {
+      exitButton.addEventListener("click", () => this.mountTopPriceEditor(exitButton, t, entrySideForEdit === "buy" ? "sell" : "buy"));
+    }
 
     // ---- Gross result and R (gross P&L over the recorded risk basis) ----
     const rMultiple = Number.isFinite(t.pnl) && riskBasis !== null && riskBasis > 0 ? t.pnl / riskBasis : null;
-    const rTone = rMultiple !== null ? (rMultiple >= 0 ? "pos" : "neg") : "";
-    row(execRisk, "Gross P&L", Number.isFinite(t.pnl) ? fmtMoney2(t.pnl) : "—", Number.isFinite(t.pnl) ? (t.pnl >= 0 ? "pos" : "neg") : "");
+    row(execRisk, "Gross P&L", Number.isFinite(t.pnl) ? fmtMoney2(t.pnl) : "—", Number.isFinite(t.pnl) ? (t.pnl >= 0 ? "pos" : "neg") : "", Number.isFinite(t.pnl));
     const maxR = maxExitR(t, riskBasis);
     const rRow = execRisk.createDiv({ cls: "tj-td-flip-row tj-td-r-pair" });
     rRow.dataset.execLabel = "R";
     rRow.createSpan({ cls: "tj-td-flip-key", text: "R (AVG) | R (MAX)" });
     const rValues = rRow.createSpan({ cls: "tj-td-flip-val tj-td-r-values" });
-    rValues.createSpan({
-      cls: "tj-td-flip-val" + (rTone ? " " + rTone : "") + (rMultiple !== null ? " is-hero" : ""),
-      attr: { "data-r-kind": "avg" },
-      text: rMultiple !== null ? `${rMultiple >= 0 ? "+" : ""}${rMultiple.toFixed(2)}R` : "—",
-    });
+    const rValue = (value: number | null, kind: "avg" | "max"): void => {
+      const span = rValues.createSpan({
+        cls: "tj-td-flip-val" + (value !== null ? " is-hero" : ""),
+        attr: { "data-r-kind": kind },
+      });
+      if (value === null) {
+        span.setText("—");
+        return;
+      }
+      const text = `${value >= 0 ? "+" : ""}${value.toFixed(2)}R`;
+      // R is a ratio, not money: privacy mode leaves it readable and keeps its
+      // sign colour. No width reservation is needed now that the mask cannot
+      // replace it — the pair lays out exactly as it did before privacy work.
+      span.setText(text);
+      span.addClass(value >= 0 ? "pos" : "neg");
+    };
+    rValue(rMultiple, "avg");
     rValues.createSpan({ text: " | ", attr: { "aria-hidden": "true" } });
-    rValues.createSpan({
-      cls: "tj-td-flip-val" + (maxR !== null ? maxR >= 0 ? " pos is-hero" : " neg is-hero" : ""),
-      attr: { "data-r-kind": "max" },
-      text: maxR !== null ? `${maxR >= 0 ? "+" : ""}${maxR.toFixed(2)}R` : "—",
-    });
+    rValue(maxR, "max");
     attachTip(rRow, { title: "R (AVG) | R (MAX)", sub: "AVG: realized gross result / initial risk. MAX: furthest executed exit / initial risk distance." });
 
     execRisk.createDiv({ cls: "tj-td-exec-subseparator" });
@@ -824,7 +937,7 @@ export class TradeDetailView extends ItemView {
       this.trade!.stopSource = "manual";
       await this.saveFields({ stop_loss: String(stop), stop_source: "manual" });
       this.render();
-    }, { numeric: true });
+    }, { numeric: true, figure: riskDollar !== null && riskDollar > 0 });
 
     const sessKey = sessionOf(t, zone);
     const sessRow = execExtra.createDiv({ cls: "tj-td-flip-row tj-td-flip-row-strat" });
@@ -864,30 +977,57 @@ export class TradeDetailView extends ItemView {
     const fees = mapped
       ? feeForTrade(t, this.plugin.feeAdjustmentsFor(mapped.id))
       : { real: realFees, allocated: 0, total: realFees };
-    const feesSpan = editableRow(execExtra, "Fees", `$${realFees.toFixed(2)}`, async (raw) => {
+    // A parser default is not a recorded zero: with nothing on the note the row
+    // reads "—", not "$0.00". One recorded figure (commission or fees) is enough
+    // to show the number the trade actually carries. The tip follows the same
+    // rule: with nothing recorded it never states "$0.00 the platform reported",
+    // and the allocated share — which the correction really did put on this
+    // trade — stays on the row instead of disappearing behind the dash.
+    const costsRecorded = hasRecordedCosts(t);
+    // The allocation is a real figure on this trade, so the dash alone would
+    // hide it. It stays labelled as the correction's share, never as a platform
+    // number, and never folded into a zero the note does not state. Privacy mode
+    // masks the whole row, share included.
+    const feesText = fees.allocated !== 0
+      ? costsRecorded
+        ? `$${fees.total.toFixed(2)} · $${fees.allocated.toFixed(2)} corrected`
+        : `— · $${fees.allocated.toFixed(2)} corrected`
+      : costsRecorded
+        ? `$${realFees.toFixed(2)}`
+        : "—";
+    editableRow(execExtra, "Fees", feesText, async (raw) => {
       const val = parseFloat(raw.replace(/[$]/g, ""));
       if (Number.isFinite(val)) {
-        // The edited number is the platform's total. Keep the recorded
-        // commission and put the rest in fees, so the split survives the edit
-        // and the total stays exactly what was typed.
-        const split = splitFeeTotal(val, t.commission || 0);
+        // Fees and commission are one bill, and the row takes one number. If the
+        // note already states a commission, keep it and put the remainder in
+        // fees. If it states none, write the whole total to `fees`: writing
+        // `commission: 0` would record a zero the trader never typed. Reading
+        // stays commission + fees, so old notes and imports keep working.
+        const edit = feeEditForTotal(t, val);
         try {
-          await this.saveFields({ fees: String(split.fees), commission: String(split.commission) });
-          t.fees = split.fees;
-          t.commission = split.commission;
+          await this.saveFields(edit.fields);
+          t.fees = edit.fees;
+          if (edit.commission !== null) t.commission = edit.commission;
+          t.costCoverage = {
+            commission: edit.commission !== null,
+            fees: true,
+          };
           if (this.trade?.id === t.id) this.render();
         } catch { /* saveFields already reports the failure; keep the displayed record. */ }
       }
     }, {
       numeric: true,
-      tip:
-        fees.allocated !== 0
-          ? `$${fees.real.toFixed(2)} the platform reported, plus $${fees.allocated.toFixed(2)} this trade's share of the account's balance correction. Editing sets the platform total; the recorded commission is kept.`
-          : undefined,
+      figure: feesText !== "—",
+      tip: privacyOn(this.plugin.settings)
+        ? "Hidden while privacy mode is on."
+        : costsRecorded
+          ? fees.allocated !== 0
+            ? `$${fees.real.toFixed(2)} the platform reported, plus $${fees.allocated.toFixed(2)} this trade's share of the account's balance correction. Editing sets the platform total; a recorded commission is kept.`
+            : undefined
+          : fees.allocated !== 0
+            ? `No cost is recorded for this trade. $${fees.allocated.toFixed(2)} is this trade's share of the account's balance correction. Editing sets the platform total.`
+            : "No cost is recorded for this trade. Editing sets the platform total.",
     });
-    if (fees.allocated !== 0) {
-      feesSpan.setText(`$${fees.total.toFixed(2)} · $${fees.allocated.toFixed(2)} corrected`);
-    }
 
     // ---- Order Type / Max position / Fill count (every row visible) ----
     const otRow = execExtra.createDiv({ cls: "tj-td-flip-row tj-td-flip-row-strat tj-td-order-type-row tj-td-source-detail" });
@@ -1860,22 +2000,35 @@ export class TradeDetailView extends ItemView {
       const set = fillSet(r);
       row.createSpan({ cls: "tj-td-acctable-num", text: String(r.quantity ?? set.entryQty ?? "—") });
       row.createSpan({ cls: "tj-td-acctable-num", text: fmtPrice(set.avgEntry || r.entryPrice) });
-      row.createSpan({
-        cls: "tj-td-acctable-num " + toneClass(r.pnl),
-        text: r.pnl === 0 ? fmtMoney2(0) : fmtMoney(r.pnl),
-      });
+      const legPnl = row.createSpan({ cls: "tj-td-acctable-num " + toneClass(r.pnl) });
+      const legPnlText = r.pnl === 0 ? fmtMoney2(0) : fmtMoney(r.pnl);
+      showFigure(legPnl, this.plugin.settings, legPnlText, { label: `Account P&L ${legPnlText}` });
     }
     pop.createDiv({ cls: "tj-td-execs-note" })
       .setText("One decision, separate account results.");
 
-    const close = () => { pop.setCssStyles({ display: "none" }); document.removeEventListener("mousedown", onDoc); };
+    const close = () => {
+      pop.setCssStyles({ display: "none" });
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey, true);
+    };
     const onDoc = (e: MouseEvent) => { if (!host.contains(e.target as Node)) close(); };
+    /* Escape closes the popover and gives the chip its focus back, as the shared
+       popover helper already does for the others. */
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      btn.focus();
+    };
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const open = pop.style.display !== "none";
       if (open) { close(); return; }
       pop.setCssStyles({ display: "" });
       document.addEventListener("mousedown", onDoc);
+      document.addEventListener("keydown", onKey, true);
     });
   }
 
@@ -1921,21 +2074,23 @@ export class TradeDetailView extends ItemView {
       row.createEl("td", { cls: "r", text: `${f.qty}`, attr: { "data-execution-field": "qty" } });
       row.createEl("td", { cls: "r", text: fmtPrice(f.price), attr: { "data-execution-field": "price" } });
       const be = isExit && set.explicit && isBreakEven(f, set.avgEntry, pointValue);
-      // Exit points use that fill's matched-lot gross P&L, divided by its own
-      // contracts and point value. This keeps scale-ins and break-even exits
-      // from being replaced by a best-price estimate or an averaged entry.
-      const points = be
-        ? 0
-        : isExit && Number.isFinite(f.pnl) && pointValue > 0 && f.qty > 0
-        ? (f.pnl as number) / (pointValue * f.qty)
-        : !set.explicit && isExit && set.avgEntry > 0
-        ? t.direction === "long" ? f.price - set.avgEntry : set.avgEntry - f.price
-        : NaN;
+      // The fill's own matched-lot points, from the one rule the export shares
+      // (`fillPoints`): scale-ins and break-even exits are never replaced by an
+      // averaged entry or a best-price estimate.
+      const points = fillPoints(f, set, pointValue, t.direction);
       row.createEl("td", { cls: "r", text: Number.isFinite(points) ? `${points >= 0 ? "+" : ""}${points.toFixed(2)}` : "—" });
       const pnlCell = row.createEl("td", { cls: "r tj-tbl-pnl" });
       if (!Number.isFinite(f.pnl)) pnlCell.setText("—");
-      else { pnlCell.addClass(toneClass(f.pnl)); pnlCell.setText(f.pnl === 0 ? fmtMoney2(0) : fmtMoney2(f.pnl as number)); }
-      row.createEl("td", { cls: "r", text: f.fees ? `$${f.fees.toFixed(2)}` : "—" });
+      else {
+        pnlCell.addClass(toneClass(f.pnl));
+        const text = f.pnl === 0 ? fmtMoney2(0) : fmtMoney2(f.pnl as number);
+        showFigure(pnlCell, this.plugin.settings, text, { aria: true, label: `P&L ${text}` });
+      }
+      const feeCell = row.createEl("td", { cls: "r" });
+      if (f.fees) {
+        const feeText = `$${f.fees.toFixed(2)}`;
+        showFigure(feeCell, this.plugin.settings, feeText, { aria: true, label: `Fees ${feeText}` });
+      } else feeCell.setText("—");
       const tag = row.createEl("td", { cls: "tj-td-execs-tag" });
       tag.createSpan({
         cls: "tj-tbl-fill-tag" + (be || (isExit && f.pnl === 0) ? " is-flat" : ""),
@@ -1955,11 +2110,14 @@ export class TradeDetailView extends ItemView {
     const totalPnlCell = totals.createEl("td", { cls: "r tj-tbl-pnl" });
     if (Number.isFinite(t.pnl)) {
       totalPnlCell.addClass(toneClass(t.pnl));
-      totalPnlCell.setText(t.pnl === 0 ? fmtMoney2(0) : fmtMoney2(t.pnl));
+      const text = t.pnl === 0 ? fmtMoney2(0) : fmtMoney2(t.pnl);
+      showFigure(totalPnlCell, this.plugin.settings, text, { aria: true, label: `Total P&L ${text}` });
     } else {
       totalPnlCell.setText("—");
     }
-    totals.createEl("td", { cls: "r", text: `$${((t.commission || 0) + (t.fees || 0)).toFixed(2)}` });
+    const totalFeeCell = totals.createEl("td", { cls: "r" });
+    const totalFeeText = `$${((t.commission || 0) + (t.fees || 0)).toFixed(2)}`;
+    showFigure(totalFeeCell, this.plugin.settings, totalFeeText, { aria: true, label: `Total fees ${totalFeeText}` });
     totals.createEl("td", { cls: "tj-td-execs-tag" });
 
     if (set.explicit && Math.abs(fillCosts - ((t.commission || 0) + (t.fees || 0))) > 0.005) {
@@ -2099,9 +2257,14 @@ export class TradeDetailView extends ItemView {
         pnlCell.className = "r tj-tbl-pnl";
         if (Number.isFinite(fill.pnl)) {
           pnlCell.addClass(toneClass(fill.pnl));
-          pnlCell.setText(fill.pnl === 0 ? fmtMoney2(0) : fmtMoney2(fill.pnl as number));
+          const text = fill.pnl === 0 ? fmtMoney2(0) : fmtMoney2(fill.pnl as number);
+          showFigure(pnlCell, this.plugin.settings, text, { aria: true, label: `P&L ${text}` });
         } else pnlCell.setText("—");
-        row.cells[6].setText(fill.fees ? `$${fill.fees.toFixed(2)}` : "—");
+        const feeCell = row.cells[6];
+        if (fill.fees) {
+          const feeText = `$${fill.fees.toFixed(2)}`;
+          showFigure(feeCell, this.plugin.settings, feeText, { aria: true, label: `Fees ${feeText}` });
+        } else { feeCell.className = "r"; feeCell.setText("—"); }
         const label = row.cells[7].querySelector<HTMLElement>(".tj-tbl-fill-tag");
         if (label) {
           label.setText(fillLabel(fill, fillIndex(fill, previewSet), previewSet, pointValue));
@@ -2118,9 +2281,11 @@ export class TradeDetailView extends ItemView {
       totalPnl.className = "r tj-tbl-pnl";
       if (Number.isFinite(preview.pnl)) {
         totalPnl.addClass(toneClass(preview.pnl));
-        totalPnl.setText(preview.pnl === 0 ? fmtMoney2(0) : fmtMoney2(preview.pnl));
+        const text = preview.pnl === 0 ? fmtMoney2(0) : fmtMoney2(preview.pnl);
+        showFigure(totalPnl, this.plugin.settings, text, { aria: true, label: `Total P&L ${text}` });
       } else totalPnl.setText("—");
-      totals.cells[6].setText(`$${((preview.commission || 0) + (preview.fees || 0)).toFixed(2)}`);
+      const previewFeeText = `$${((preview.commission || 0) + (preview.fees || 0)).toFixed(2)}`;
+      showFigure(totals.cells[6], this.plugin.settings, previewFeeText, { aria: true, label: `Total fees ${previewFeeText}` });
       countNode.setText(`${previewSet.entries.length} in · ${previewSet.exits.length} out · draft`);
     };
 
@@ -2989,284 +3154,478 @@ export class TradeDetailView extends ItemView {
     try { return this.app.vault.getResourcePath(file); } catch { return null; }
   }
 
-  // ---- Export Trade Card as PNG ----
+  /**
+   * When a print was captured: the vault file's own creation time, written in
+   * the app's date format and the trader's time zone — the same stamp the rest
+   * of the app reads, not a second clock invented for the dialog. A print whose
+   * file cannot be resolved has no time to show, and gets an empty string so
+   * the caller can say the more useful thing instead.
+   */
+  printCapturedAt(link: string): string {
+    const file = this.resolveImageFile(link);
+    const created = file?.stat?.ctime;
+    if (!Number.isFinite(created)) return "";
+    const wall = toZone(new Date(created as number), this.plugin.settings.timeZone);
+    const day = formatDate(wall.date, this.plugin.settings.dateFormat);
+    const clock = (wall.time || "").slice(0, 5);
+    return [`Captured ${day}`, clock].filter(Boolean).join(", ");
+  }
+
+  // ---- Export the review page as a picture (1.1.4) ----
+  /**
+   * The one export surface: the Trade Detail page the trader is reading, with
+   * the few decisions the picture actually needs.
+   *
+   * The picture is painted by `renderReviewPage` — the same code the tests and
+   * the dialog both call — so what is previewed is exactly what is saved. The
+   * dialog owns only options:
+   *
+   * - **Format** is the three things a trader does with a picture: save a PNG,
+   *   save a JPG, or copy it to the clipboard.
+   * - **Include** switches the prints, the written review and the Execution &
+   *   Risk card. Each one is on by default and each one re-flows the page when
+   *   it is off, so a missing section is never a hole.
+   * - **Money** starts hidden, always, and privacy mode owns it while it is on:
+   *   the picture has no privacy toggle in it, and a saved file cannot be
+   *   un-masked later.
+   *
+   * There is no size or scale switch. The picture is painted once, at the one
+   * quality that survives being zoomed into or printed — 3840 px across — and
+   * the dialog reports those pixels rather than asking about them.
+   *
+   * The page follows the app's own theme; there is no separate theme switch,
+   * because the export is meant to be the page as it was reviewed.
+   */
   showExportPanel(): void {
     const t = this.trade;
     if (!t) return;
 
-    // Options state
-    const printEntries = this.resolveScreenshotEntries(t);
-    const opts: ExportOptions = { orientation: "vertical", theme: "dark", screenshot: true, stats: true, rating: true, notes: false, repeatChange: false, exitReason: false, psychology: true, hidePnl: false, primaryPrint: 0 };
+    const appTheme = document.body.classList.contains("theme-light") ? "light" : "dark";
+    const privacy = privacyOn(this.plugin.settings);
+    const entries = this.resolveScreenshotEntries(t);
+    // The print the trader was reading is the lead until they name another one.
+    const reading = entries.length ? Math.max(0, Math.min(this._activePrint, entries.length - 1)) : 0;
+    const choice = exportChoiceFor(t.id, entries[reading]?.entry.file ?? null);
+    const opts: ExportReviewOptions = {
+      theme: appTheme,
+      // Off, not "whatever privacy mode says": the picture is explicit about
+      // money, and an export is the one surface that cannot be un-shared.
+      includeMoney: false,
+      includePrints: choice.includePrints,
+      includeReview: choice.includeReview,
+      includeExecution: choice.includeExecution,
+      includeExecutions: choice.includeExecutions,
+      // The lead and the kept prints are decided with the list below; these are
+      // the values the dialog opens with.
+      primaryPrint: reading,
+      printIndices: entries.map((_, index) => index),
+      dateFormat: this.plugin.settings.dateFormat,
+    };
 
-    // Overlay
     const overlay = document.body.createDiv({ cls: "tj-overlay" });
-    overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.remove(); });
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+    };
+    const close = (): void => {
+      window.clearTimeout(previewTimer);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+      overlay.remove();
+      previousFocus?.focus();
+    };
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) close(); });
+    document.addEventListener("keydown", onKey);
 
-    const panel = overlay.createDiv({ cls: "tj-export-panel" });
-    panel.addEventListener("click", (e) => e.stopPropagation());
+    const panel = overlay.createDiv({
+      cls: "tj-export-panel tj-export-wide-panel",
+      attr: { role: "dialog", "aria-modal": "true", "aria-label": "Export review page", tabindex: "-1" },
+    });
+    panel.addEventListener("click", (event) => event.stopPropagation());
 
     const header = panel.createDiv({ cls: "tj-export-header" });
-    header.createDiv({ cls: "tj-export-title", text: "Export Trade Card" });
-    const appearance = header.createDiv({ cls: "tj-export-config" });
-    const orientationRow = appearance.createDiv({ cls: "tj-export-preset-row", attr: { role: "group", "aria-label": "Orientation" } });
-    orientationRow.createSpan({ cls: "tj-export-control-label", text: "Orientation" });
-    const verticalPreset = orientationRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "Vertical", attr: { type: "button", "aria-pressed": "true" } });
-    const horizontalPreset = orientationRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "Horizontal", attr: { type: "button", "aria-pressed": "false" } });
-    const themeRow = appearance.createDiv({ cls: "tj-export-preset-row", attr: { role: "group", "aria-label": "Theme" } });
-    themeRow.createSpan({ cls: "tj-export-control-label", text: "Theme" });
-    const darkTheme = themeRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "Dark", attr: { type: "button", "aria-pressed": "true" } });
-    const lightTheme = themeRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "Light", attr: { type: "button", "aria-pressed": "false" } });
-    const setTheme = (theme: ExportTheme): void => {
-      opts.theme = theme;
-      darkTheme.toggleClass("is-active", theme === "dark"); lightTheme.toggleClass("is-active", theme === "light");
-      darkTheme.setAttribute("aria-pressed", String(theme === "dark")); lightTheme.setAttribute("aria-pressed", String(theme === "light"));
-      schedulePreview();
-    };
-    darkTheme.addEventListener("click", () => setTheme("dark"));
-    lightTheme.addEventListener("click", () => setTheme("light"));
+    header.createDiv({ cls: "tj-export-title", text: "Export review page" });
+    const headerClose = header.createEl("button", { cls: "tj-iconbtn", attr: { type: "button", "aria-label": "Close export" } });
+    setIcon(headerClose, "x");
+    headerClose.addEventListener("click", () => close());
 
     const body = panel.createDiv({ cls: "tj-export-body" });
     const leftCol = body.createDiv({ cls: "tj-export-left" });
     const rightCol = body.createDiv({ cls: "tj-export-right" });
 
-    const printSection = leftCol.createDiv({ cls: "tj-export-print-section", attr: { role: "radiogroup", "aria-label": "Main screenshot" } });
-    printSection.createDiv({ cls: "tj-export-section-title", text: "Main screenshot" });
-    printSection.createDiv({ cls: "tj-export-print-help", text: printEntries.length ? "Choose one print." : "No screenshots." });
-    const printRows: Array<{ index: number; row: HTMLButtonElement }> = [];
-    printEntries.forEach((_, index) => {
-      const row = printSection.createEl("button", { cls: "tj-export-print-row", attr: { type: "button", role: "radio", "aria-checked": index === 0 ? "true" : "false" } });
-      row.createSpan({ cls: "tj-export-radio", attr: { "aria-hidden": "true" } });
-      row.createSpan({ cls: "tj-export-print-name", text: `Print ${index + 1}` });
-      printRows.push({ index, row });
-      const choose = (): void => {
-        opts.primaryPrint = index;
-        refreshPrintRows();
+    // ── Include: the sections the picture can leave out ----
+    const includeSection = leftCol.createDiv({ cls: "tj-export-section" });
+    includeSection.createDiv({ cls: "tj-export-section-title", text: "Include" });
+
+    type IncludeKey = "includePrints" | "includeReview" | "includeExecution" | "includeExecutions";
+    /*
+     * One tick for the whole dialog: a real checkbox, painted by the host.
+     *
+     * The app has exactly one selection mark — the native checkbox the Trade
+     * Log's filter rows (`.tj-tl-bulk-tag-option input`) and the review's
+     * "Relevant context unavailable" line (`.tj-td-context-label input`) both
+     * use, tinted with `accent-color: var(--interactive-accent)`. The dialog
+     * used to draw its own filled square here and its own checkmark in the
+     * prints list, so one screen showed two kinds of tick. It does not any
+     * more: every row is this same input.
+     */
+    const optionRow = (host: HTMLElement, key: IncludeKey, label: string, desc: string): void => {
+      const row = host.createDiv({ cls: "tj-export-option" });
+      const input = row.createEl("input", {
+        cls: "tj-export-check",
+        attr: { type: "checkbox", "aria-label": label },
+      });
+      input.checked = choice[key];
+      const text = row.createDiv({ cls: "tj-export-option-text" });
+      text.createDiv({ cls: "tj-export-option-label", text: label });
+      text.createDiv({ cls: "tj-export-option-desc", text: desc });
+      const commit = (): void => {
+        choice[key] = input.checked;
+        syncOptions();
+        paintPrintRows();
         schedulePreview();
       };
-      row.addEventListener("click", choose);
-      row.addEventListener("keydown", (event) => {
-        if (!["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key)) return;
-        event.preventDefault();
-        const next = (index + (event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1) + printRows.length) % printRows.length;
-        printRows[next].row.click();
-        printRows[next].row.focus();
+      // The input owns the tick and the keyboard; the row is only a bigger
+      // target, so a click on the label text forwards to the one control.
+      input.addEventListener("change", commit);
+      row.addEventListener("click", (event) => {
+        if (event.target === input) return;
+        input.click();
       });
+    };
+    optionRow(includeSection, "includePrints", "Prints", "The prints you pick below — each sized to the room it has, so two are both readable.");
+    optionRow(includeSection, "includeReview", "Written review", "Self-rating, psychology, mistakes and your two prompts.");
+    optionRow(includeSection, "includeExecution", "Execution & Risk", "Entry and exit, contracts, P&L, R, stop, risk, fees, session, strategy.");
+    optionRow(includeSection, "includeExecutions", "Executions", "Each fill's time, side, size, price, points and P&L, in its own card at the foot of the page.");
+
+    // ── Prints on the page: every print, its capture time, one lead ----
+    //
+    // The list is the trade's own prints in the note's order. Each row decides
+    // whether that print is in the picture; the "Main" control decides which of
+    // the included ones leads the right column. Every included print is sized to
+    // the room the column has — the main one first, the rest after it — and the
+    // page grows rather than shrinking a print past what can be read. With
+    // nothing included the right column collapses and the page re-flows exactly
+    // as the Prints switch being off.
+    const printSection = leftCol.createDiv({
+      cls: "tj-export-print-section",
+      attr: { role: "group", "aria-label": "Prints on the page" },
     });
-    const refreshPrintRows = (): void => {
-      for (const item of printRows) {
-        const selected = opts.primaryPrint === item.index;
-        item.row.toggleClass("on", selected);
-        item.row.setAttribute("aria-checked", String(selected));
-        item.row.tabIndex = selected ? 0 : -1;
-      }
-    };
-    refreshPrintRows();
+    printSection.createDiv({ cls: "tj-export-section-title", text: "Prints on the page" });
+    const printHelp = printSection.createDiv({ cls: "tj-export-print-help" });
 
-    // ── Left: Toggle-all + sections ──
-    const toggleAll = leftCol.createDiv({ cls: "tj-export-toggle-all" });
-    toggleAll.createSpan({ text: "Include", cls: "tj-export-toggle-label" });
-    const toggleAllBtn = toggleAll.createEl("button", { cls: "tj-export-toggle-btn", text: "Select all", attr: { type: "button", "aria-label": "Select all sections" } });
-
-    // Option definitions
-    type OptKey = Exclude<keyof typeof opts, "orientation" | "theme" | "imageFit" | "primaryPrint">;
-    const optionKeys: OptKey[] = ["screenshot", "stats", "rating", "notes", "repeatChange", "exitReason", "psychology", "hidePnl"];
-    const sections: Array<{ title: string; items: Array<{ key: OptKey; label: string; desc: string }> }> = [
-      { title: "", items: [
-        { key: "screenshot", label: "Screenshot", desc: "" },
-        { key: "stats", label: "Stats", desc: "P&L, fees, points, R and hold time" },
-        { key: "rating", label: "Self-rating", desc: "" },
-        { key: "psychology", label: "Tags", desc: "Psychology and mistakes" },
-      ] },
-      { title: "Review", items: [
-        { key: "notes", label: "What happened?", desc: "" },
-        { key: "repeatChange", label: "Repeat or change", desc: "" },
-        { key: "exitReason", label: "Why did I close?", desc: "" },
-      ] },
-      { title: "Privacy", items: [
-        { key: "hidePnl", label: "Hide money", desc: "Does not change screenshots." },
-      ] },
-    ];
-
-    const optionEls: Array<{ key: OptKey; row: HTMLElement }> = [];
-    const contentKeys = optionKeys.filter((key) => key !== "hidePnl");
-
-    const refreshToggleAll = () => {
-      const allOn = contentKeys.every((key) => opts[key]);
-      toggleAllBtn.textContent = allOn ? "Clear" : "Select all";
-      toggleAllBtn.setAttribute("aria-label", allOn ? "Clear included sections" : "Select all sections");
-    };
-
-    // Redraw preview on every toggle
-    let previewDebounce: number | null = null;
-    const schedulePreview = () => {
-      if (previewDebounce) window.clearTimeout(previewDebounce);
-      [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = true; });
-      previewCanvas.getContext("2d")?.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-      previewStatus.setText("Updating preview…");
-      previewDebounce = window.setTimeout(() => void drawPreview(), 100);
-    };
-
-    const setOrientation = (orientation: ExportOrientation): void => {
-      opts.orientation = orientation;
-      verticalPreset.toggleClass("is-active", orientation === "vertical");
-      horizontalPreset.toggleClass("is-active", orientation === "horizontal");
-      verticalPreset.setAttribute("aria-pressed", String(orientation === "vertical"));
-      horizontalPreset.setAttribute("aria-pressed", String(orientation === "horizontal"));
-      schedulePreview();
-    };
-    verticalPreset.addEventListener("click", () => setOrientation("vertical"));
-    horizontalPreset.addEventListener("click", () => setOrientation("horizontal"));
-
-    for (const sec of sections) {
-      const secEl = leftCol.createDiv({ cls: "tj-export-section" });
-      if (sec.title) secEl.createDiv({ cls: "tj-export-section-title", text: sec.title });
-      for (const item of sec.items) {
-        const row = secEl.createDiv({ cls: "tj-export-option" + (opts[item.key] ? " on" : ""), attr: { role: "checkbox", "aria-checked": String(opts[item.key]), tabindex: "0", "aria-label": item.label } });
-        optionEls.push({ key: item.key, row });
-        row.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); row.click(); }
-        });
-        const cb = row.createDiv({ cls: "tj-export-checkbox" });
-        setIcon(cb, "check");
-        const txt = row.createDiv({ cls: "tj-export-option-text" });
-        txt.createDiv({ cls: "tj-export-option-label", text: item.label });
-        if (item.desc) txt.createDiv({ cls: "tj-export-option-desc", text: item.desc });
-        row.addEventListener("click", () => {
-          opts[item.key] = !opts[item.key];
-          row.classList.toggle("on", opts[item.key]);
-          row.setAttribute("aria-checked", String(opts[item.key]));
-          refreshToggleAll();
-          schedulePreview();
-        });
-      }
+    interface PrintControl {
+      index: number;
+      file: string;
+      row: HTMLElement;
+      pick: HTMLInputElement;
+      main: HTMLButtonElement;
     }
+    const printControls: PrintControl[] = [];
+    const included = (file: string): boolean => !choice.hidden.includes(file);
 
-    toggleAllBtn.addEventListener("click", () => {
-      const allOn = contentKeys.every((key) => opts[key]);
-      const newState = !allOn;
-      contentKeys.forEach((k) => { opts[k] = newState; });
-      optionEls.forEach(({ key, row }) => { row.classList.toggle("on", opts[key]); row.setAttribute("aria-checked", String(opts[key])); });
-      refreshToggleAll();
+    /** The options the painter is given, from the list above. */
+    const syncOptions = (): void => {
+      const kept = printControls.filter((control) => included(control.file));
+      opts.includePrints = choice.includePrints;
+      opts.includeReview = choice.includeReview;
+      opts.includeExecution = choice.includeExecution;
+      opts.includeExecutions = choice.includeExecutions;
+      opts.printIndices = kept.map((control) => control.index);
+      const lead = kept.find((control) => control.file === choice.lead) ?? kept[0];
+      opts.primaryPrint = lead ? lead.index : 0;
+    };
+
+    const paintPrintRows = (): void => {
+      const kept = printControls.filter((control) => included(control.file));
+      const lead = kept.find((control) => control.file === choice.lead) ?? kept[0];
+      for (const control of printControls) {
+        const on = included(control.file);
+        const isLead = !!lead && lead.file === control.file;
+        control.pick.checked = on;
+        // A print that is off the page cannot lead it, and with the
+        // Prints switch off the whole list is inert — but the choices stay, so
+        // turning prints back on restores exactly what the trader picked.
+        control.pick.disabled = !choice.includePrints;
+        control.pick.setAttribute("aria-disabled", String(!choice.includePrints));
+        control.main.disabled = !choice.includePrints || !on;
+        control.main.setAttribute("aria-disabled", String(!choice.includePrints || !on));
+        control.main.toggleClass("is-lead", isLead);
+        control.main.setAttribute("aria-pressed", String(isLead));
+        control.main.querySelector(".tj-export-main-glyph")?.setText(isLead ? "★" : "☆");
+        control.row.toggleClass("is-off", !on);
+      }
+      printHelp.setText(
+        !printControls.length
+          ? "This trade has no prints yet."
+          : !choice.includePrints
+            ? "Prints are left out of this picture. Turn Prints back on to choose them."
+            : !kept.length
+              ? "No print is chosen, so the prints column closes and the review stands on its own."
+              : kept.length === 1
+                ? "One print on the page. Tick another to add it."
+                : "Choose which prints go on the page; the starred Main print is the one sized largest.",
+      );
+    };
+
+    entries.forEach((entry, index) => {
+      const file = entry.entry.file;
+      const row = printSection.createDiv({ cls: "tj-export-print-row" });
+      const pick = row.createEl("input", {
+        cls: "tj-export-check",
+        attr: { type: "checkbox", "aria-label": `Print ${index + 1}` },
+      });
+      pick.checked = included(file);
+      const source = this.resolveImage(file);
+      if (source) {
+        row.createEl("img", { cls: "tj-export-print-thumb", attr: { src: source, alt: "", loading: "lazy" } });
+      } else {
+        const missing = row.createSpan({ cls: "tj-export-print-thumb is-empty", attr: { "aria-hidden": "true" } });
+        missing.setText("?");
+      }
+      const text = row.createDiv({ cls: "tj-export-option-text tj-export-print-text" });
+      text.createSpan({ cls: "tj-export-option-label", text: `Print ${index + 1}` });
+      const captured = this.printCapturedAt(file);
+      text.createSpan({
+        cls: "tj-export-option-desc",
+        // A print with no resolvable file has no capture time to show, and the
+        // one thing worth saying instead is why it cannot be drawn.
+        text: captured || (source ? "No capture time recorded." : "The file is missing or unreadable."),
+      });
+
+      /*
+       * "Main" is a mark, not a second action.
+       *
+       * The review's self-rating already says "chosen" with one loose star —
+       * no frame, no fill (`.tj-td-star`). This is that same star: hollow while
+       * a print only sits on the page, filled for the one that leads, which is
+       * also the print sized largest. The tip says the rule in words, so the
+       * star never has to be guessed at.
+       */
+      const main = row.createEl("button", {
+        cls: "tj-export-main",
+        attr: { type: "button", "aria-label": `Main print ${index + 1}`, "aria-pressed": "false" },
+      });
+      main.createSpan({ cls: "tj-export-main-glyph", attr: { "aria-hidden": "true" }, text: "☆" });
+      main.createSpan({ cls: "tj-export-main-word", text: "Main" });
+      attachTip(main, {
+        title: "Main print",
+        sub: "The print the picture sizes largest. One of the chosen prints leads.",
+      });
+
+      pick.addEventListener("click", () => {
+        const next = !included(file);
+        choice.hidden = choice.hidden.filter((name) => name !== file);
+        if (!next) choice.hidden.push(file);
+        paintPrintRows();
+        syncOptions();
+        schedulePreview();
+      });
+      main.addEventListener("click", () => {
+        if (!included(file)) return;
+        choice.lead = file;
+        paintPrintRows();
+        syncOptions();
+        schedulePreview();
+      });
+
+      printControls.push({ index, file, row, pick, main });
+    });
+    syncOptions();
+    paintPrintRows();
+
+    // ── Money: off by default, and privacy mode owns it ----
+    const moneySection = leftCol.createDiv({ cls: "tj-export-section" });
+    moneySection.createDiv({ cls: "tj-export-section-title", text: "Money" });
+    const moneyRow = moneySection.createDiv({
+      cls: "tj-export-option" + (privacy ? " is-locked" : ""),
+    });
+    // Same native tick as every other row in the dialog; privacy mode takes the
+    // control itself (a disabled input), not just its look.
+    const moneyInput = moneyRow.createEl("input", {
+      cls: "tj-export-check",
+      attr: { type: "checkbox", "aria-label": "Include money in the picture" },
+    });
+    moneyInput.checked = opts.includeMoney;
+    moneyInput.disabled = privacy;
+    const moneyText = moneyRow.createDiv({ cls: "tj-export-option-text" });
+    moneyText.createDiv({ cls: "tj-export-option-label", text: "Include money" });
+    const moneyHelp = moneyText.createDiv({ cls: "tj-export-option-desc" });
+    const paintMoney = (): void => {
+      moneyInput.checked = opts.includeMoney;
+      moneyHelp.setText(
+        privacy
+          ? "Privacy mode is on, so dollars stay hidden. A saved picture cannot be un-masked later."
+          : opts.includeMoney
+            ? "Dollars are readable in the picture. A saved picture cannot be un-masked later."
+            : "Dollars stay hidden. A saved picture cannot be un-masked later.",
+      );
+    };
+    paintMoney();
+    const toggleMoney = (): void => {
+      if (privacy) return;
+      opts.includeMoney = !opts.includeMoney;
+      paintMoney();
       schedulePreview();
+    };
+    moneyInput.addEventListener("change", toggleMoney);
+    moneyRow.addEventListener("click", (event) => {
+      if (event.target === moneyInput || privacy) return;
+      moneyInput.click();
     });
 
-    const framing = leftCol.createDiv({ cls: "tj-export-section" });
-    framing.createDiv({ cls: "tj-export-section-title", text: "Image fit" });
-    const framingRow = framing.createDiv({ cls: "tj-export-preset-row" });
-    const fitPrints = framingRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset is-active", text: "Fit", attr: { type: "button", "aria-pressed": "true" } });
-    const fillPrints = framingRow.createEl("button", { cls: "tj-wz-seg-opt tj-export-preset", text: "Fill", attr: { type: "button", "aria-pressed": "false" } });
-    const framingHelp = framing.createDiv({ cls: "tj-export-print-help", text: "Keep the whole image." });
-    const setFraming = (fit: "contain" | "cover"): void => {
-      opts.imageFit = fit;
-      fitPrints.toggleClass("is-active", fit === "contain");
-      fillPrints.toggleClass("is-active", fit === "cover");
-      fitPrints.setAttribute("aria-pressed", String(fit === "contain")); fillPrints.setAttribute("aria-pressed", String(fit === "cover"));
-      framingHelp.setText(fit === "cover" ? "Crop edges to fill." : "Keep the whole image.");
-      schedulePreview();
+    // ── Quality: one number, said once ----
+    //
+    // There used to be a 1x / 2x switch here. A trader does not choose the
+    // pixels of a picture they save once and read at whatever size their screen
+    // gives it, so the page is always painted at the quality that survives a
+    // zoom or a print, and the dialog simply says how big that is.
+    leftCol.createDiv({ cls: "tj-export-hint", text: "Saved at 3840 px across — the review page at print quality. The height follows the page: a long review makes a longer picture, never a cropped one." });
+
+    // ── Format: the three things a picture is for ----
+    const formatSection = leftCol.createDiv({ cls: "tj-export-section" });
+    formatSection.createDiv({ cls: "tj-export-section-title", text: "Format" });
+    const status = leftCol.createDiv({ cls: "tj-export-status", attr: { role: "status", "aria-live": "polite" } });
+    const btnRow = formatSection.createDiv({ cls: "tj-export-btn-row" });
+    const makeBtn = (icon: string, label: string, cls: string, aria: string): HTMLButtonElement => {
+      const button = btnRow.createEl("button", { cls, attr: { type: "button", "aria-label": aria } });
+      setIcon(button, icon);
+      button.createSpan({ text: label });
+      return button;
     };
-    fitPrints.addEventListener("click", () => setFraming("contain"));
-    fillPrints.addEventListener("click", () => setFraming("cover"));
+    const pngBtn = makeBtn("image", "PNG", "tj-export-btn", "Download PNG");
+    const jpgBtn = makeBtn("image", "JPG", "tj-export-btn", "Download JPG");
+    const clipBtn = makeBtn("clipboard", "Copy", "tj-export-btn tj-export-btn--accent", "Copy image");
+    [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = true; });
 
-    // Export buttons (left column, bottom)
-    const btnRow = leftCol.createDiv({ cls: "tj-export-btn-row" });
+    // ── Preview: the same renderer, drawn whole, scrolled if tall ----
+    const previewLabel = rightCol.createDiv({ cls: "tj-export-preview-label" });
+    previewLabel.setText("Preview");
+    const previewWrap = rightCol.createDiv({ cls: "tj-export-preview-wrap tj-export-wide-preview" });
+    const previewCanvas = previewWrap.createEl("canvas");
 
-    const makeBtn = (icon: string, label: string, cls: string): HTMLButtonElement => {
-      const btn = btnRow.createEl("button", { cls, attr: { type: "button", "aria-label": label === "Copy" ? "Copy image" : `Download ${label}` } });
-      setIcon(btn, icon);
-      btn.createSpan({ text: label });
-      return btn;
+    const skip = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 0));
+    let job: { key: string; promise: Promise<Awaited<ReturnType<typeof renderReviewPage>>> } | null = null;
+    const selectionKey = (): string => JSON.stringify(opts);
+    const result = (): Promise<Awaited<ReturnType<typeof renderReviewPage>>> => {
+      if (this.trade !== t) return Promise.reject(new Error("The active trade changed. Close and reopen Export review page."));
+      const key = selectionKey();
+      if (!job || job.key !== key) {
+        // The mask is decided here too, not only in the dialog: a setting that
+        // changes between two clicks must never put dollars in a picture.
+        const locked: ExportReviewOptions = { ...opts, includeMoney: opts.includeMoney && !privacyOn(this.plugin.settings) };
+        job = {
+          key,
+          promise: renderReviewPage(t, locked, this.plugin.settings.timeZone, (index) => {
+            const entry = entries[index];
+            return entry ? this.resolveImage(entry.entry.file) : null;
+          }),
+        };
+      }
+      return job.promise;
     };
 
-    const doExport = async (fmt: "png" | "jpg" | "clip") => {
-      let result: TradeCardResult | null;
-      try { result = await getOutput(); }
-      catch (error) { new Notice(error instanceof Error ? error.message : "Export failed"); return; }
-      if (!result) { new Notice("Export failed"); return; }
-      const canvas = result.canvas;
-      const canvases = [canvas];
-      if (fmt === "clip") {
+    let previewTimer = 0;
+    const schedulePreview = (): void => {
+      window.clearTimeout(previewTimer);
+      previewTimer = window.setTimeout(() => { void paintPreview(); }, 120);
+    };
+    // The preview is sized to the box it is shown in, so a changed box wants a
+    // fresh paint rather than a stretched copy of the old one.
+    const onResize = (): void => { schedulePreview(); };
+    window.addEventListener("resize", onResize);
+
+    /**
+     * The preview at the size it is shown.
+     *
+     * The saved picture is 8/3 the live page and the panel is far narrower than
+     * that, so the preview used to be a 3840 px canvas squeezed by CSS — a
+     * downscale the browser performs with whatever filter it has to hand, which
+     * is what made a sharp file look soft before it was even saved. Here the
+     * canvas keeps a backing store for the box it actually occupies (times the
+     * display's own pixel ratio) and the page is copied into it once with
+     * smoothing at `high`: one clean downsample, and no painted pixel is then
+     * scaled again by the layout.
+     */
+    const paintPreviewBitmap = (page: Awaited<ReturnType<typeof renderReviewPage>>): void => {
+      const style = window.getComputedStyle(previewWrap);
+      const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const cssWidth = Math.max(1, Math.floor(previewWrap.clientWidth - padding));
+      const cssHeight = Math.max(1, Math.round(cssWidth * page.canvas.height / page.canvas.width));
+      const ratio = window.devicePixelRatio || 1;
+      previewCanvas.setCssStyles({ width: `${cssWidth}px`, height: `${cssHeight}px` });
+      previewCanvas.width = Math.round(cssWidth * ratio);
+      previewCanvas.height = Math.round(cssHeight * ratio);
+      const ctx = previewCanvas.getContext("2d");
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+      ctx.drawImage(page.canvas, 0, 0, previewCanvas.width, previewCanvas.height);
+    };
+    const setReady = (ready: boolean): void => { [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = !ready; }); };
+    const paintPreview = async (): Promise<void> => {
+      const key = selectionKey();
+      status.setText("Rendering…");
+      setReady(false);
+      try {
+        const page = await result();
+        if (!overlay.isConnected || key !== selectionKey()) return;
+        paintPreviewBitmap(page);
+        previewWrap.dataset.theme = opts.theme;
+        previewCanvas.setAttribute("aria-label", `Preview of the exported page: ${page.sections.join(", ")}.`);
+        // The status is the size report: the file's own pixels, since there is
+        // no scale left to choose between.
+        status.setText(page.warnings.join(" ") || `${page.canvas.width} × ${page.canvas.height} pixels.`);
+        setReady(true);
+      } catch (error) {
+        previewCanvas.width = 1;
+        previewCanvas.height = 1;
+        status.setText(error instanceof Error ? error.message : "The page could not be rendered.");
+        setReady(false);
+      }
+      await skip();
+    };
+
+    const fileBase = (): string => {
+      const setup = t.setup ? "-" + t.setup.replace(/[\\/:*?"<>|]+/g, "-") : "";
+      return `${(t.symbol || "unknown").toUpperCase()}-${(t.direction || "unknown").toUpperCase()}-${t.date || "unknown"}${setup}`;
+    };
+    const doExport = async (format: "png" | "jpg" | "clip"): Promise<void> => {
+      let page;
+      try { page = await result(); } catch (error) { new Notice(error instanceof Error ? error.message : "Export failed"); return; }
+      // PNG is lossless and stays lossless. A JPG is the format for a chat app
+      // or a print shop, so it is encoded at 0.95 — high enough that the page's
+      // hairlines and 10 px labels survive the DCT instead of ringing around
+      // every edge; below that the picture is smaller and worse, which is not a
+      // trade this dialog offers.
+      const mime = format === "jpg" ? "image/jpeg" : "image/png";
+      const blob = await new Promise<Blob | null>((resolve) => page.canvas.toBlob(resolve, mime, 0.95));
+      if (!blob) { new Notice("Export failed"); return; }
+      if (format === "clip") {
+        // The clipboard takes the same PNG the download would: the bitmap on the
+        // canvas, at the same 3840 px, not a re-encode of a re-encode.
         try {
-          const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
-          if (!blob) { new Notice("Export failed"); return; }
           await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
           new Notice("Copied to clipboard!");
         } catch { new Notice("Clipboard not available — try download"); }
-      } else {
-        const mime = fmt === "jpg" ? "image/jpeg" : "image/png";
-        const ext = fmt === "jpg" ? "jpg" : "png";
-        for (const [index, page] of canvases.entries()) {
-          const blob = await new Promise<Blob | null>((r) => page.toBlob(r, mime, 0.92));
-          if (!blob) { new Notice("Export failed"); return; }
-          const url = URL.createObjectURL(blob);
-          const a = createEl("a");
-          const suffix = canvases.length > 1 ? `-page-${index + 1}` : "";
-          a.download = `${(t.symbol || "unknown").toUpperCase()}-${(t.direction || "unknown").toUpperCase()}-${t.date || "unknown"}${t.setup ? "-" + t.setup.replace(/[\\/:*?"<>|]+/g, "-") : ""}${suffix}.${ext}`;
-          a.href = url; a.click(); URL.revokeObjectURL(url);
-        }
-        new Notice(canvases.length > 1 ? `Saved ${canvases.length} ${ext.toUpperCase()} pages!` : `Saved as ${ext.toUpperCase()}!`);
+        return;
       }
-      overlay.remove();
+      const url = URL.createObjectURL(blob);
+      const anchor = createEl("a");
+      anchor.download = `${fileBase()}.${format}`;
+      anchor.href = url;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      new Notice(format === "jpg" ? "Saved as JPG!" : "Saved as PNG!");
+      close();
     };
-
-    const pngBtn = makeBtn("image", "PNG", "tj-export-btn");
-    const jpgBtn = makeBtn("image", "JPG", "tj-export-btn");
-    const clipBtn = makeBtn("clipboard", "Copy", "tj-export-btn tj-export-btn--accent");
     pngBtn.addEventListener("click", () => void doExport("png"));
     jpgBtn.addEventListener("click", () => void doExport("jpg"));
     clipBtn.addEventListener("click", () => void doExport("clip"));
 
-    leftCol.createDiv({ cls: "tj-export-hint", text: "Height adjusts to include all text." });
-
-    // ── Right: Live preview ──
-    const previewLabel = rightCol.createDiv({ cls: "tj-export-preview-label" });
-    previewLabel.setText("Preview");
-    const previewWrap = rightCol.createDiv({ cls: "tj-export-preview-wrap" });
-    const previewCanvas = previewWrap.createEl("canvas", { attr: { width: 1080 } });
-    previewCanvas.setCssStyles({ width: "100%" });
-    previewCanvas.setCssStyles({ height: "auto" });
-    previewCanvas.setCssStyles({ borderRadius: "6px" });
-
-    const previewStatus = leftCol.createDiv({ cls: "tj-export-status", attr: { role: "status", "aria-live": "polite" } });
-    let job: { key: string; promise: Promise<TradeCardResult | null> } | null = null;
-    const selectionKey = (): string => JSON.stringify(opts);
-    const getOutput = (): Promise<TradeCardResult | null> => {
-      if (this.trade !== t) return Promise.reject(new Error("The active trade changed. Close and reopen Export Trade Card."));
-      const key = selectionKey();
-      if (!job || job.key !== key) job = { key, promise: this.buildExportCanvas({ ...opts }) };
-      return job.promise;
-    };
-    const drawPreview = async () => {
-      const key = selectionKey();
-      previewWrap.dataset.theme = opts.theme;
-      try {
-        const result = await getOutput();
-        if (!overlay.isConnected || key !== selectionKey() || !result) return;
-        const canvas = result.canvas;
-        previewCanvas.width = canvas.width;
-        previewCanvas.height = canvas.height;
-        const expanded = canvas.height > (opts.orientation === "vertical" ? 1350 : 1080);
-        previewWrap.dataset.expanded = String(expanded);
-        previewCanvas.setCssStyles({ width: expanded || canvas.width > canvas.height ? "100%" : "auto", height: expanded || canvas.width > canvas.height ? "auto" : "100%", maxWidth: "100%", maxHeight: expanded ? "none" : "100%" });
-        previewCanvas.getContext("2d")?.drawImage(canvas, 0, 0);
-        previewStatus.setText(result.warnings.join(" "));
-        [pngBtn, jpgBtn, clipBtn].forEach((button) => { button.disabled = false; });
-      } catch (error) {
-        if (key !== selectionKey() || !overlay.isConnected) return;
-        previewCanvas.getContext("2d")?.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-        previewStatus.setText(error instanceof Error ? error.message : "Export could not be rendered.");
-      }
-    };
     schedulePreview();
-  }
-
-  private async buildExportCanvas(opts: ExportOptions): Promise<TradeCardResult | null> {
-    const t = this.trade;
-    if (!t) return null;
-    const entries = this.resolveScreenshotEntries(t);
-    return renderTradeCard(t, opts, this.plugin.settings.timeZone, (index) => {
-      const entry = entries[index];
-      return entry ? this.resolveImage(entry.entry.file) : null;
-    });
+    panel.focus();
   }
 
   async openScreenshot(link: string): Promise<void> {

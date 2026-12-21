@@ -9,6 +9,7 @@
  */
 
 import { FeeAdjustment, Trade } from "../types";
+import { hasRecordedCommission } from "./costs";
 
 /** Rounded to the cent — money is never shown with fractions of a cent. */
 export function round2(n: number): number {
@@ -60,6 +61,36 @@ export function splitFeeTotal(total: number, commission: number): { commission: 
   const c = round2(Math.max(0, Number.isFinite(commission) ? commission : 0));
   if (v >= c) return { commission: c, fees: round2(v - c) };
   return { commission: v, fees: 0 };
+}
+
+/** What the Fees row persists for one typed total, and the values it now holds. */
+export interface FeeEdit {
+  /** Frontmatter fields to write. `commission` is omitted when the note never stated one. */
+  fields: Record<string, string>;
+  fees: number;
+  /** null when the note never stated a commission and none was written. */
+  commission: number | null;
+}
+
+/**
+ * What the Fees row should persist for a typed total.
+ *
+ * Fees and commission are one bill, so the row takes one number. When the note
+ * already states a commission, that figure is kept and the remainder becomes
+ * fees — the split survives, as it always did. When the note states no
+ * commission, the total is written into `fees` alone: writing `commission: 0`
+ * would invent a zero the trader never typed. Reading stays commission + fees,
+ * so old notes, imported fills and Replay keep working unchanged.
+ */
+export function feeEditForTotal(t: Trade, total: number): FeeEdit {
+  const recorded = hasRecordedCommission(t);
+  const split = splitFeeTotal(total, recorded ? t.commission || 0 : 0);
+  if (!recorded) return { fields: { fees: String(split.fees) }, fees: split.fees, commission: null };
+  return {
+    fields: { fees: String(split.fees), commission: String(split.commission) },
+    fees: split.fees,
+    commission: split.commission,
+  };
 }
 
 /**

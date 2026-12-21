@@ -1,4 +1,4 @@
-import { TFile, normalizePath, type App } from "obsidian";
+import { TFile, normalizePath, type App, type TAbstractFile } from "obsidian";
 
 export type PrintInboxSource = "paste" | "drop" | "file";
 export type PrintInboxStatus = "unassigned";
@@ -187,7 +187,9 @@ export async function savePrintInboxEntry(
   } catch (error) {
     const createdImage = app.vault.getAbstractFileByPath(imagePath);
     if (createdImage) {
-      try { await app.vault.delete(createdImage); }
+      // Not Vault.delete: an image we clean up after a failed write should still
+      // follow the user's deletion setting, the same as every other print.
+      try { await app.fileManager.trashFile(createdImage); }
       catch (rollbackError) { console.error("[tradebook] failed to roll back orphaned Print Queue image", rollbackError); }
     }
     throw error;
@@ -232,6 +234,31 @@ export async function deletePrintInboxEntry(app: App, root: string, entry: Print
   if (image && !(image instanceof TFile)) throw new Error("Print image path is not a file.");
   if (sidecar && !(sidecar instanceof TFile)) throw new Error("Print metadata path is not a file.");
   const sidecarText = sidecar instanceof TFile ? await app.vault.cachedRead(sidecar) : "";
+
+  // Clearing the queue takes a print out of the queue; it never destroys it.
+  // A screenshot is the trader's evidence, and the ownership check that decides
+  // whether it may leave can be wrong — a journal folder that has not loaded, a
+  // note the index is still catching up on. So the file is moved into the
+  // journal's own set-aside folder, where it can be put back, instead of being
+  // handed to the trash. On 18 December 2025 a clear took 120 files, 54 of them
+  // still named by trades; those were only recovered because the vault happened
+  // to be under version control.
+  const aside = printQueueSetAsideFolder(root);
+  try {
+    if (typeof app.vault.rename === "function") {
+      if (!app.vault.getAbstractFileByPath(aside)) await app.vault.createFolder(aside);
+      if (sidecar instanceof TFile) await app.vault.rename(sidecar, `${aside}/${sidecar.name}`);
+      if (image instanceof TFile) await app.vault.rename(image, `${aside}/${image.name}`);
+      return;
+    }
+  } catch (error) {
+    if (sidecarText) {
+      try { await app.vault.create(entry.metadataPath, sidecarText); }
+      catch (rollbackError) { console.error("[tradebook] failed to restore Print Queue metadata", rollbackError); }
+    }
+    throw error;
+  }
+
   if (sidecar instanceof TFile) await app.fileManager.trashFile(sidecar);
   try {
     if (image instanceof TFile) await app.fileManager.trashFile(image);
@@ -242,4 +269,57 @@ export async function deletePrintInboxEntry(app: App, root: string, entry: Print
     }
     throw error;
   }
+}
+
+/**
+ * How long a cleared print is held before it is forgotten for good.
+ *
+ * The set-aside folder is an undo, not an archive: two weeks is long enough to
+ * notice a screenshot went missing, and short enough that a trader who clears
+ * every day is not carrying months of dead images.
+ */
+export const PRINT_QUEUE_SET_ASIDE_DAYS = 14;
+
+/** The set-aside folder for cleared prints, one folder per day. */
+export function printQueueSetAsideFolder(root: string, now: Date = new Date()): string {
+  const base = (root || "").replace(/\/+$/, "");
+  const day = now.toISOString().slice(0, 10);
+  return base ? `${base}/_tradebook/queue-trash/${day}` : `_tradebook/queue-trash/${day}`;
+}
+
+/**
+ * Forget the set-aside prints whose day has passed.
+ *
+ * Runs before a clear and on load, so the folder holds a rolling two weeks and
+ * never becomes a second vault. A failure here must never stop the clear: the
+ * newest files are the ones with any chance of mattering.
+ */
+export async function pruneQueueSetAside(
+  app: App,
+  root: string,
+  now: Date = new Date(),
+  keepDays: number = PRINT_QUEUE_SET_ASIDE_DAYS,
+): Promise<string[]> {
+  const base = (root || "").replace(/\/+$/, "");
+  const parent = base ? `${base}/_tradebook/queue-trash` : `_tradebook/queue-trash`;
+  const folder = app.vault.getAbstractFileByPath(parent) as unknown as { children?: unknown[] } | null;
+  // Duck-typed on purpose: a folder is a path with children, and requiring the
+  // class identity here would make every caller — including test doubles —
+  // depend on an obsidian export that has nothing to do with the rule.
+  if (!folder || !Array.isArray(folder.children)) return [];
+
+  const cutoff = new Date(now.getTime() - keepDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const removed: string[] = [];
+  type Node = TAbstractFile & { children?: unknown[] };
+  for (const child of folder.children as Node[]) {
+    const name = (child as unknown as { name?: string }).name ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(name) || name >= cutoff) continue;
+    if (!Array.isArray(child.children)) continue;
+    for (const grandchild of [...child.children] as Node[]) {
+      try { await app.fileManager.trashFile(grandchild); removed.push(grandchild.path); }
+      catch (error) { console.error("[tradebook] could not forget a set-aside print", error); }
+    }
+    try { await app.fileManager.trashFile(child); } catch { /* the day folder may already be empty */ }
+  }
+  return removed;
 }

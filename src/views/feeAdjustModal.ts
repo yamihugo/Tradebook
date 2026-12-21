@@ -4,6 +4,7 @@ import { mountDateField } from "../lib/dates";
 import { freeNumeric } from "../lib/numeric";
 import { attachTip } from "../lib/tip";
 import { fmtMoney, todayKey } from "../tz";
+import { moneyText, showFigure } from "../lib/privacy";
 import { allocateProportional, tradeFeeKeys } from "../lib/fees";
 import { byEntryInstant, tradeDayInZone } from "../lib/instant";
 import { accountBoundary } from "../lib/tracking";
@@ -208,7 +209,8 @@ class FeeAdjustModal extends Modal {
     const form = contentEl.createDiv({ cls: "tj-payout-fields" });
 
     const journalVal = this.row(form, "Journal says");
-    journalVal.createEl("b", { cls: "tj-fees-ro", text: fmtMoney(this.journalBalance) });
+    const journalOut = journalVal.createEl("b", { cls: "tj-fees-ro" });
+    showFigure(journalOut, this.plugin.settings, fmtMoney(this.journalBalance), { label: "Journal balance" });
 
     const haveVal = this.row(form, "What I have");
     const haveInput = freeNumeric(
@@ -245,16 +247,21 @@ class FeeAdjustModal extends Modal {
       // What the account really holds, minus what the journal says. Negative
       // means the journal is too high — the usual case, fees it never saw.
       const diff = Math.round((parsed - this.journalBalance) * 100) / 100;
-      diffOut.setText(diff === 0 ? fmtMoney(0) : fmtMoney(diff));
       diffOut.className = "tj-fees-diff " + (diff < 0 ? "tj-neg" : diff > 0 ? "tj-pos" : "");
+      showFigure(diffOut, this.plugin.settings, diff === 0 ? fmtMoney(0) : fmtMoney(diff), {
+        label: "Difference",
+      });
       diffHint.setText(
-        diff === 0
-          ? "The journal already matches."
-          : pending.length
-          ? `Recorded as ${fmtMoney(diff)} on the date below — spread over ${pending.length} trade${
-              pending.length === 1 ? "" : "s"
-            } in proportion to size.`
-          : `Recorded as ${fmtMoney(diff)} on the date below. No trades in the window take a slice.`
+        moneyText(
+          this.plugin.settings,
+          diff === 0
+            ? "The journal already matches."
+            : pending.length
+            ? `Recorded as ${fmtMoney(diff)} on the date below — spread over ${pending.length} trade${
+                pending.length === 1 ? "" : "s"
+              } in proportion to size.`
+            : `Recorded as ${fmtMoney(diff)} on the date below. No trades in the window take a slice.`,
+        )
       );
     };
     haveInput.addEventListener("input", paint);
@@ -404,9 +411,12 @@ class FeeAdjustModal extends Modal {
         slices.length ? remainder : undefined
       );
       new Notice(
-        slices.length
-          ? `Logged ${fmtMoney(diff)} on ${this.accountName()} — spread over ${slices.length} trade${slices.length === 1 ? "" : "s"}.`
-          : `Logged ${fmtMoney(diff)} on ${this.accountName()}.`
+        moneyText(
+          this.plugin.settings,
+          slices.length
+            ? `Logged ${fmtMoney(diff)} on ${this.accountName()} — spread over ${slices.length} trade${slices.length === 1 ? "" : "s"}.`
+            : `Logged ${fmtMoney(diff)} on ${this.accountName()}.`,
+        )
       );
       this.refresh();
     })());
@@ -428,7 +438,8 @@ class FeeAdjustModal extends Modal {
       const row = list.createDiv({ cls: "tj-payout-lrow" });
       row.createSpan({ cls: "tj-payout-d", text: a.date });
       // Signed, unlike a payout: the journal can be too high or too low.
-      row.createSpan({ cls: "tj-payout-a " + (a.amount < 0 ? "tj-neg" : "tj-pos"), text: fmtMoney(a.amount) });
+      const adjCell = row.createSpan({ cls: "tj-payout-a " + (a.amount < 0 ? "tj-neg" : "tj-pos") });
+      showFigure(adjCell, this.plugin.settings, fmtMoney(a.amount), { label: "Fee correction" });
       row.createSpan({
         cls: "tj-payout-n",
         text: a.trades
@@ -448,6 +459,7 @@ class FeeAdjustModal extends Modal {
 
     const foot = contentEl.createDiv({ cls: "tj-fees-total" });
     foot.createSpan({ cls: "tj-pay-k", text: "Corrected in total" });
-    foot.createEl("b", { cls: "tj-fees-ro", text: fmtMoney(total) });
+    const footVal = foot.createEl("b", { cls: "tj-fees-ro" });
+    showFigure(footVal, this.plugin.settings, fmtMoney(total), { label: "Corrected in total" });
   }
 }

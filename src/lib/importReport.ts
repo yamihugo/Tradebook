@@ -21,6 +21,9 @@ export function confirmReplayWrites(expected: Trade[], paths: string[], actual: 
       && note.direction === trade.direction && note.quantity === trade.quantity
       && note.entryPrice === trade.entryPrice && note.exitPrice === trade.exitPrice
       && note.pnl === trade.pnl && Number.isFinite(trade.pnlPoints) && note.pnlPoints === trade.pnlPoints
+      // Stricter than `hasRecordedCosts` on purpose: this confirms that the write
+      // carried the exact cost fields the parser read — both flags present and
+      // both values equal. It verifies a write, it does not judge completeness.
       && trade.costCoverage?.commission !== false && trade.costCoverage?.fees !== false
       && note.costCoverage?.commission === true && note.costCoverage?.fees === true
       && Number.isFinite(trade.commission) && note.commission === trade.commission

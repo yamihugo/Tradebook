@@ -3,6 +3,7 @@ import type TradebookPlugin from "../main";
 import { mountDateField } from "../lib/dates";
 import { freeNumeric } from "../lib/numeric";
 import { fmtMoney, fmtMoneyCompact, todayKey } from "../tz";
+import { moneyText, showFigure } from "../lib/privacy";
 
 /**
  * The payout page, as a modal: what you have taken out of this account, and the
@@ -84,7 +85,8 @@ class PayoutsModal extends Modal {
     const top = contentEl.createDiv({ cls: "tj-pay-top" });
     const totalBox = top.createDiv({ cls: "tj-pay-total" });
     totalBox.createSpan({ cls: "tj-pay-k", text: "Total paid out" });
-    totalBox.createEl("b", { cls: "tj-pay-v", text: fmtMoney(total) });
+    const totalEl = totalBox.createEl("b", { cls: "tj-pay-v" });
+    showFigure(totalEl, this.plugin.settings, fmtMoney(total), { label: "Total paid out" });
 
     const facts = top.createDiv({ cls: "tj-pay-facts" });
     const fact = (label: string, value: string) => {
@@ -152,7 +154,7 @@ class PayoutsModal extends Modal {
       this.error = "";
       const amount = Math.round(parsed);
       await this.plugin.registerPayout(this.accountId, when || todayKey(this.plugin.settings.timeZone), amount, noteInput.value.trim() || undefined);
-      new Notice(`Logged ${fmtMoney(amount)} paid out of ${this.accountName()}.`);
+      new Notice(moneyText(this.plugin.settings, `Logged ${fmtMoney(amount)} paid out of ${this.accountName()}.`));
       this.refresh();
     })());
 
@@ -174,7 +176,8 @@ class PayoutsModal extends Modal {
       const row = list.createDiv({ cls: "tj-payout-lrow" });
       row.createSpan({ cls: "tj-payout-d", text: p.date });
       // Short, and without a plus: a payout is money taken out, not a gain.
-      row.createSpan({ cls: "tj-payout-a", text: fmtMoneyCompact(p.amount) });
+      const amountCell = row.createSpan({ cls: "tj-payout-a" });
+      showFigure(amountCell, this.plugin.settings, fmtMoneyCompact(p.amount), { label: "Payout amount" });
       row.createSpan({ cls: "tj-payout-n", text: p.note ?? "" });
       const del = row.createSpan({ cls: "tj-payout-x" }).createEl("button", {
         cls: "tj-mini tj-del",

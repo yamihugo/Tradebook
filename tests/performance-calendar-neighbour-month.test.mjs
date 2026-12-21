@@ -32,7 +32,7 @@ const decisionsByDay = new Map([
 const summarize = () => ({
   net: { byDay },
   decisionsByDay,
-  costCoverage: { missingCommission: 0, missingFees: 0 },
+  costCoverage: { completeLegs: 9 },
   eligibleLegCount: 9,
 });
 

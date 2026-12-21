@@ -2,6 +2,7 @@ import { ItemView, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
 import type TradebookPlugin from "../main";
 import { renderAppShell } from "../ui";
 import { fmtMoney } from "../tz";
+import { showFigure } from "../lib/privacy";
 import { toneClass } from "../lib/fills";
 import { attachTip } from "../lib/tip";
 
@@ -199,7 +200,8 @@ export class SetupsView extends ItemView {
     meta.createSpan({ text: g ? `${g.n} ${g.n === 1 ? "trade" : "trades"}` : "not used yet" });
     if (g && g.n > 0) {
       const pnl = meta.createSpan({ cls: "tj-strat-item-pnl " + toneClass(g.pnl) });
-      pnl.setText(g.pnl === 0 ? "—" : fmtMoney(g.pnl));
+      if (g.pnl === 0) pnl.setText("—");
+      else showFigure(pnl, this.plugin.settings, fmtMoney(g.pnl), { label: `${name} Net` });
     }
     if (untracked) {
       const chip = meta.createSpan({ cls: "tj-strat-untracked", text: "untracked" });

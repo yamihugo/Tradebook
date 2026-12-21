@@ -354,6 +354,65 @@ export function isEditingTarget(target: unknown): boolean {
  */
 export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
   {
+    version: "1.1.4",
+    date: "2026-12-20",
+    headline: "Money stays hidden, and a trade leaves as your page.",
+    intro:
+      "This is 1.1.4. Repairs, mostly. Privacy turns every dollar into four dots, the cost figures stopped contradicting each other, NinjaTrader Web imports work end to end, and the export prints the page you reviewed.",
+    important: false,
+    preserved: false,
+    items: [
+      {
+        group: "fixed",
+        text: "Privacy turns every dollar amount into four dots, on every page.",
+        how: "Home, the trade log, the trade page, the accounts and the dialogs. Points, R, prices and counts stay readable, and the eye at the foot of the sidebar turns it on in one click.",
+        shot: {
+          file: "1.1.4-notes-privacy-pair-light.png",
+          dark: "1.1.4-notes-privacy-pair-dark.png",
+          alt: "The same trade twice. With privacy off the dollar figures are visible; with privacy on every dollar amount is four dots, while points, R, prices and counts stay readable. The eye at the foot of the sidebar turns it on.",
+          caption: "Privacy off, then on",
+          wide: true,
+        },
+      },
+      {
+        group: "fixed",
+        text: "One cost, counted once.",
+        how: "Commission and fees are one bill. A trade with either one recorded is costed, not missing fees.",
+      },
+      {
+        group: "fixed",
+        text: "Two fills in the same second are two fees.",
+        how: "An imported cash history can stamp four lines per fill in one second, and the second fill used to be read as the first one again.",
+      },
+      {
+        group: "improved",
+        text: "NinjaTrader Web imports work end to end now.",
+        how: "Orders and the account's cost history both import, and I checked it against a real export.",
+      },
+      {
+        group: "improved",
+        text: "The export prints the page you reviewed.",
+        how: "Your figures, your review, the prints you tick and every fill at the foot. Money stays masked unless you tick it.",
+        shot: {
+          file: "1.1.4-notes-export-dialog-light.png",
+          dark: "1.1.4-notes-export-dialog-dark.png",
+          alt: "The export dialog with prints, written review, Execution and Risk and executions ticked, and the review page it will save on the right, with money masked.",
+          caption: "The export dialog",
+        },
+      },
+      {
+        group: "improved",
+        text: "Escape closes every panel, and the back button on your mouse works.",
+        how: "Add account, account settings and linked accounts no longer need the small ✕. On a trade, the back thumb button returns you to the trade log.",
+      },
+    ],
+    minor: [
+      "The cost warning says best case, not floor, and only appears when nothing is recorded.",
+      "The Fees row shows a dash instead of a zero when nothing is recorded.",
+      "A masked figure keeps its place, so the summary bar and tables do not jump.",
+    ],
+  },
+  {
     version: "1.1.3",
     date: "2026-12-08",
     intro:

@@ -21,7 +21,7 @@ export const lookSection: SettingsSection = {
           await ctx.plugin.reloadAllViews();
         });
       });
-    settingRow(containerEl, "eye-off", "Privacy mode", "Blur monetary values for screenshots and streams. Hover to reveal.")
+    settingRow(containerEl, "eye-off", "Privacy mode", "Hides dollar amounts for screenshots and streams. Points, R and sizes stay visible.")
       .addToggle((tg) => {
         tg.setValue(ctx.plugin.settings.privacyMode === true).onChange(async (v) => {
           ctx.plugin.settings.privacyMode = v;

@@ -4,6 +4,7 @@
  */
 
 import { fmtMoney2 } from "../tz";
+import { maskMoneyIn } from "./privacy";
 import { attachTip } from "./tip";
 
 export interface SecondarySeries {
@@ -175,6 +176,14 @@ function svgEl(tag: string, attrs: Record<string, string>): SVGElement {
 export function renderLineChart(container: HTMLElement, opts: LineChartOpts): void {
   const { values, dates } = opts;
   if (!values.length) return;
+  // A chart is money by construction: its y-axis, its hover card and its
+  // reference-line tips are all dollar amounts. The view root is the state; a
+  // chart can also be built detached from the root, so fall back to the open
+  // view when the container has no ancestor yet.
+  const privacy =
+    !!container.closest(".tj-privacy") ||
+    (!container.isConnected && typeof document !== "undefined" && !!document.querySelector(".tj-privacy"));
+  const moneyText = (text: string): string => (privacy ? maskMoneyIn(text) : text);
   if (globalChartTip) globalChartTip.setCssStyles({ display: "none" });
   const w = container.clientWidth || 520;
   const h = container.clientHeight || 170;
@@ -309,8 +318,8 @@ export function renderLineChart(container: HTMLElement, opts: LineChartOpts): vo
         const ddDiff = values[li] - ddVal;
         chartTip.empty();
         chartTip.createDiv({ cls: "tj-eq-tip-label", text: "Drawdown level" });
-        chartTip.createDiv({ cls: "tj-eq-tip-value tj-eq-tip-dd", text: fmtMoney2(ddVal) });
-        chartTip.createDiv({ cls: "tj-eq-tip-label", text: `Gap: ${fmtMoney2(ddDiff)}` });
+        chartTip.createDiv({ cls: "tj-eq-tip-value tj-eq-tip-dd", text: moneyText(fmtMoney2(ddVal)) });
+        chartTip.createDiv({ cls: "tj-eq-tip-label", text: `Gap: ${moneyText(fmtMoney2(ddDiff))}` });
         chartTip.setCssStyles({ display: "block" });
         positionTip(e);
       });
@@ -342,7 +351,7 @@ export function renderLineChart(container: HTMLElement, opts: LineChartOpts): vo
   const fmtAxis = (v: number) => {
     const a = Math.abs(v);
     const s = a >= 1000 ? `${(a / 1000).toFixed(1)}k` : a.toFixed(0);
-    return `${v < 0 ? "-" : ""}$${s}`;
+    return moneyText(`${v < 0 ? "-" : ""}$${s}`);
   };
   const ticks: number[] = [];
   if (showY) {
@@ -461,7 +470,7 @@ export function renderLineChart(container: HTMLElement, opts: LineChartOpts): vo
     dot.setAttribute("cx", String(cx));
     dot.setAttribute("cy", String(cyy));
     dot.setCssStyles({ display: "block" });
-    cardVal.setText(fmtMoney2(v));
+    cardVal.setText(moneyText(fmtMoney2(v)));
     // Colour by position vs the baseline: below the account value = loss (red).
     cardVal.toggleClass("tj-pos", v >= base);
     cardVal.toggleClass("tj-neg", v < base);
@@ -471,7 +480,7 @@ export function renderLineChart(container: HTMLElement, opts: LineChartOpts): vo
       for (const [label, value, tone] of opts.hoverLines(idx)) {
         const row = extra.createDiv({ cls: "tj-eq-extra-row" });
         row.createSpan({ text: label });
-        row.createEl("b", { cls: tone, text: value });
+        row.createEl("b", { cls: tone, text: moneyText(value) });
       }
     }
     card.setCssStyles({ display: "block" });

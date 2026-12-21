@@ -72,6 +72,7 @@ Open **Import CSV**, choose a supported export and check the preview before impo
 Tradebook currently supports:
 
 - **Tradovate Orders and Fills**, with **Cash History** when you have it available for matching recorded costs.
+- **NinjaTrader Web Orders**, the same report downloaded as CSV from the Reports widget in the NinjaTrader web platform, with its **Cash History** for recorded costs.
 - **The TradeSea orders export**, one checked export per import batch. Its P&L is before costs: the importer does not apply the file's per-order commission.
 - **The TradingView Replay trade list.** Replay trades are labelled **TradingView Replay** and kept apart from your live and broker records. The file's commission is recorded on each trade and its Net P&L is checked against the gross, so a Replay trade arrives with the cost the report states. A trade whose commission cannot be read is left out and counted in the receipt rather than saved with a guessed cost.
 

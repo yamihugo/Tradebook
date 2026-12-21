@@ -24,6 +24,7 @@ const bundleResult = await build({
       'export * from "./src/lib/printInbox";',
       'export * from "./src/lib/printGroup";',
       'export * from "./src/lib/printReferences";',
+      'export { TFile as __TFile, TFolder as __TFolder } from "obsidian";',
     ].join("\n"),
     resolveDir: path.join(path.dirname(new URL(import.meta.url).pathname), ".."),
     sourcefile: "print-prune-references-entry.ts",
@@ -41,6 +42,7 @@ const bundleResult = await build({
           contents: [
             "export const normalizePath = (p) => (p || '').replace(/^\\//, '');",
             "export class TFile { constructor(path){ this.path = path; this.name = (path||'').split('/').pop(); this.extension = (this.name.split('.').pop() || '').toLowerCase(); } }",
+            "export class TFolder { constructor(path){ this.path = path; this.name = (path||'').split('/').pop(); this.children = []; } }",
             "export class App {}",
             "export class WorkspaceLeaf {}",
             "export class Notice { constructor(message){ this.message = message; Notice.instances.push(this); } }",
@@ -86,6 +88,11 @@ function makeApp(root) {
       },
       cachedRead: async (file) => await fsPromises.readFile(path.join(root, file.path), "utf8"),
       modify: async (file, content) => await fsPromises.writeFile(path.join(root, file.path), content, "utf8"),
+      rename: async (file, newPath) => {
+        const target = path.join(root, newPath);
+        await fsPromises.mkdir(path.dirname(target), { recursive: true });
+        await fsPromises.rename(path.join(root, file.path), target);
+      },
       delete: async (file) => await fsPromises.unlink(path.join(root, file.path)),
       getResourcePath: (file) => `vault://${file.path}`,
       getFiles: () => {
@@ -363,4 +370,103 @@ test("a bare filename found in the year's attachments folder is not called missi
     const found = await vq.collectNoteReferencedPrintPaths({ app, getTradesFolder: () => "Tradebook" });
     assert.deepEqual([...found], [beside], "the attachment in the year folder, once");
   });
+});
+
+test("a clear refuses to run when the journal root is unknown, instead of deleting everything", async () => {
+  // The 18 December wipe: 120 files left the queue while 54 of them were still
+  // referenced by trade notes. The reference scan is keyed on the journal root;
+  // when the root came back empty it returned an empty set, and "no print is
+  // referenced" looked exactly like "nothing to protect". A clear must refuse
+  // rather than guess.
+  await withTempDir(async (dir) => {
+    const { view, app } = setupView(dir);
+    const entry = await vq.savePrintInboxEntry(app, "Tradebook", makeMockImageFile("unknown-root.png"), PAST, "file");
+    const notePath = "Tradebook/2026/10/trades/unknown-root-trade.md";
+    await writeNote(dir, notePath, tradeNoteMarkdown({ date: PAST, screenshot: entry.imagePath }));
+
+    view.plugin.getTradesFolder = () => "";
+
+    await view.performClearPreviousDays();
+
+    assert.ok(existsSync(path.join(dir, entry.imagePath)), "nothing is deleted when the journal cannot be read");
+    assert.ok(existsSync(path.join(dir, entry.metadataPath)), "its sidecar survives too");
+  });
+});
+
+test("a cleared print is set aside inside the journal, never destroyed", async () => {
+  // Even with a correct guard, an unreferenced print must not leave the vault.
+  // Clearing moves it to the journal's own set-aside folder, so a wrong answer
+  // costs a restore, not a screenshot.
+  await withTempDir(async (dir) => {
+    const { view, app } = setupView(dir);
+    const orphan = await vq.savePrintInboxEntry(app, "Tradebook", makeMockImageFile("unreferenced.png"), PAST, "file");
+
+    await view.performClearPreviousDays();
+
+    assert.equal(existsSync(path.join(dir, orphan.imagePath)), false, "it leaves the queue");
+    const aside = [];
+    const walk = (d) => {
+      if (!existsSync(d)) return;
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const full = path.join(d, e.name);
+        if (e.isDirectory()) walk(full);
+        else aside.push(path.relative(dir, full));
+      }
+    };
+    walk(dir);
+    assert.ok(
+      aside.some((p) => p.includes("queue-trash") && p.endsWith(".png") && p.includes("unreferenced")),
+      `the image is kept in the journal set-aside folder, found: ${aside.join(", ") || "nothing"}`,
+    );
+    assert.ok(!aside.some((p) => p.includes("print-inbox")), "and it is not left inside the queue");
+  });
+});
+
+test("a clear takes a copy of the journal before anything leaves the queue", async () => {
+  await withTempDir(async (dir) => {
+    const { view, app } = setupView(dir);
+    const calls = [];
+    view.plugin.runSnapshotNow = async (trigger) => { calls.push(trigger); };
+    await vq.savePrintInboxEntry(app, "Tradebook", makeMockImageFile("before-copy.png"), PAST, "file");
+
+    await view.performClearPreviousDays();
+
+    assert.deepEqual(calls, ["manual"], "one copy is taken, and it is the manual kind");
+  });
+});
+
+test("a clear with nothing to clear does not take a copy", async () => {
+  await withTempDir(async (dir) => {
+    const { view } = setupView(dir);
+    const calls = [];
+    view.plugin.runSnapshotNow = async (trigger) => { calls.push(trigger); };
+
+    await view.performClearPreviousDays();
+
+    assert.deepEqual(calls, [], "no pointless copy when the queue is already empty");
+  });
+});
+
+test("a cleared print is held for two weeks, then forgotten for good", async () => {
+  const now = new Date("2026-12-19T12:00:00.000Z");
+  const older = new vq.__TFolder("Tradebook/_tradebook/queue-trash/2026-12-01");
+  const recent = new vq.__TFolder("Tradebook/_tradebook/queue-trash/2026-12-18");
+  const parent = new vq.__TFolder("Tradebook/_tradebook/queue-trash");
+  const oldImage = new vq.__TFile("Tradebook/_tradebook/queue-trash/2026-12-01/old.png");
+  const newImage = new vq.__TFile("Tradebook/_tradebook/queue-trash/2026-12-18/new.png");
+  older.children.push(oldImage);
+  recent.children.push(newImage);
+  parent.children.push(older, recent);
+
+  const byPath = new Map([[parent.path, parent]]);
+  const trashed = [];
+  const app = {
+    vault: { getAbstractFileByPath: (path) => byPath.get(path) ?? null },
+    fileManager: { trashFile: async (file) => { trashed.push(file.path); } },
+  };
+
+  const removed = await vq.pruneQueueSetAside(app, "Tradebook", now);
+
+  assert.deepEqual(removed, [oldImage.path], "only the print past its grace period is forgotten");
+  assert.ok(!trashed.includes(newImage.path), "the recent one is still there to be recovered");
 });

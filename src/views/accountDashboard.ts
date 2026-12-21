@@ -13,6 +13,7 @@ import { ACCOUNT_SIZES, TYPE_CATALOG, typeLabel } from "../lib/accountTypes";
 import { firmLabel } from "../lib/firmLogos";
 import { renderAppShell } from "../ui";
 import { fmtMoney, fmtMoneyCompact, isFiniteNumber, todayKey } from "../tz";
+import { moneyText, showFigure, showMoneyText } from "../lib/privacy";
 import { tradeDayInZone } from "../lib/instant";
 import { renderLineChart } from "../lib/lineChart";
 import { formatDate, mountDateField } from "../lib/dates";
@@ -22,7 +23,8 @@ import { reportedHistorySummary } from "../lib/reportedHistory";
 import { accountValueSeries, computeAccountMetrics, computeRecordedAccountMovement } from "../lib/accountMetrics";
 import { accountCashflows } from "../lib/accountCashflows";
 import { netPnl } from "../lib/fees";
-import { fmtProfitFactor, tradeCostCoverage } from "../lib/money";
+import { fmtProfitFactor } from "../lib/money";
+import { noCostRecordedNote, unCostedLegCount } from "../lib/costs";
 import { isTrackedTrade, trackingStartOf, historyAvailability, trackedReading, trackedNote, openingPeakOf, openingCapital, hasOpeningBalance, missingOpeningBalance, accountBoundary, OPENING_BALANCE_REQUIRED_NOTE, NO_TRACKED_DATA_NOTE } from "../lib/tracking";
 import { sessionLabel, sessionRank } from "../lib/sessions";
 import { renderTradeTable, resolveOrder, DEFAULT_ACCOUNT_ORDER } from "../lib/tradeTable";
@@ -173,7 +175,22 @@ export class AccountDashboardView extends ItemView {
         .join("") || "?";
 
     const overlay = document.body.createDiv({ cls: "tj-modal-overlay" });
-    const modal = overlay.createDiv({ cls: "tj-modal tj-acc-settings" });
+    const modal = overlay.createDiv({
+      cls: "tj-modal tj-acc-settings",
+      attr: { role: "dialog", "aria-modal": "true", "aria-label": `${acc.name} settings`, tabindex: "-1" },
+    });
+    /* Escape, with a cleanup that does not depend on the four places this panel
+       is closed from: the listener drops itself as soon as the overlay is gone. */
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (!overlay.isConnected) { document.removeEventListener("keydown", onEscape, true); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      overlay.remove();
+      document.removeEventListener("keydown", onEscape, true);
+    };
+    document.addEventListener("keydown", onEscape, true);
+    modal.focus();
 
     // ---- Header ----
     const head = modal.createDiv({ cls: "tj-as-head" });
@@ -359,7 +376,8 @@ export class AccountDashboardView extends ItemView {
       if (reported.segments.length) {
         const row = summary.createDiv({ cls: "tj-as-row" });
         row.createSpan({ cls: "tj-as-rowlabel", text: "Reported before tracking" });
-        row.createSpan({ cls: "tj-as-rowval", text: reported.segments.join(" \u00b7 ") });
+        const reportedValue = row.createSpan({ cls: "tj-as-rowval" });
+        showMoneyText(reportedValue, this.plugin.settings, reported.segments.join(" \u00b7 "));
       }
       if (reported.note) {
         const row = summary.createDiv({ cls: "tj-as-row" });
@@ -930,15 +948,14 @@ export class AccountDashboardView extends ItemView {
     // Account settings → Information, which is the one place the trader audits
     // why their metrics begin where they do. The data is untouched here.
 
-    const missingCostLegs = scoped.filter((trade) => {
-      const coverage = tradeCostCoverage(trade);
-      return !coverage.commission || !coverage.fees;
-    }).length;
+    // One cost truth: any recorded cost figure is a recorded cost. Only a leg
+    // with nothing recorded at all is counted, and the count is the whole note.
+    const missingCostLegs = unCostedLegCount(scoped);
     const netCoverageNote = !scoped.length
       ? " No trades are recorded in this account history."
       : missingCostLegs
-      ? ` Cost fields are incomplete on ${missingCostLegs} trade leg${missingCostLegs === 1 ? "" : "s"}; Net uses recorded cost amounts only, so missing costs are not confirmed zero.`
-      : " Recorded commission and fee fields are present.";
+      ? ` ${noCostRecordedNote(missingCostLegs)}`
+      : " Costs are recorded on these trade legs.";
     const byDay = new Map<string, { net: number; gross: number; count: number; wins: number }>();
     for (const t of scoped) {
       const key = this.dayKey(t);
@@ -1015,7 +1032,8 @@ export class AccountDashboardView extends ItemView {
       ring.createDiv({ cls: "tj-acc-passed-ring-inner", text: "\u2713" });
       const bannerText = bannerBody.createDiv({ cls: "tj-acc-passed-text" });
       bannerText.createEl("h4", { text: "You passed the evaluation" });
-      bannerText.createDiv({ cls: "tj-acc-passed-detail", text: `${fmtMoney(net)} net P\u0026L \u00b7 target of $${size.target.toLocaleString()} reached` });
+      const passedDetail = bannerText.createDiv({ cls: "tj-acc-passed-detail" });
+      showMoneyText(passedDetail, this.plugin.settings, `${fmtMoney(net)} net P\u0026L \u00b7 target of $${size.target.toLocaleString()} reached`);
       // The funded account is a new account with a new value, and Tradebook
       // never carries money state across on its own. One line, here, where the
       // promotion happens — not a new step, and not silence.
@@ -1228,7 +1246,8 @@ export class AccountDashboardView extends ItemView {
         k.createSpan({ text: label });
         const dot = k.createSpan({ cls: "tj-info-dot tj-tip-anchor" });
         setIcon(dot, "info");
-        row.createEl("b", { cls: `tj-acc-mvalue ${tracked ? tone : "is-na"}`.trim(), text: na(value) });
+        const v = row.createEl("b", { cls: `tj-acc-mvalue ${tracked ? tone : "is-na"}`.trim() });
+        showMoneyText(v, this.plugin.settings, na(value));
         dot.addEventListener("mouseenter", () => showTip({ title: label, sub: naInfo(info) }, "tj-acc-facttip"));
         dot.addEventListener("mousemove", (e) => moveTip(e));
         dot.addEventListener("mouseleave", () => killTip());
@@ -1297,7 +1316,7 @@ export class AccountDashboardView extends ItemView {
         const b = byDay.get(d)!;
         const dot = streakRow.createDiv({
           cls: "tj-acc-streakdot " + (b.gross > 0 ? "tj-acc-streak-win" : b.gross < 0 ? "tj-acc-streak-loss" : "tj-acc-streak-be"),
-          attr: { "aria-label": `${d}: ${fmtMoney(b.gross)} (${b.count} trades)` },
+          attr: { "aria-label": moneyText(this.plugin.settings, `${d}: ${fmtMoney(b.gross)} (${b.count} trades)`) },
         });
         attachTip(dot, { title: d, value: fmtMoney(b.gross), tone: b.gross >= 0 ? "pos" : "neg", sub: `${b.count} trades` });
       }
@@ -1305,9 +1324,9 @@ export class AccountDashboardView extends ItemView {
     const eqVal = eqHead.createDiv({ cls: "tj-acc-eqval" });
     // To the cent, always: this is the number every other one has to reconcile
     // against, and a rounded balance cannot be checked against the platform.
-    eqVal.createSpan({
-      cls: "tj-acc-big",
-      text: `$${balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    const eqBig = eqVal.createSpan({ cls: "tj-acc-big" });
+    showFigure(eqBig, this.plugin.settings, `$${balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, {
+      label: "Recorded account balance",
     });
     const eqChart = eqCard.createDiv({ cls: "tj-acc-eqchart" });
     if (series.length) {
@@ -1398,14 +1417,15 @@ export class AccountDashboardView extends ItemView {
       const riskStat = (label: string, value: string, tone = "") => {
         const stat = summary.createDiv({ cls: "tj-acc-risk-stat" });
         stat.createSpan({ cls: "tj-acc-risk-stat-k", text: label });
-        stat.createSpan({ cls: `tj-acc-risk-stat-v ${tone}`.trim(), text: value });
+        const v = stat.createSpan({ cls: `tj-acc-risk-stat-v ${tone}`.trim() });
+        showMoneyText(v, this.plugin.settings, value);
       };
       const riskApplies = acc.type === "funded" || acc.type === "live" || acc.type === "personal";
-      riskStat(riskApplies ? "Loss allowance" : "Evaluation loss limit", `−${fmtMoney(size.maxLoss)}`);
+      riskStat(riskApplies ? "Loss allowance" : "Evaluation loss limit", fmtMoney(-Math.abs(size.maxLoss)));
       riskStat("Current floor", M.drawdownFloor === null ? "Unavailable" : fmtMoney(M.drawdownFloor));
       riskStat("Used", M.drawdownUsed === null ? "Unavailable" : fmtMoney(M.drawdownUsed), M.drawdownUsed === null ? "" : M.drawdownUsed > 0 ? "tj-neg" : "tj-pos");
       riskStat("Room to floor", M.drawdownRoom === null ? "Unavailable" : fmtMoney(M.drawdownRoom));
-      if (targetRange) riskStat("Profit target", `+${fmtMoney(size.target)}`, "tj-pos");
+      if (targetRange) riskStat("Profit target", fmtMoney(size.target), "tj-pos");
 
       const ddKnown = M.drawdownFloor !== null && M.drawdownUsed !== null && M.drawdownRoom !== null;
       // Why it is unknown, when it is: a trailing floor needs the account's
@@ -1482,8 +1502,10 @@ export class AccountDashboardView extends ItemView {
       // An unknown floor is not a $0 floor. The axis says so instead of printing
       // a number nobody can act on.
       if (ddKnown) {
-        riskAxis.createSpan({ text: `${fmtMoney(M.drawdownRoom!)} room to floor` });
-        riskAxis.createSpan({ text: `Floor ${fmtMoney(M.drawdownFloor!)}` });
+        const room = riskAxis.createSpan();
+        showMoneyText(room, this.plugin.settings, `${fmtMoney(M.drawdownRoom!)} room to floor`);
+        const floor = riskAxis.createSpan();
+        showMoneyText(floor, this.plugin.settings, `Floor ${fmtMoney(M.drawdownFloor!)}`);
       } else {
         riskAxis.createSpan({ text: "Drawdown state unavailable" });
       }
@@ -1493,7 +1515,8 @@ export class AccountDashboardView extends ItemView {
       if (targetRange) {
         const targetStat = unavailable.createDiv({ cls: "tj-acc-risk-stat" });
         targetStat.createSpan({ cls: "tj-acc-risk-stat-k", text: "Evaluation target" });
-        targetStat.createSpan({ cls: "tj-acc-risk-stat-v tj-pos", text: `+${fmtMoney(size.target)}` });
+        const targetValue = targetStat.createSpan({ cls: "tj-acc-risk-stat-v tj-pos" });
+        showMoneyText(targetValue, this.plugin.settings, fmtMoney(size.target));
       }
     }
 
@@ -1507,7 +1530,8 @@ export class AccountDashboardView extends ItemView {
       k.createSpan({ text: label });
       const dot = k.createSpan({ cls: "tj-info-dot tj-tip-anchor" });
       setIcon(dot, "info");
-      row.createEl("b", { cls: `tj-acc-mvalue ${tone}`.trim(), text: value });
+      const v = row.createEl("b", { cls: `tj-acc-mvalue ${tone}`.trim() });
+      showMoneyText(v, this.plugin.settings, value);
       dot.addEventListener("mouseenter", () => showTip({ title: label, sub: info }, "tj-acc-facttip"));
       dot.addEventListener("mousemove", (e) => moveTip(e));
       dot.addEventListener("mouseleave", () => killTip());
@@ -1639,7 +1663,7 @@ export class AccountDashboardView extends ItemView {
       const moneyShort = (v: number) => {
         const a = Math.abs(v);
         const body = a >= 1000 ? `${(a / 1000).toFixed(a >= 10000 ? 0 : 1)}k` : a.toFixed(0);
-        return `${v < 0 ? "-" : "+"}$${body}`;
+        return moneyText(this.plugin.settings, `${v < 0 ? "-" : "+"}$${body}`);
       };
       const map = host.createDiv({ cls: "tj-acc-treemap" });
       for (const [name, b] of tiles) {
@@ -1985,7 +2009,8 @@ export class AccountDashboardView extends ItemView {
     });
     setIcon(badge.createSpan({ cls: "tj-acc-cashbadge-ico" }), "wallet");
     badge.createSpan({ cls: "tj-acc-cashbadge-k", text: "Paid out" });
-    badge.createSpan({ cls: "tj-acc-cashbadge-v", text: fmtMoneyCompact(total) });
+    const badgeVal = badge.createSpan({ cls: "tj-acc-cashbadge-v" });
+    showFigure(badgeVal, this.plugin.settings, fmtMoneyCompact(total), { label: "Total paid out" });
     attachTip(badge, {
       title: `${fmtMoney(total)} paid out`,
       sub: `${payouts.length === 1 ? "1 payout" : `${payouts.length} payouts`} · last ${payouts[payouts.length - 1].date}`,
@@ -1997,7 +2022,8 @@ export class AccountDashboardView extends ItemView {
     const totalDeposited = deposits.reduce((s, d) => s + d.amount, 0);
     const section = box.createDiv({ cls: "tj-payout-box" });
     const head = section.createDiv({ cls: "tj-payout-head" });
-    head.createEl("h3", { text: `Deposits \u2014 total deposited $${totalDeposited.toLocaleString()}` });
+    const headText = head.createEl("h3");
+    showMoneyText(headText, this.plugin.settings, `Deposits \u2014 total deposited $${totalDeposited.toLocaleString()}`);
     const addBtn = head.createEl("button", { text: "+ add deposit", cls: "tj-btn tj-mini" });
     addBtn.addEventListener("click", () => this.showDepositForm(section, acc));
 
@@ -2015,7 +2041,7 @@ export class AccountDashboardView extends ItemView {
       tr.createEl("td", { text: d.date });
       const amt = tr.createEl("td");
       amt.addClass("tj-pos");
-      amt.textContent = `$${d.amount.toLocaleString()}`;
+      showFigure(amt, this.plugin.settings, `$${d.amount.toLocaleString()}`, { label: "Deposit amount" });
       tr.createEl("td", { text: d.note || "\u2014" });
       const delCell = tr.createEl("td");
       const paintDel = (armed: boolean): void => {
